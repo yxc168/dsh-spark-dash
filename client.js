@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.11.0';
+    const BUNDLE = '0.11.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -1040,6 +1040,8 @@ window.__ModuleLoader__.load({
       const [accounts, setAccounts] = useState([]);
       const [invites, setInvites] = useState([]);
       const [accountNote, setAccountNote] = useState(null);
+      const [pwForm, setPwForm] = useState({ current: '', next: '' });
+      const [pwNote, setPwNote] = useState(null);
       const [pluginBusy, setPluginBusy] = useState(false);
       const [pluginNote, setPluginNote] = useState(null);
       const [caps, setCaps] = useState(null);
@@ -1266,6 +1268,21 @@ window.__ModuleLoader__.load({
           await loadAccounts();
         } catch (e) {
           setAccountNote({ tone: 'bad', text: e?.message ?? String(e) });
+        }
+      };
+
+      const changeMyPassword = async () => {
+        setPwNote(null);
+        try {
+          const res = await api('/spark-dash/api/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'password', current: pwForm.current, next: pwForm.next }),
+          });
+          setPwNote(res.ok ? { tone: 'ok', text: t('passwordChanged') } : { tone: 'bad', text: res.error ?? 'failed' });
+          if (res.ok) setPwForm({ current: '', next: '' });
+        } catch (e) {
+          setPwNote({ tone: 'bad', text: e?.message ?? String(e) });
         }
       };
 
@@ -2289,6 +2306,18 @@ window.__ModuleLoader__.load({
         )
       );
 
+      const passwordSection = auth?.ok
+        ? section(
+            t('changePassword'),
+            h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+              field(t('currentPassword'), pwForm.current, (value) => setPwForm({ ...pwForm, current: value }), 'password'),
+              field(t('newPassword'), pwForm.next, (value) => setPwForm({ ...pwForm, next: value }), 'password'),
+              h('button', { type: 'button', style: S.primary, onClick: () => void changeMyPassword() }, t('changePassword'))
+            ),
+            pwNote ? h('div', { style: { marginTop: 6, color: pwNote.tone === 'ok' ? C.okc : C.bad } }, pwNote.text) : null
+          )
+        : null;
+
       // Account administration (admin only): invite codes and the account list.
       const accountsTab = h(
         'div',
@@ -2370,7 +2399,8 @@ window.__ModuleLoader__.load({
               )
             )
           )
-        )
+        ),
+        passwordSection
       );
 
       const upgradeGate = h(
