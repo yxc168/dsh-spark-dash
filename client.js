@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.17';
+    const BUNDLE = '0.10.18';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -74,6 +74,8 @@ window.__ModuleLoader__.load({
         upgradeInstalled: 'Update installed — quit DeepSeek Harness completely and open it again',
         upgradeLocked: 'The panel is locked until you restart DeepSeek Harness',
         upgradeFailed: 'Update failed',
+        badgeUpdate: 'update',
+        badgeRestart: 'restart',
         rollbackDone: 'rolled back — restart DSH to take effect',
         sourceTree: 'running from a source checkout: self-update is disabled',
         tabDeploy: 'Deploy',
@@ -256,6 +258,8 @@ window.__ModuleLoader__.load({
         upgradeInstalled: '已安装更新 —— 请完全退出 DeepSeek Harness 再打开',
         upgradeLocked: '重启 DeepSeek Harness 后解锁',
         upgradeFailed: '升级失败',
+        badgeUpdate: '可升级',
+        badgeRestart: '待重启',
         rollbackDone: '已回滚 —— 重启 DSH 生效',
         sourceTree: '当前从源码目录运行，自更新已禁用',
         tabDeploy: '部署',
@@ -860,17 +864,73 @@ window.__ModuleLoader__.load({
     function SparkButton(props) {
       const t = props?.t ?? ((key) => key);
       const wide = props?.wide !== false;
+      // The sidebar is where the eye lands, so the update notice lives here too:
+      // a red dot (and the word "update" when there is room) until the new version
+      // is running. It never blocks, it only makes the release impossible to miss.
+      const [needsUpdate, setNeedsUpdate] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        const check = async () => {
+          try {
+            const res = await api('/spark-dash/api/plugin');
+            if (!alive) return;
+            const wanted = Boolean(res?.ok && (res.newer || res.pendingRestart));
+            setNeedsUpdate(wanted ? { to: res.latest ?? res.current, pending: Boolean(res.pendingRestart) } : null);
+          } catch {
+            /* the dot is a nicety; a failed probe shows nothing */
+          }
+        };
+        void check();
+        const timer = window.setInterval(check, 60_000);
+        return () => {
+          alive = false;
+          window.clearInterval(timer);
+        };
+      }, []);
+      const label = needsUpdate
+        ? needsUpdate.pending
+          ? t('badgeRestart')
+          : `${t('badgeUpdate')} ${needsUpdate.to ?? ''}`.trim()
+        : null;
       return h(
         'button',
         {
           type: 'button',
           onClick: () => setOpen(true),
-          title: t('title'),
-          'aria-label': t('title'),
-          style: { ...S.btn, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: wide ? '4px 10px' : '4px 6px', minWidth: wide ? undefined : 28 },
+          title: needsUpdate ? `${t('title')} — ${label}` : t('title'),
+          'aria-label': needsUpdate ? `${t('title')} — ${label}` : t('title'),
+          style: {
+            ...S.btn,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            padding: wide ? '4px 10px' : '4px 6px',
+            minWidth: wide ? undefined : 28,
+            position: 'relative',
+            ...(needsUpdate ? { borderColor: C.bad, color: C.bad } : null),
+          },
         },
         h('span', { 'aria-hidden': true, style: { fontSize: 13 } }, '⚡'),
-        wide ? h('span', null, t('open')) : null
+        wide ? h('span', null, t('open')) : null,
+        needsUpdate
+          ? h('span', {
+              title: label,
+              style: {
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                minWidth: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: C.bad,
+                boxShadow: `0 0 0 2px ${C.bg ?? 'transparent'}`,
+              },
+            })
+          : null,
+        wide && needsUpdate
+          ? h('span', { style: { fontSize: 11, fontWeight: 600, color: C.bad } }, label)
+          : null
       );
     }
 

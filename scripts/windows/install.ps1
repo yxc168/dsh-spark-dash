@@ -89,7 +89,13 @@ Say ('installed ' + $installed + ' into ' + $dest)
 $pkgPath = Join-Path $target.Path 'package.json'
 try { $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json } catch { Say 'ERROR: profile package.json is not valid JSON; left unchanged.'; exit 1 }
 if (-not $pkg.dependencies) { $pkg | Add-Member -NotePropertyName dependencies -NotePropertyValue ([pscustomobject]@{}) -Force }
-$pkg.dependencies | Add-Member -NotePropertyName 'dsh-spark-dash' -NotePropertyValue ('file:' + ($dest -replace '\\','/')) -Force
+# Pin the dependency to the tarball kept inside the profile: a later pnpm install
+# then resolves to exactly this version, offline, instead of reaching for GitHub.
+$deps = Join-Path $target.Path '.dsh-plugins'
+New-Item -ItemType Directory -Path $deps -Force | Out-Null
+$pinnedName = 'dsh-spark-dash-' + $installed + '.tgz'
+Copy-Item $tgz.FullName (Join-Path $deps $pinnedName) -Force
+$pkg.dependencies | Add-Member -NotePropertyName 'dsh-spark-dash' -NotePropertyValue ('file:.dsh-plugins/' + $pinnedName) -Force
 if (-not $pkg.dsh) { $pkg | Add-Member -NotePropertyName dsh -NotePropertyValue ([pscustomobject]@{}) -Force }
 if (-not $pkg.dsh.profile) { $pkg.dsh | Add-Member -NotePropertyName profile -NotePropertyValue ([pscustomobject]@{ bundles = @() }) -Force }
 $bundles = @($pkg.dsh.profile.bundles)
