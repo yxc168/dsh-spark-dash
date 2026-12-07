@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.20';
+    const BUNDLE = '0.10.21';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -69,10 +69,10 @@ window.__ModuleLoader__.load({
         updateChannel: 'channel',
         rollbackTo: 'Roll back',
         mustUpgrade: 'A newer version is required',
-        mustUpgradeHint: 'This panel stays locked until the update is installed and DeepSeek Harness is restarted. Running tasks are not interrupted; the new code takes effect next launch.',
+        mustUpgradeHint: 'This panel stays locked until the update is installed and DeepSeek Harness is fully restarted (Cmd+Q, then open again — closing the window does not reload it). Running tasks are not interrupted; the new code takes effect on the next launch.',
         upgradeNow: 'Update now',
-        upgradeInstalled: 'Update installed — quit DeepSeek Harness completely and open it again',
-        upgradeLocked: 'The panel is locked until you restart DeepSeek Harness',
+        upgradeInstalled: 'Update installed — press Cmd+Q to quit DeepSeek Harness completely, then open it again (closing the window does not reload it)',
+        upgradeLocked: 'Locked until you press Cmd+Q and reopen DeepSeek Harness',
         upgradeFailed: 'Update failed',
         badgeUpdate: 'update',
         badgeRestart: 'restart',
@@ -253,10 +253,10 @@ window.__ModuleLoader__.load({
         updateChannel: '分发通道',
         rollbackTo: '回滚',
         mustUpgrade: '必须升级到新版本',
-        mustUpgradeHint: '这个面板会一直锁住，直到更新安装完成并重启 DeepSeek Harness。正在运行的任务不会被打断；新代码在下次启动生效。',
+        mustUpgradeHint: '这个面板会一直锁住，直到更新安装完成并完全重启 DeepSeek Harness（Cmd+Q 退出后重新打开；仅关闭窗口不会加载新版本）。正在运行的任务不会被打断；新代码在下次启动生效。',
         upgradeNow: '立即升级',
-        upgradeInstalled: '已安装更新 —— 请完全退出 DeepSeek Harness 再打开',
-        upgradeLocked: '重启 DeepSeek Harness 后解锁',
+        upgradeInstalled: '已安装更新 —— 请按 Cmd+Q 完全退出 DeepSeek Harness 后再打开（仅关闭窗口不会加载新版本）',
+        upgradeLocked: '请按 Cmd+Q 完全退出后重新打开即可解锁',
         upgradeFailed: '升级失败',
         badgeUpdate: '可升级',
         badgeRestart: '待重启',
@@ -897,7 +897,11 @@ window.__ModuleLoader__.load({
         {
           type: 'button',
           onClick: () => setOpen(true),
-          title: needsUpdate ? `${t('title')} — ${label}` : t('title'),
+          title: needsUpdate
+            ? needsUpdate.pending
+              ? `${label}：更新已装好，按 Cmd+Q 完全退出后重新打开即可生效`
+              : `${t('title')} — ${label}`
+            : t('title'),
           'aria-label': needsUpdate ? `${t('title')} — ${label}` : t('title'),
           style: {
             ...S.btn,
