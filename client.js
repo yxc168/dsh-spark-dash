@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.11.1';
+    const BUNDLE = '0.11.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -2322,6 +2322,26 @@ window.__ModuleLoader__.load({
       const accountsTab = h(
         'div',
         null,
+        auth?.ok
+          ? h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } },
+              `${t('signedInAs')}：${auth.session.username}（${auth.session.role}）`)
+          : section(
+              t('signIn'),
+              h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } },
+                '这台机器已有管理员令牌，可以直接管理；登录后改用你的账号身份（会话 30 天）。'),
+              authMode === 'login'
+                ? null
+                : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
+              field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
+              field(t('password'), authForm.password, (value) => setAuthForm({ ...authForm, password: value }), 'password'),
+              authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
+                h('button', { type: 'button', style: S.primary, disabled: authBusy, onClick: () => void submitAuth() }, authMode === 'login' ? t('signIn') : t('signUp')),
+                h('button', { type: 'button', style: S.btn, onClick: () => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthError(null); } }, authMode === 'login' ? t('signUp') : t('signIn'))
+              )
+            ),
         section(
           t('invites'),
           h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('inviteHint')),
@@ -2556,7 +2576,7 @@ window.__ModuleLoader__.load({
                     ['agents', t('tabAgents')],
                     ['bench', t('tabBench')],
                     ...(gw?.mode === 'admin' ? [['devices', t('tabDevices')]] : []),
-                    ...(auth?.ok && auth?.session?.role === 'admin' ? [['accounts', t('account')]] : []),
+                    ...(auth?.session?.role === 'admin' || (gw?.mode === 'admin' && !auth?.ok) ? [['accounts', t('account')]] : []),
                   ]
             ).map(([id, label]) =>
               h(
