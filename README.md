@@ -88,7 +88,10 @@ second copy of the state, and its benchmark is the same 128K measurement.
   `HF_HUB_DISABLE_XET=1` and `SKIP_PULL=1` and reports the recipe's log tail when
   the engine never answers.
 - A first start can take 10–20 minutes (weights). `spark_deploy` waits up to 20
-  minutes by default; pass `readyTimeoutMinutes` for slower models.
+  minutes by default; pass `readyTimeoutMinutes` for slower models. If the recipe
+  dies in its own preflight (weights missing, image pull failed, port taken) the
+  wait ends after a few seconds instead — no container and no `start.sh` process
+  means it is not coming, and the recipe's own log tail is returned.
 - Deploying a second model does not stop the first one: a Spark runs one engine
   at a time, so stop the running engine first if it holds the port.
 

@@ -23,9 +23,11 @@ using it.
    created from `.env.example`.
 3. **Sync.** `rsync -a --delete` (excluding `.git`) to
    `<deployRoot>/<slug>/recipe` on the Spark.
-4. **Start.** `LC_ALL=C SKIP_PULL=1 HF_ENDPOINT=… nohup ./start.sh`, then poll
-   `/v1/models` until it answers or the wait budget runs out. On failure the
-   recipe's own log tail is returned instead of a guess.
+4. **Start.** `LC_ALL=C SKIP_PULL=1 HF_ENDPOINT=… nohup ./start.sh`, with its pid
+   recorded, then poll `/v1/models`. If no container exists and that pid is gone,
+   the recipe died in its own preflight and the wait ends in seconds; a recipe
+   that is merely slow keeps waiting. On failure the recipe's own log tail is
+   returned instead of a guess.
 5. **Prove it.** One real chat completion; the tool only reports success when a
    token comes back.
 
