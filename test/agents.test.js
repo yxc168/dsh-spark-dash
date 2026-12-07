@@ -216,8 +216,8 @@ test("write replaces the local entry in all four agents", () => {
 
     const rules = JSON.parse(read(fx.zcodeRules));
     const ruleNames = rules.config.providerConfigRules.providerRules.map((r) => r.providerName);
-    assert.ok(ruleNames.includes("dgx spark (local)"));
-    assert.ok(ruleNames.includes("remote"));
+    assert.ok(!ruleNames.includes("dgx spark (local)"), "no duplicate in the rules file");
+    assert.ok(ruleNames.includes("remote"), "unrelated rules survive");
     assert.ok(!ruleNames.includes("旧的本机"));
 
     const mimo = JSON.parse(read(fx.mimo));
@@ -374,15 +374,19 @@ test("declared capabilities reach every agent in its own shape", () => {
     assert.equal(out.ok, true, JSON.stringify(out.results, null, 2));
 
     const dsh = read(fx.dsh);
-    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"), dsh.lastIndexOf("reasoningEfforts:"));
+    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"));
     assert.match(inputBlock, /- text/);
     assert.match(inputBlock, /- image/);
     assert.match(inputBlock, /- video/);
     assert.ok(!inputBlock.includes("- audio"), "audio was not declared");
 
+    // exactly one entry: the rules file must not carry a second copy
     const zcodeRules = JSON.parse(read(fx.zcodeRules));
-    const rule = zcodeRules.config.modelConfigRules.providerModelRules.at(-1);
-    assert.deepEqual(rule.config.properties.inputFormat, { supportsImage: true, supportsVideo: true, supportsPdf: true });
+    const rules = zcodeRules.config?.modelConfigRules?.providerModelRules ?? [];
+    assert.ok(
+      !rules.some((row) => row.providerName === "dgx spark (local)"),
+      "the rules file must not hold a duplicate of the provider"
+    );
 
     const mimo = JSON.parse(read(fx.mimo));
     assert.deepEqual(mimo.provider["dgx-spark-local"].models[PAYLOAD.modelId].modalities.input, ["text", "image", "video"]);
@@ -399,16 +403,15 @@ test("a text-only model declares no image support anywhere", () => {
   try {
     writeAgents({ ...PAYLOAD, home: fx.home, modalities: { text: true } });
     const dsh = read(fx.dsh);
-    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"), dsh.lastIndexOf("reasoningEfforts:"));
+    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"));
     assert.match(inputBlock, /- text/);
     assert.ok(!inputBlock.includes("- image"));
     assert.match(read(fx.hermes), /supports_vision: false/);
-    const zcodeRules = JSON.parse(read(fx.zcodeRules));
-    assert.deepEqual(zcodeRules.config.modelConfigRules.providerModelRules.at(-1).config.properties.inputFormat, {
-      supportsImage: false,
-      supportsVideo: false,
-      supportsPdf: false,
-    });
+    // capabilities are declared on the provider entry in config.json
+    const zcode = JSON.parse(read(fx.zcode));
+    const local = Object.values(zcode.provider ?? {}).find((entry) => entry?.models?.[PAYLOAD.modelId]);
+    assert.ok(local, `no provider entry for the model: ${JSON.stringify(Object.keys(zcode.provider ?? {}))}`);
+    assert.deepEqual(local.models[PAYLOAD.modelId].modalities.input, ["text"]);
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
@@ -612,5 +615,50 @@ test("a Windows APPDATA profile patch is found and written", async () => {
     else process.env.APPDATA = previous;
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(appData, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The Windows report showed duplicates: ZCode carries two config files and got the
+ * provider in both, Hermes kept entries written by other tools because they spell
+ * `baseURL` differently. One local model per agent is the requirement.
+ */
+test("ZCode keeps exactly one local entry across its two config files", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-one-"));
+  try {
+    fs.mkdirSync(path.join(home, ".zcode/v2"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".zcode/v2/config.json"), JSON.stringify({ provider: {} }));
+    fs.writeFileSync(path.join(home, ".zcode/v2/provider_config.json"), JSON.stringify({ provider: {} }));
+    writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["zcode"], home });
+    const count = (file) => {
+      const cfg = JSON.parse(fs.readFileSync(path.join(home, file), "utf8"));
+      return Object.values(cfg.provider ?? {}).filter((entry) => JSON.stringify(entry).includes("139.196.44.160:8081")).length;
+    };
+    assert.equal(count(".zcode/v2/config.json") + count(".zcode/v2/provider_config.json"), 1, "one entry in total");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Hermes removes entries that spell their address baseURL", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-dedupe-"));
+  try {
+    fs.mkdirSync(path.join(home, ".hermes"), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, ".hermes/config.yaml"),
+      ["providers:", '  "one":', "    model: m", "    base_url: http://139.196.44.160:8081/v1", '  "two":', "    model: m", "    baseURL: http://139.196.44.160:8081/v1", "model_aliases:", "  default: m", ""].join("\n")
+    );
+    writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["hermes"], home });
+    const text = fs.readFileSync(path.join(home, ".hermes/config.yaml"), "utf8");
+    assert.equal(text.split("\n").filter((line) => /139\.196\.44\.160:8081/.test(line)).length, 1, "exactly one address line");
+    assert.match(text, /context_length: 524288/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
