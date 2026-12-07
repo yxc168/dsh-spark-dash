@@ -64,6 +64,7 @@ CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.16
 # must be the address the agents can actually reach.
 PUBLIC_CHAT_BASE = os.environ.get("SPARK_DASH_PUBLIC_CHAT_BASE", "https://ai.cangjiyuncang.cn/spark-dash-gateway")
 SITES = STATE / "sites.json"
+GROUPS = STATE / "groups.json"
 # The two warehouses the panel shipped with; seeded once so an upgrade changes
 # nothing on screen. From then on the list is data the owner edits in the panel.
 DEFAULT_SITES = [
@@ -539,6 +540,139 @@ def usage_days(row: dict | None, days: int = 7) -> list[dict]:
     return out
 
 
+# ── capability groups (REQ-003) ────────────────────────────────────────────
+# One vocabulary, shared with the panel's own permission table. A group may only
+# hold ids from this tuple, so a typo in a group file cannot widen anything.
+CAPABILITIES = (
+    "tab.overview",
+    "tab.agents",
+    "card.sites",
+    "action.agents.write",
+    "view.overview.metrics",
+)
+MEMBER_CAPS = ("tab.overview", "tab.agents", "card.sites", "action.agents.write")
+DEFAULT_GROUPS = {"groups": {"member": {"name": "成员", "caps": list(MEMBER_CAPS)}}, "accounts": {}}
+# The read operations that need more than "signed in". Everything a member can
+# legitimately ask for is covered by the base group; these are the machine's
+# internals, which a warehouse colleague has no business reading.
+OP_CAPS = {"metrics": "view.overview.metrics", "dashboard": "view.overview.metrics", "sites": "card.sites"}
+
+
+def load_groups() -> dict:
+    """Group definitions and who belongs to which group.
+
+    Seeded with one `member` group holding the capabilities every colleague has
+    had since the first release, so upgrading changes nobody's panel. Admin is
+    not represented: the role itself is the full set.
+    """
+    if not GROUPS.exists():
+        _write_json(GROUPS, DEFAULT_GROUPS)
+        return json.loads(json.dumps(DEFAULT_GROUPS))
+    data = _read_json(GROUPS, DEFAULT_GROUPS)
+    if not isinstance(data, dict):
+        data = json.loads(json.dumps(DEFAULT_GROUPS))
+    groups = data.get("groups") if isinstance(data.get("groups"), dict) else {}
+    clean = {}
+    for gid, row in groups.items():
+        if not isinstance(row, dict):
+            continue
+        caps = [cap for cap in (row.get("caps") or []) if cap in CAPABILITIES]
+        clean[str(gid)[:32]] = {"name": str(row.get("name") or gid)[:40], "caps": sorted(set(caps))}
+    accounts = data.get("accounts") if isinstance(data.get("accounts"), dict) else {}
+    members = {str(name)[:32]: [g for g in (gs or []) if g in clean] for name, gs in accounts.items()}
+    return {"groups": clean, "accounts": {name: gs for name, gs in members.items() if gs}}
+
+
+def save_groups(data: dict) -> None:
+    _write_json(GROUPS, data)
+
+
+def groups_of(name: str) -> list[str]:
+    data = load_groups()
+    ids = data["accounts"].get(name) or (["member"] if "member" in data["groups"] else [])
+    return [gid for gid in ids if gid in data["groups"]]
+
+
+def capabilities_for(name: str, user: dict | None = None) -> list[str]:
+    """Admin is everything (`*`); a member gets the union of their groups' caps."""
+    if (user or {}).get("role") == "admin":
+        return ["*"]
+    data = load_groups()
+    ids = data["accounts"].get(name) or (["member"] if "member" in data["groups"] else [])
+    caps = set()
+    for gid in ids:
+        group = data["groups"].get(gid)
+        if group:
+            caps.update(group["caps"])
+    return sorted(caps)
+
+
+def has_capability(name: str, user: dict | None, need: str | None) -> bool:
+    if not need:
+        return True
+    caps = capabilities_for(name, user)
+    return "*" in caps or need in caps
+
+
+def groups_public() -> dict:
+    data = load_groups()
+    users = load_users()
+    default = {"member"} if "member" in data["groups"] else set()
+    rows = []
+    for gid, group in sorted(data["groups"].items()):
+        members = []
+        for name in users:
+            mine = set(data["accounts"].get(name) or []) or default
+            if gid in mine:
+                members.append(name)
+        rows.append({"id": gid, "name": group["name"], "caps": group["caps"], "members": sorted(members)})
+    return {"ok": True, "groups": rows, "catalog": list(CAPABILITIES)}
+
+
+def group_upsert(body: dict) -> dict:
+    name = str(body.get("name") or "").strip()[:40]
+    if not name:
+        return {"ok": False, "error": "a group needs a name"}
+    data = load_groups()
+    gid = str(body.get("id") or "").strip()[:32]
+    if not gid:
+        # A Chinese name has no ASCII slug, so match an existing group by name
+        # (editing it) and otherwise mint a short id.
+        gid = next((key for key, row in data["groups"].items() if row["name"] == name), "") or "g-" + secrets.token_hex(3)
+    caps = [cap for cap in (body.get("caps") or []) if cap in CAPABILITIES]
+    data["groups"][gid] = {"name": name, "caps": sorted(set(caps))}
+    save_groups(data)
+    return {"ok": True, "id": gid, **groups_public()}
+
+
+def group_delete(gid: str) -> dict:
+    if gid == "member":
+        # Accounts with no explicit membership fall back to this group; deleting
+        # it would strip every colleague at once.
+        return {"ok": False, "error": "the base group cannot be deleted"}
+    data = load_groups()
+    data["groups"].pop(gid, None)
+    for name in list(data["accounts"].keys()):
+        kept = [g for g in data["accounts"][name] if g != gid]
+        if kept:
+            data["accounts"][name] = kept
+        else:
+            data["accounts"].pop(name)
+    save_groups(data)
+    return {"ok": True, **groups_public()}
+
+
+def assign_groups(username: str, gids: list[str]) -> dict:
+    data = load_groups()
+    clean = [gid for gid in gids if gid in data["groups"]]
+    if clean:
+        data["accounts"][username] = clean
+    else:
+        data["accounts"].pop(username, None)
+    save_groups(data)
+    return {"ok": True, **groups_public()}
+
+
 def load_users() -> dict:
     return _read_json(USERS, {})
 
@@ -568,6 +702,8 @@ def user_public(name: str, row: dict) -> dict:
         "createdAt": row.get("createdAt"),
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
+        "groups": groups_of(name),
+        "capabilities": capabilities_for(name, row),
     }
 
 
@@ -927,6 +1063,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not session:
                     audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
                     return self._send(401, {"ok": False, "error": "sign in first"})
+                # The panel hides what a group may not see; the gateway refuses it
+                # anyway, because a client can be edited and a token cannot.
+                need = OP_CAPS.get(op)
+                if need and not has_capability(session[0], session[1], need):
+                    audit({"kind": "read", "op": op, "account": session[0], "result": "denied", "need": need})
+                    return self._send(403, {"ok": False, "error": f"this account has no {need}"})
                 audit({"kind": "read", "op": op, "account": session[0], "result": "ok"})
                 if op in ("status", "models", "capabilities"):
                     return self._send(200, OPS[op](chat_base_for(session[1])))
@@ -955,7 +1097,10 @@ class Handler(BaseHTTPRequestHandler):
             if not who:
                 return self._send(401, {"ok": False, "error": "not signed in"})
             name, user, session = who
-            return self._send(200, {"ok": True, **user_public(name, user), "expiresAt": session.get("expiresAt")})
+            return self._send(
+                200,
+                {"ok": True, **user_public(name, user), "expiresAt": session.get("expiresAt")},
+            )
         if action == "password":
             who = self._session()
             if not who:
@@ -1046,7 +1191,17 @@ class Handler(BaseHTTPRequestHandler):
         save_users(users)
         session = issue_session(username, device_id)
         audit({"kind": "auth", "op": "login", "account": username, "ip": self.client_address[0]})
-        return self._send(200, {"ok": True, "username": username, "role": user.get("role", "member"), **session})
+        return self._send(
+            200,
+            {
+                "ok": True,
+                "username": username,
+                "role": user.get("role", "member"),
+                "capabilities": capabilities_for(username, user),
+                "groups": groups_of(username),
+                **session,
+            },
+        )
 
     # ── admin ──────────────────────────────────────────────────────────────
     def _admin(self, op, body):
@@ -1140,6 +1295,24 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     continue
             return self._send(200, {"ok": True, "reports": rows})
+        if op == "groups":
+            action = str(body.get("action") or "list")
+            if action == "save":
+                out = group_upsert(body)
+                audit({"kind": "admin", "op": "group-save", "group": out.get("id"), "result": "ok" if out.get("ok") else "error"})
+                return self._send(200 if out.get("ok") else 400, out)
+            if action == "delete":
+                out = group_delete(str(body.get("id") or ""))
+                audit({"kind": "admin", "op": "group-deleted", "group": str(body.get("id") or ""), "result": "ok"})
+                return self._send(200, out)
+            if action == "assign":
+                target = str(body.get("username") or "").strip()
+                if target not in load_users():
+                    return self._send(404, {"ok": False, "error": "unknown account"})
+                out = assign_groups(target, body.get("groups") or [])
+                audit({"kind": "admin", "op": "group-assign", "account": target, "groups": out.get("groups") and [g["id"] for g in out["groups"] if target in g["members"]], "result": "ok"})
+                return self._send(200, out)
+            return self._send(200, groups_public())
         if op == "sites":
             action = str(body.get("action") or "list")
             if action == "save":

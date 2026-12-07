@@ -115,12 +115,19 @@ export function SparkPage(props) {
   const feedback = useSlice('feedback');
 
   // One object answers "what is this viewer"; the permission table consumes it.
+  // The gateway's capability list wins when it is there (REQ-003): the client is
+  // a hint, the gateway is the decision.
   const gw = gateway;
+  const capabilities = auth.session?.capabilities;
   const viewer = {
     member: gw?.mode === 'member',
     admin: gw?.mode !== 'member',
     roles: gw?.mode === 'member' ? ['member'] : ['member', 'admin'],
+    caps: Array.isArray(capabilities) ? capabilities : null,
   };
+  // The dashboard is the one read a group can be denied; a member who was denied
+  // it must not poll a 403 every two seconds.
+  const canMetrics = permits(viewer, 'view.overview.metrics');
   const tab = ui.tab;
   const setTab = (id) => actions.openTab(id);
   const host = status.row?.host?.alias ?? ui.hostChoice ?? undefined;
@@ -141,6 +148,7 @@ export function SparkPage(props) {
   useEffect(() => {
     if (!open) return;
     loadAll();
+    if (canMetrics) void loadDashboard();
     // Every open re-checks the channel: a release published while the panel was
     // closed must lock the panel on the next look, without anyone pressing refresh.
     void checkPlugin();
@@ -173,12 +181,12 @@ export function SparkPage(props) {
   // 2s matches sparkDash's own collection interval (Settings → Poll interval,
   // default 2000ms), so the panel never shows a stale window between samples.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canMetrics) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void loadDashboard();
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [open, loadDashboard]);
+  }, [open, loadDashboard, canMetrics]);
 
   // Opening a tab asks it to refresh what it shows, so a tab never opens on the
   // previous visit's data. This is the only place a tab is entered.

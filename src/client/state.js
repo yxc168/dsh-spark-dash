@@ -55,6 +55,8 @@ export const initialState = {
     pwForm: { current: '', next: '' },
     pwNote: null,
   },
+  /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
+  groups: { rows: [], catalog: [], form: { id: '', name: '', caps: [] }, note: null },
   /** Feedback reports. */
   feedback: { list: [], open: false, text: '', busy: false, note: null },
   /** Plugin version and the update/rollback actions. */

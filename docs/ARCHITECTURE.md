@@ -68,23 +68,27 @@ src/client/
 - 可选：加一个 `/spark-dash/api/overview` 聚合接口，把面板打开时的 5 个请求压成 1 个。
 - 网关保持单文件不动。
 
-## 四、分组权限（为第 2 条需求预留）
+## 四、分组权限（REQ-003，0.30.0）
 
-数据模型（网关侧 `users.json` / 新 `groups.json`）：
+数据模型（网关 `groups.json`，首次读取用 `member` 组播种，升级后同事的界面不变）：
 
 ```json
 {
   "groups": {
-    "warehouse": { "name": "云仓同事", "cards": ["card.overview.tokens", "card.agents.write", "card.sites"] },
-    "ops": { "name": "运维", "cards": ["*"] }
+    "member": { "name": "成员", "caps": ["tab.overview", "tab.agents", "card.sites", "action.agents.write"] },
+    "ops": { "name": "运维", "caps": ["tab.overview", "view.overview.metrics"] }
   },
-  "accounts": { "茹艳红": { "groups": ["warehouse"] } }
+  "accounts": { "茹艳红": ["ops"] }
 }
 ```
 
-- 登录后网关返回 `capabilities: [...]`（按组展开），面板只认这份清单。
-- **服务端同样校验**：面板隐藏只是体验，接口必须按能力拒绝（否则改前端就能越权）。
-- 迁移：现有 `role: member` 默认进「基础组」，`role: admin` 保持全量；组管理页沿用账号页的位置。
+- 能力词汇固定五个（`CAPABILITIES`）：`tab.overview` / `tab.agents` / `card.sites` / `action.agents.write` / `view.overview.metrics`。组里出现词表外的 id 会被丢掉——写错不会放大权限。
+- 账号可属多组，能力取并集；`role=admin` 直接 `["*"]`；没有显式归属的账号落在 `member` 组（基础组不可删，否则所有人被一次剥光）。
+- 登录与 `/v1/auth/me` 都返回 `capabilities` + `groups`；面板打开时向 `me` 取一次最新值，老板改完组同事刷新即生效，不必重新登录。
+- 客户端 `permits(viewer, need)`：有 `caps` 就以它为准，没有才回落到 `PERMISSIONS` 角色表（未配对机器 / 老网关 / 还没登录）。
+- **服务端同样校验**：`OP_CAPS` 把 `metrics` / `dashboard` 绑到 `view.overview.metrics`、`sites` 绑到 `card.sites`，缺能力直接 403 并写审计；写操作（站点增删改、账号管理、分组管理）仍走管理员校验。
+- 面板：管理员账号页多了「分组」区（新建 / 改能力 / 删组，基础组禁用删除），账号行里的组名是开关，点一下加入或移出。
+- 概览按卡片授权：没有 `action.agents.write` 不显示写入卡片，没有 `card.sites` 不显示网站卡片，没有 `view.overview.metrics` 不显示机器指标。
 
 ## 五、更合理的交互（建议）
 
@@ -142,6 +146,13 @@ src/client/
 - 网关 `op_usage` 的账号段新增 `days`：固定 7 天、从旧到新、静默日补零（`usage_days()`），复用 `usage.json` 已有的 `days` 分桶，不新增表。
 - 客户端 token 卡可点开：卡内画一条折线，每个点带 `<title>`（日期 · 当天 tokens · 请求数），悬停即看数字；不足两天不显示入口。
 - 测试 +4（网关补零/顺序/今日/无账号；折线每个点一个日期标题）。
+
+**0.30.0（REQ-003：分组权限）**
+
+- 网关 `groups.json` + 五个能力 id；登录/`me` 返回 `capabilities`；`/v1/admin/groups` 增删改组、给账号分配组（写审计）。
+- 服务端按 `OP_CAPS` 二次校验，缺能力 403；基础组不可删。
+- 面板：`permits()` 认能力表（无表才回落角色）；概览按卡片授权；管理员账号页新增「分组」区与账号行内的组开关。
+- 测试 +10（5 条网关能力/组生命周期、permits 回落、概览按能力裁剪、分组区渲染）；网关已部署。
 
 **下一步（阶段 3，可选）**
 

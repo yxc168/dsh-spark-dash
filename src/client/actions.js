@@ -346,6 +346,80 @@ export const actions = {
     }
   },
 
+  /**
+   * Capability groups (REQ-003). The gateway stores them and decides with them;
+   * this panel only edits the list and shows who is in what.
+   */
+  async loadGroups() {
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'list' } });
+      if (res.ok) store.set('groups', { rows: res.groups ?? [], catalog: res.catalog ?? [] });
+      else store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  setGroupForm(patch) {
+    store.set('groups', { form: { ...store.get('groups').form, ...patch } });
+  },
+
+  toggleGroupCap(cap) {
+    const form = store.get('groups').form;
+    const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
+    store.set('groups', { form: { ...form, caps } });
+  },
+
+  editGroup(group) {
+    store.set('groups', { form: { id: group.id, name: group.name, caps: [...(group.caps ?? [])] }, note: null });
+  },
+
+  async saveGroup() {
+    const form = store.get('groups').form;
+    store.set('groups', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'groups',
+        args: { action: 'save', id: form.id, name: form.name, caps: form.caps },
+      });
+      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('groups', { rows: res.groups ?? [], form: { id: '', name: '', caps: [] } });
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async deleteGroup(id) {
+    store.set('groups', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'delete', id } });
+      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('groups', { rows: res.groups ?? [] });
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  /** Clicking one chip on an account toggles that group: no dialog, no form. */
+  async toggleMemberGroup(username, groupId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    const current = Array.isArray(row?.groups) ? row.groups : [];
+    const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'assign', username, groups: next } });
+      if (!res.ok) {
+        store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+        return;
+      }
+      store.set('groups', { rows: res.groups ?? [] });
+      // The accounts table shows each row's groups, so it has to be re-read.
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
   async loadFeedback() {
     try {
       const res = await api('/spark-dash/api/feedback/list');
@@ -544,12 +618,18 @@ export const actions = {
     }
   },
 
-  /** Every data source the page shows, so a new tab cannot be added without being loaded when the page opens. */
+  /**
+   * Every data source the page shows, so a new tab cannot be added without being
+   * loaded when the page opens.
+   *
+   * The dashboard is not here: it needs a capability (REQ-003), and a member
+   * without it must not poll a 403 every two seconds. The overview tab asks for
+   * it on entry instead.
+   */
   loadAll() {
     void actions.loadStatus();
     void actions.loadBenchHistory();
     void actions.loadModels();
     void actions.loadServices();
-    void actions.loadDashboard();
   },
 };

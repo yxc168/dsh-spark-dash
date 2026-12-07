@@ -100,6 +100,104 @@ function SignInSection({ t, auth, actions }) {
   );
 }
 
+/** Capability ids are the gateway's vocabulary; the label is only the panel's. */
+const capLabel = (t, cap) =>
+  ({
+    'tab.overview': t('capTabOverview'),
+    'tab.agents': t('capTabAgents'),
+    'card.sites': t('capCardSites'),
+    'action.agents.write': t('capWriteAgents'),
+    'view.overview.metrics': t('capMetrics'),
+  })[cap] ?? cap;
+
+const chipStyle = (on) => (on ? { ...S.pill(C.brand), cursor: 'pointer' } : { ...S.pill(C.dim), opacity: 0.6, cursor: 'pointer' });
+
+/**
+ * Groups (REQ-003): the owner defines a permission set once and then toggles a
+ * colleague into it from the account row — the assignment lives with the person,
+ * the definition lives here.
+ */
+function GroupsSection({ t, groups, actions }) {
+  const form = groups.form;
+  return sectionEl(
+    t('groups'),
+    h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('groupsHint')),
+    groups.rows.length === 0
+      ? h('div', { style: S.dim }, t('noGroups'))
+      : h(
+          'table',
+          { style: S.table },
+          h(
+            'thead',
+            null,
+            h('tr', null, [t('groupName'), t('groupCaps'), t('groupMembers'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
+          ),
+          h(
+            'tbody',
+            null,
+            groups.rows.map((group) =>
+              h(
+                'tr',
+                { key: group.id },
+                h(
+                  'td',
+                  { style: S.td },
+                  h('div', { style: S.mono }, group.name),
+                  h('div', { style: { ...S.dim, fontSize: 11 } }, group.id)
+                ),
+                h(
+                  'td',
+                  { style: S.td },
+                  (group.caps ?? []).length === 0
+                    ? h('span', { style: S.dim }, '—')
+                    : (group.caps ?? []).map((cap) => h('span', { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t, cap)))
+                ),
+                h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, (group.members ?? []).join('、') || '—')),
+                h(
+                  'td',
+                  { style: { ...S.td, whiteSpace: 'nowrap' } },
+                  h('button', { type: 'button', style: { ...S.btn, marginRight: 6 }, onClick: () => actions.editGroup(group) }, t('siteEdit')),
+                  h(
+                    'button',
+                    // the base group is what an account falls back to; deleting it
+                    // would silently strip every colleague
+                    { type: 'button', style: S.btn, disabled: group.id === 'member', onClick: () => void actions.deleteGroup(group.id) },
+                    t('groupDelete')
+                  )
+                )
+              )
+            )
+          )
+        ),
+    h(
+      'div',
+      { style: { marginTop: 10 } },
+      h(Field, { label: t('groupName'), value: form.name, onChange: (value) => actions.setGroupForm({ name: value }) }),
+      h('div', { style: { ...S.label, marginBottom: 4 } }, t('groupCaps')),
+      h(
+        'div',
+        { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 } },
+        (groups.catalog ?? []).map((cap) =>
+          h(
+            'button',
+            { key: cap, type: 'button', style: chipStyle(form.caps.includes(cap)), onClick: () => actions.toggleGroupCap(cap) },
+            capLabel(t, cap)
+          )
+        )
+      ),
+      h(
+        'div',
+        { style: { display: 'flex', gap: 8 } },
+        h('button', { type: 'button', style: S.primary, onClick: () => void actions.saveGroup() }, form.id ? t('groupSave') : t('groupAdd')),
+        form.id
+          ? h('button', { type: 'button', style: S.btn, onClick: () => actions.setGroupForm({ id: '', name: '', caps: [] }) }, t('cancel'))
+          : null
+      )
+    ),
+    noteLine(groups.note, { marginTop: 6 })
+  );
+}
+
 function MemberAccountBody({ ctx }) {
   const { t, actions } = ctx;
   const auth = useSlice('auth');
@@ -139,6 +237,7 @@ function AdminAccountBody({ ctx }) {
   const auth = useSlice('auth');
   const accounts = useSlice('accounts');
   const feedback = useSlice('feedback');
+  const groups = useSlice('groups');
   const section = sectionEl;
   const pending = (accounts.rows ?? []).filter((row) => row.status === 'pending');
 
@@ -182,7 +281,11 @@ function AdminAccountBody({ ctx }) {
       h(
         'table',
         { style: S.table },
-        h('thead', null, h('tr', null, [t('username'), t('role'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+        h(
+          'thead',
+          null,
+          h('tr', null, [t('username'), t('role'), t('groups'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
+        ),
         h(
           'tbody',
           null,
@@ -194,6 +297,29 @@ function AdminAccountBody({ ctx }) {
                 { key: row.username },
                 h('td', { style: S.td }, h('span', { style: S.mono }, row.username)),
                 h('td', { style: S.td }, h('span', { style: S.dim }, row.role)),
+                h(
+                  'td',
+                  { style: S.td },
+                  row.role === 'admin'
+                    ? h('span', { style: S.dim }, '全部')
+                    : h(
+                        'div',
+                        { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                        (groups.rows ?? []).map((group) => {
+                          const on = (row.groups ?? []).includes(group.id);
+                          return h(
+                            'button',
+                            {
+                              key: group.id,
+                              type: 'button',
+                              style: chipStyle(on),
+                              onClick: () => void actions.toggleMemberGroup(row.username, group.id),
+                            },
+                            group.name
+                          );
+                        })
+                      )
+                ),
                 h('td', { style: S.td }, h('span', { style: { ...S.dim, color: row.status === 'active' ? C.okc : C.bad } }, row.status)),
                 h('td', { style: S.td }, h('span', { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} · ${row.usage?.requests ?? 0}`)),
                 h(
@@ -223,6 +349,7 @@ function AdminAccountBody({ ctx }) {
         )
       )
     ),
+    h(GroupsSection, { t, groups, actions }),
     h(SessionsSection, { t, accounts, actions }),
     section(
       t('feedbackList'),
@@ -286,8 +413,12 @@ export const ACCOUNT = {
   needs: null,
   label: (t) => t('account'),
   enter: (ctx) => {
+    // A member's page is their own identity; the admin lists would 403 and only
+    // clutter the audit log.
+    if (!ctx.viewer.admin) return;
     void ctx.actions.loadAccounts();
     void ctx.actions.loadFeedback();
+    void ctx.actions.loadGroups();
   },
   render: (ctx) => h(AccountBody, { ctx }),
 };

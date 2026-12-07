@@ -208,6 +208,7 @@ test("the permission table says what a member may see, and admin implies member"
   // REQ-004: the sites stopped being a tab and became cards on the overview,
   // where a colleague actually needs them once a day.
   assert.doesNotMatch(source, /'tab\.sites'/, "there is no site tab to permit");
+  assert.match(source, /'card\.sites': \['member', 'admin'\]/, "the site cards are a card-level permission now");
   assert.match(source, /export function SitesSection/, "the site cards render as their own block");
   assert.match(source, /roles: gw\?\.mode === 'member' \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
@@ -589,7 +590,20 @@ test("every tab renders from store data with clean values", async () => {
       engine: { promptTokens: 1000, generationTokens: 2000 },
     },
   });
-  store.set("accounts", { rows: [{ username: "a", role: "member", status: "pending" }, { username: "yxc168", role: "admin", status: "active", usage: { prompt: 1, completion: 2, requests: 3 } }], sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }] });
+  store.set("accounts", {
+    rows: [
+      { username: "a", role: "member", status: "pending", groups: ["member"] },
+      { username: "yxc168", role: "admin", status: "active", groups: [], usage: { prompt: 1, completion: 2, requests: 3 } },
+    ],
+    sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }],
+  });
+  store.set("groups", {
+    rows: [
+      { id: "member", name: "成员", caps: ["tab.overview", "tab.agents", "card.sites", "action.agents.write"], members: ["a"] },
+      { id: "ops", name: "运维", caps: ["tab.overview", "view.overview.metrics"], members: [] },
+    ],
+    catalog: ["tab.overview", "tab.agents", "card.sites", "action.agents.write", "view.overview.metrics"],
+  });
   store.set("deploy", { url: "https://github.com/x/y", plan: { ok: true, plan: { model: "m", image: "i", servedModelName: "s", port: 8888 } } });
   store.set("agents", { result: { results: [{ agent: "dsh", status: "ok" }] } });
   store.set("feedback", { list: [{ id: "f1", at: "now", account: "a", payload: { summary: "s" } }] });
@@ -617,6 +631,10 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.overview.includes("sitesAdmin"), "the owner can maintain the cards");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
+  // REQ-003: the owner defines groups and toggles memberships from the row.
+  assert.ok(texts.accounts.includes("运维"), "the groups section lists a group");
+  assert.ok(texts.accounts.includes("capCardSites"), "a group shows its capability chips");
+  assert.ok(texts.accounts.includes("action.agents.write"), "the account row offers the group toggle");
 
   // a member gets their own bill, not the owner's machine
   // REQ-009: the token card offers the 7-day trend; the points themselves are
@@ -718,4 +736,80 @@ test("the 7-day trend puts a dated number on every point", async () => {
   // a single day (or none) is not a trend; the card stays a plain card
   assert.equal(mod.__internals.usageSparkline([days[0]], (key) => key), null);
   assert.equal(mod.__internals.usageSparkline([], (key) => key), null);
+});
+
+/**
+ * REQ-003: the gateway's capability list decides what the panel renders; the role
+ * table is only the fallback for a machine that has no list (unpaired, or an old
+ * gateway). A group that is missing a card gets no card.
+ */
+test("capabilities decide, and the role table is only the fallback", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { permits, tabs, store } = mod.__internals;
+
+  assert.equal(permits({ roles: ["member", "admin"], caps: ["tab.overview"] }, "view.overview.metrics"), false, "no cap, no metrics");
+  assert.equal(permits({ roles: ["member"], caps: ["card.sites"] }, "card.sites"), true, "a cap the role table has no row for still works");
+  assert.equal(permits({ roles: ["member", "admin"], caps: ["*"] }, "tab.models"), true, "admin is everything");
+  assert.equal(permits({ roles: ["admin"] }, "tab.models"), true, "no list: fall back to the role table");
+  assert.equal(permits({ roles: ["member"] }, "tab.models"), false);
+
+  store.reset();
+  store.set("gateway", { data: { ok: true, mode: "member" } });
+  store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, capabilities: ["tab.overview"] } });
+  store.set("status", { row: { ok: true, endpoint: { baseURL: "http://x/v1", model: "m" } } });
+  store.set("models", { rows: [{ id: "a", servedModelName: "Qwen4", running: true, ready: true }] });
+  store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.com" }] });
+  store.set("usage", { data: { ok: true, account: { usage: { prompt: 1, completion: 2, requests: 1 }, days: [] } } });
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+  const viewer = { member: true, admin: false, roles: ["member"], caps: ["tab.overview"] };
+  const text = JSON.stringify(render(tabs.ALL_TABS.overview.render({ t: (key) => key, store, actions, viewer, host: "spark" })));
+  assert.ok(text.includes("tokensMine"), "the token card only needs the overview tab");
+  assert.ok(!text.includes("writeToAgent"), "no write button without action.agents.write");
+  assert.ok(!text.includes("songshu"), "no site cards without card.sites");
+  store.reset();
+});
+
+/**
+ * REQ-003: a member whose group does not include `view.overview.metrics` must not
+ * even ask for the dashboard. The gateway would answer 403, and the panel used to
+ * poll that every two seconds — an audit-log line per tick for a page the member
+ * cannot see.
+ */
+test("a member without the metrics capability never asks for the dashboard", async () => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  const realWindow = globalThis.window;
+  globalThis.window = {
+    ...realWindow,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+  globalThis.document = { hidden: false };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return { ok: true, status: 200, text: async () => "{}", json: async () => ({}) };
+  };
+  try {
+    const definition = await loadClient();
+    const mod = definition.factory((name) => (name === "react" ? { ...openStub(true), useEffect: (fn) => { fn(); } } : undefined));
+    const { store } = mod.__internals;
+    store.reset();
+    store.set("gateway", { data: { ok: true, mode: "member" } });
+    store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, capabilities: ["tab.overview"] } });
+    const { ctx, registered } = fakeCtx();
+    mod.apply(ctx);
+    const page = registered.find((entry) => entry.options.id === "spark-dash-panel");
+    render(page.component({ t: (key) => key }));
+    const urls = calls.join("\n");
+    assert.ok(!urls.includes("/spark-dash/api/dashboard"), `no dashboard request without the capability; got:\n${urls}`);
+    assert.ok(urls.includes("/spark-dash/api/status"), "the rest of the page still loads");
+    store.reset();
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.window = realWindow;
+    delete globalThis.document;
+  }
 });

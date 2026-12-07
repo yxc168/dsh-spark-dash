@@ -8,6 +8,7 @@
  */
 import { bigNumber, h, useState } from '../core.js';
 import { C, Card, CardGrid, DashboardPanel, S, kvRows, sectionEl } from '../ui.js';
+import { permits } from '../permissions.js';
 import { useSlice } from '../state.js';
 import { AgentPick } from './agents.js';
 import { SitesSection } from './sites.js';
@@ -76,13 +77,20 @@ function OverviewBody({ ctx }) {
 
   const mine = h(TokenCard, { t, usage });
 
+  // Card-level permissions (REQ-003): a group without `action.agents.write` gets
+  // no picker, one without `card.sites` gets no site cards.
+  const writeAgents = permits(viewer, 'action.agents.write');
+  const seeSites = permits(viewer, 'card.sites');
+  const seeMetrics = permits(viewer, 'view.overview.metrics');
+
   if (viewer.member) {
     return h(
       'div',
       null,
       section(t('tokensMine'), h(CardGrid, null, mine)),
-      section(t('agentsPick'), h(AgentPick, { ctx })),
-      h(SitesSection, { ctx })
+      seeMetrics ? section(t('metrics'), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
+      writeAgents ? section(t('agentsPick'), h(AgentPick, { ctx })) : null,
+      seeSites ? h(SitesSection, { ctx }) : null
     );
   }
 
@@ -104,7 +112,7 @@ function OverviewBody({ ctx }) {
         status?.version ? h('span', { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t('version')} ${status.version}`) : null
       )
     ),
-    section(t('metrics'), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })),
+    seeMetrics ? section(t('metrics'), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
     section(
       t('engines'),
       (status?.engines ?? []).length === 0
@@ -164,7 +172,7 @@ function OverviewBody({ ctx }) {
             )
           )
     ),
-    h(SitesSection, { ctx })
+    seeSites ? h(SitesSection, { ctx }) : null
   );
 }
 
@@ -172,7 +180,13 @@ export const OVERVIEW = {
   id: 'overview',
   needs: 'tab.overview',
   label: (t) => t('tabOverview'),
-  /** The dashboard is live data: re-read it whenever the tab is opened. */
-  enter: (ctx) => ctx.actions.loadDashboard(),
+  /**
+   * The dashboard is live data: re-read it whenever the tab is opened — but only
+   * for a viewer whose group includes `view.overview.metrics` (REQ-003). The
+   * gateway would refuse it, and a refused read every 2 s is noise in the audit.
+   */
+  enter: (ctx) => {
+    if (permits(ctx.viewer, 'view.overview.metrics')) ctx.actions.loadDashboard();
+  },
   render: (ctx) => h(OverviewBody, { ctx }),
 };

@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.29.0";
+  var BUNDLE = "0.30.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -136,6 +136,20 @@
       siteSave: "Save card",
       siteEdit: "Edit",
       deleteSite: "Delete",
+      groups: "Groups",
+      groupsHint: "A group is a tab + card permission set. Click a group name on an account to add or remove it; admin sees everything.",
+      groupName: "Group name",
+      groupCaps: "Capabilities",
+      groupMembers: "Members",
+      groupAdd: "Add group",
+      groupSave: "Save group",
+      groupDelete: "Delete group",
+      noGroups: "No group yet.",
+      capTabOverview: "Overview",
+      capTabAgents: "Write to agents (tab)",
+      capCardSites: "Company site cards",
+      capWriteAgents: "Write button",
+      capMetrics: "Machine metrics",
       agentsAutoNote: "Written automatically after sign-in: this model is the default in DSH.",
       agentsPick: "Pick a model, write it to your agents",
       agentsPickHint: "One card per model. Pick the running one and it is written to DSH, ZCode, Hermes and MiMo in one go.",
@@ -407,6 +421,20 @@
       siteSave: "\u4FDD\u5B58\u5361\u7247",
       siteEdit: "\u7F16\u8F91",
       deleteSite: "\u5220\u9664",
+      groups: "\u5206\u7EC4",
+      groupsHint: "\u5206\u7EC4\u5C31\u662F\u300Ctab + \u5361\u7247\u300D\u6743\u9650\u96C6\u3002\u70B9\u8D26\u53F7\u540E\u9762\u7684\u7EC4\u540D\u5373\u53EF\u52A0\u5165\u6216\u79FB\u51FA\uFF1B\u7BA1\u7406\u5458\u6C38\u8FDC\u62E5\u6709\u5168\u90E8\u6743\u9650\u3002",
+      groupName: "\u5206\u7EC4\u540D\u79F0",
+      groupCaps: "\u80FD\u529B",
+      groupMembers: "\u6210\u5458",
+      groupAdd: "\u6DFB\u52A0\u5206\u7EC4",
+      groupSave: "\u4FDD\u5B58\u5206\u7EC4",
+      groupDelete: "\u5220\u9664\u5206\u7EC4",
+      noGroups: "\u8FD8\u6CA1\u6709\u5206\u7EC4\u3002",
+      capTabOverview: "\u6982\u89C8",
+      capTabAgents: "\u5199\u5165 Agent\uFF08tab\uFF09",
+      capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
+      capWriteAgents: "\u5199\u5165\u6309\u94AE",
+      capMetrics: "\u673A\u5668\u6307\u6807",
       agentsAutoNote: "\u767B\u5F55\u540E\u5DF2\u81EA\u52A8\u5199\u5165\uFF0C\u5E76\u8BBE\u4E3A DSH \u7684\u9ED8\u8BA4\u6A21\u578B\u3002",
       agentsPick: "\u9009\u4E00\u4E2A\u6A21\u578B\uFF0C\u5199\u5165 Agent",
       agentsPickHint: "\u4E00\u4E2A\u6A21\u578B\u4E00\u5F20\u5361\u7247\u3002\u9009\u6B63\u5728\u8FD0\u884C\u7684\u90A3\u4E2A\uFF0C\u4E00\u952E\u5199\u8FDB DSH\u3001ZCode\u3001Hermes \u548C MiMo\u3002",
@@ -1068,11 +1096,16 @@
     "tab.services": ["admin"],
     "tab.agents": ["member", "admin"],
     "tab.bench": ["admin"],
+    "card.sites": ["member", "admin"],
     "action.agents.write": ["member", "admin"],
     "action.site.open": ["member", "admin"],
     "view.overview.metrics": ["admin"]
   };
-  var permits = (viewer, need) => (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
+  var permits = (viewer, need) => {
+    const caps = viewer?.caps;
+    if (Array.isArray(caps)) return caps.includes("*") || caps.includes(need);
+    return (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
+  };
 
   // src/client/state.js
   var initialState = {
@@ -1118,6 +1151,8 @@
       pwForm: { current: "", next: "" },
       pwNote: null
     },
+    /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
+    groups: { rows: [], catalog: [], form: { id: "", name: "", caps: [] }, note: null },
     /** Feedback reports. */
     feedback: { list: [], open: false, text: "", busy: false, note: null },
     /** Plugin version and the update/rollback actions. */
@@ -1454,6 +1489,72 @@
         store.set("ui", { restartNote: { tone: "bad", text: message(e) } });
       }
     },
+    /**
+     * Capability groups (REQ-003). The gateway stores them and decides with them;
+     * this panel only edits the list and shows who is in what.
+     */
+    async loadGroups() {
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "list" } });
+        if (res.ok) store.set("groups", { rows: res.groups ?? [], catalog: res.catalog ?? [] });
+        else store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    setGroupForm(patch) {
+      store.set("groups", { form: { ...store.get("groups").form, ...patch } });
+    },
+    toggleGroupCap(cap) {
+      const form = store.get("groups").form;
+      const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
+      store.set("groups", { form: { ...form, caps } });
+    },
+    editGroup(group) {
+      store.set("groups", { form: { id: group.id, name: group.name, caps: [...group.caps ?? []] }, note: null });
+    },
+    async saveGroup() {
+      const form = store.get("groups").form;
+      store.set("groups", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "groups",
+          args: { action: "save", id: form.id, name: form.name, caps: form.caps }
+        });
+        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("groups", { rows: res.groups ?? [], form: { id: "", name: "", caps: [] } });
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async deleteGroup(id) {
+      store.set("groups", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "delete", id } });
+        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("groups", { rows: res.groups ?? [] });
+        await actions.loadAccounts();
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    /** Clicking one chip on an account toggles that group: no dialog, no form. */
+    async toggleMemberGroup(username, groupId) {
+      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
+      const current = Array.isArray(row?.groups) ? row.groups : [];
+      const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "assign", username, groups: next } });
+        if (!res.ok) {
+          store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+          return;
+        }
+        store.set("groups", { rows: res.groups ?? [] });
+        await actions.loadAccounts();
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
     async loadFeedback() {
       try {
         const res = await api("/spark-dash/api/feedback/list");
@@ -1633,13 +1734,19 @@
         store.set("status", { error: message(e) });
       }
     },
-    /** Every data source the page shows, so a new tab cannot be added without being loaded when the page opens. */
+    /**
+     * Every data source the page shows, so a new tab cannot be added without being
+     * loaded when the page opens.
+     *
+     * The dashboard is not here: it needs a capability (REQ-003), and a member
+     * without it must not poll a 403 every two seconds. The overview tab asks for
+     * it on entry instead.
+     */
     loadAll() {
       void actions.loadStatus();
       void actions.loadBenchHistory();
       void actions.loadModels();
       void actions.loadServices();
-      void actions.loadDashboard();
     }
   };
 
@@ -1729,6 +1836,88 @@
       )
     );
   }
+  var capLabel = (t, cap) => ({
+    "tab.overview": t("capTabOverview"),
+    "tab.agents": t("capTabAgents"),
+    "card.sites": t("capCardSites"),
+    "action.agents.write": t("capWriteAgents"),
+    "view.overview.metrics": t("capMetrics")
+  })[cap] ?? cap;
+  var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.6, cursor: "pointer" };
+  function GroupsSection({ t, groups, actions: actions2 }) {
+    const form = groups.form;
+    return sectionEl(
+      t("groups"),
+      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("groupsHint")),
+      groups.rows.length === 0 ? h("div", { style: S.dim }, t("noGroups")) : h(
+        "table",
+        { style: S.table },
+        h(
+          "thead",
+          null,
+          h("tr", null, [t("groupName"), t("groupCaps"), t("groupMembers"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+        ),
+        h(
+          "tbody",
+          null,
+          groups.rows.map(
+            (group) => h(
+              "tr",
+              { key: group.id },
+              h(
+                "td",
+                { style: S.td },
+                h("div", { style: S.mono }, group.name),
+                h("div", { style: { ...S.dim, fontSize: 11 } }, group.id)
+              ),
+              h(
+                "td",
+                { style: S.td },
+                (group.caps ?? []).length === 0 ? h("span", { style: S.dim }, "\u2014") : (group.caps ?? []).map((cap) => h("span", { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t, cap)))
+              ),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (group.members ?? []).join("\u3001") || "\u2014")),
+              h(
+                "td",
+                { style: { ...S.td, whiteSpace: "nowrap" } },
+                h("button", { type: "button", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editGroup(group) }, t("siteEdit")),
+                h(
+                  "button",
+                  // the base group is what an account falls back to; deleting it
+                  // would silently strip every colleague
+                  { type: "button", style: S.btn, disabled: group.id === "member", onClick: () => void actions2.deleteGroup(group.id) },
+                  t("groupDelete")
+                )
+              )
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { style: { marginTop: 10 } },
+        h(Field, { label: t("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
+        h("div", { style: { ...S.label, marginBottom: 4 } }, t("groupCaps")),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
+          (groups.catalog ?? []).map(
+            (cap) => h(
+              "button",
+              { key: cap, type: "button", style: chipStyle(form.caps.includes(cap)), onClick: () => actions2.toggleGroupCap(cap) },
+              capLabel(t, cap)
+            )
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8 } },
+          h("button", { type: "button", style: S.primary, onClick: () => void actions2.saveGroup() }, form.id ? t("groupSave") : t("groupAdd")),
+          form.id ? h("button", { type: "button", style: S.btn, onClick: () => actions2.setGroupForm({ id: "", name: "", caps: [] }) }, t("cancel")) : null
+        )
+      ),
+      noteLine(groups.note, { marginTop: 6 })
+    );
+  }
   function MemberAccountBody({ ctx }) {
     const { t, actions: actions2 } = ctx;
     const auth = useSlice("auth");
@@ -1764,6 +1953,7 @@
     const auth = useSlice("auth");
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
+    const groups = useSlice("groups");
     const section = sectionEl;
     const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
     return h(
@@ -1802,7 +1992,11 @@
         h(
           "table",
           { style: S.table },
-          h("thead", null, h("tr", null, [t("username"), t("role"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "thead",
+            null,
+            h("tr", null, [t("username"), t("role"), t("groups"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+          ),
           h(
             "tbody",
             null,
@@ -1812,6 +2006,27 @@
                 { key: row.username },
                 h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
                 h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
+                h(
+                  "td",
+                  { style: S.td },
+                  row.role === "admin" ? h("span", { style: S.dim }, "\u5168\u90E8") : h(
+                    "div",
+                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+                    (groups.rows ?? []).map((group) => {
+                      const on = (row.groups ?? []).includes(group.id);
+                      return h(
+                        "button",
+                        {
+                          key: group.id,
+                          type: "button",
+                          style: chipStyle(on),
+                          onClick: () => void actions2.toggleMemberGroup(row.username, group.id)
+                        },
+                        group.name
+                      );
+                    })
+                  )
+                ),
                 h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
                 h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
                 h(
@@ -1837,6 +2052,7 @@
           )
         )
       ),
+      h(GroupsSection, { t, groups, actions: actions2 }),
       h(SessionsSection, { t, accounts, actions: actions2 }),
       section(
         t("feedbackList"),
@@ -1894,8 +2110,10 @@
     needs: null,
     label: (t) => t("account"),
     enter: (ctx) => {
+      if (!ctx.viewer.admin) return;
       void ctx.actions.loadAccounts();
       void ctx.actions.loadFeedback();
+      void ctx.actions.loadGroups();
     },
     render: (ctx) => h(AccountBody, { ctx })
   };
@@ -2401,13 +2619,17 @@
     const section = sectionEl;
     const kv = kvRows;
     const mine = h(TokenCard, { t, usage });
+    const writeAgents = permits(viewer, "action.agents.write");
+    const seeSites = permits(viewer, "card.sites");
+    const seeMetrics = permits(viewer, "view.overview.metrics");
     if (viewer.member) {
       return h(
         "div",
         null,
         section(t("tokensMine"), h(CardGrid, null, mine)),
-        section(t("agentsPick"), h(AgentPick, { ctx })),
-        h(SitesSection, { ctx })
+        seeMetrics ? section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
+        writeAgents ? section(t("agentsPick"), h(AgentPick, { ctx })) : null,
+        seeSites ? h(SitesSection, { ctx }) : null
       );
     }
     const agents = (status?.agents ?? []).filter((row) => row.configured);
@@ -2427,7 +2649,7 @@
           status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t("version")} ${status.version}`) : null
         )
       ),
-      section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })),
+      seeMetrics ? section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
       section(
         t("engines"),
         (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t("enginesEmpty")) : h(
@@ -2481,15 +2703,21 @@
           )
         )
       ),
-      h(SitesSection, { ctx })
+      seeSites ? h(SitesSection, { ctx }) : null
     );
   }
   var OVERVIEW = {
     id: "overview",
     needs: "tab.overview",
     label: (t) => t("tabOverview"),
-    /** The dashboard is live data: re-read it whenever the tab is opened. */
-    enter: (ctx) => ctx.actions.loadDashboard(),
+    /**
+     * The dashboard is live data: re-read it whenever the tab is opened — but only
+     * for a viewer whose group includes `view.overview.metrics` (REQ-003). The
+     * gateway would refuse it, and a refused read every 2 s is noise in the audit.
+     */
+    enter: (ctx) => {
+      if (permits(ctx.viewer, "view.overview.metrics")) ctx.actions.loadDashboard();
+    },
     render: (ctx) => h(OverviewBody, { ctx })
   };
 
@@ -2703,11 +2931,14 @@
     const deploy = useSlice("deploy");
     const feedback = useSlice("feedback");
     const gw = gateway;
+    const capabilities = auth.session?.capabilities;
     const viewer = {
       member: gw?.mode === "member",
       admin: gw?.mode !== "member",
-      roles: gw?.mode === "member" ? ["member"] : ["member", "admin"]
+      roles: gw?.mode === "member" ? ["member"] : ["member", "admin"],
+      caps: Array.isArray(capabilities) ? capabilities : null
     };
+    const canMetrics = permits(viewer, "view.overview.metrics");
     const tab = ui.tab;
     const setTab = (id) => actions.openTab(id);
     const host = status.row?.host?.alias ?? ui.hostChoice ?? void 0;
@@ -2725,6 +2956,7 @@
     useEffect(() => {
       if (!open) return;
       loadAll();
+      if (canMetrics) void loadDashboard();
       void checkPlugin();
       void loadAuth();
       void loadGateway();
@@ -2744,12 +2976,12 @@
       return () => window.clearInterval(timer);
     }, [open]);
     useEffect(() => {
-      if (!open) return;
+      if (!open || !canMetrics) return;
       const timer = window.setInterval(() => {
         if (!document.hidden) void loadDashboard();
       }, 2e3);
       return () => window.clearInterval(timer);
-    }, [open, loadDashboard]);
+    }, [open, loadDashboard, canMetrics]);
     useEffect(() => {
       if (!open) return;
       const entry = ALL_TABS[tab];
@@ -3049,7 +3281,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline },
+        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits },
         apply(ctx) {
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
           ctx.effect(() => ctx.locale.register("sparkDash", "zh", DICT.zh));
