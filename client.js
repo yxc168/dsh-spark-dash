@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.1';
+    const BUNDLE = '0.9.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -954,17 +954,34 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      useEffect(() => {
-        if (!open) return;
+      /** Every data source the page shows. One function, so a new tab cannot be
+       *  added without it being loaded when the page opens. */
+      const loadAll = useCallback(() => {
         void load();
         void loadHistory();
         void loadModels();
+        void loadServices();
+        void loadDashboard();
+      }, [load, loadHistory, loadModels, loadServices, loadDashboard]);
+
+      useEffect(() => {
+        if (!open) return;
+        loadAll();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, load, loadHistory, loadModels]);
+      }, [open, loadAll]);
+
+      // The dashboard is live data: keep it fresh while the page stays open.
+      useEffect(() => {
+        if (!open) return;
+        const timer = window.setInterval(() => {
+          if (!document.hidden) void loadDashboard();
+        }, 5000);
+        return () => window.clearInterval(timer);
+      }, [open, loadDashboard]);
 
       // Poll a running switch until it settles, then refresh what it changed.
       useEffect(() => {
@@ -1638,6 +1655,7 @@ window.__ModuleLoader__.load({
                     // opening it never shows what the last visit saw.
                     if (id === 'models') void loadModels();
                     if (id === 'services') void loadServices();
+                    if (id === 'overview') void loadDashboard();
                     if (id === 'overview') void load();
                   },
                 },

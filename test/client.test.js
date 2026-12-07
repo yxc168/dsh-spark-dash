@@ -249,3 +249,48 @@ test("the stale notice compares feature levels, not patches", async () => {
   assert.equal(featureLevel("0.8.0"), featureLevel("0.8.1"), "a patch does not warn");
   assert.notEqual(featureLevel("0.5.5"), featureLevel("0.6.0"), "a feature bump does");
 });
+
+/**
+ * Opening the page must fetch every source it renders.
+ *
+ * This is a regression guard with teeth: the overview once stayed on "loading…"
+ * because the open effect called three loaders and had silently lost two when
+ * unrelated code was removed. Here the effect really runs and every URL it hits
+ * is recorded.
+ */
+test("opening the page loads the dashboard, the models and the services", async () => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  const realWindow = globalThis.window;
+  // the open effect installs a key listener and a refresh timer
+  globalThis.window = {
+    ...realWindow,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+  globalThis.document = { hidden: false };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return { ok: true, status: 200, text: async () => "{}", json: async () => ({}) };
+  };
+  try {
+    // effects run for real in this stub, so the open page performs its fetches
+    const effectReact = { ...React, useEffect: (fn) => { fn(); }, useSyncExternalStore: () => true };
+    const definition = await loadClient();
+    const mod = definition.factory((name) => (name === "react" ? effectReact : undefined));
+    const { ctx, registered } = fakeCtx();
+    mod.apply(ctx);
+    const page = registered.find((entry) => entry.options.id === "spark-dash-panel");
+    render(page.component({ t: (key) => key }));
+    const urls = calls.join("\n");
+    for (const path of ["/spark-dash/api/dashboard", "/spark-dash/api/models", "/spark-dash/api/services", "/spark-dash/api/bench"]) {
+      assert.ok(urls.includes(path), `opening the page must request ${path}; got:\n${urls}`);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.window = realWindow;
+    delete globalThis.document;
+  }
+});
