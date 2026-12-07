@@ -186,3 +186,19 @@ test("the model table renders one row per model with port, context and action", 
   assert.ok(text.includes("modelRunning") && text.includes("modelReady"), "both states are labelled");
   assert.ok(text.includes("switch"), "a ready, stopped model offers the switch action");
 });
+
+/**
+ * A titled block keeps every child. The first version took a single `children`
+ * argument, so a caller passing (hint, error, table) lost the error and the
+ * table — the models page rendered its hint and nothing else while the data had
+ * already arrived.
+ */
+test("section keeps all of its children", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const tree = render(mod.__internals.section("Title", "hint", null, "table"));
+  const text = JSON.stringify(tree);
+  assert.ok(text.includes("Title"), "the heading survives");
+  assert.ok(text.includes("hint"), "the first child survives");
+  assert.ok(text.includes("table"), "a child after a null survives too");
+});

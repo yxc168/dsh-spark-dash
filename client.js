@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.5.5';
+    const BUNDLE = '0.5.6';
     const DICT = {
       en: {
         title: 'Spark dash',
@@ -283,6 +283,14 @@ window.__ModuleLoader__.load({
       th: { textAlign: 'left', color: C.dim, fontWeight: 500, fontSize: 12, padding: '4px 6px', borderBottom: `1px solid ${C.line}` },
       td: { padding: '4px 6px', borderBottom: `1px solid ${C.line}`, verticalAlign: 'top' },
     };
+
+    /**
+     * A titled block. Rest args on purpose: a caller that passes three children
+     * (hint, error, table) must not have the last ones silently dropped — that bug
+     * once hid the whole model table while the data was arriving fine.
+     */
+    const sectionEl = (title, ...children) =>
+      h('div', { style: S.section }, h('div', { style: S.h }, title), children);
 
     const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
     const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
@@ -662,8 +670,7 @@ window.__ModuleLoader__.load({
           })
         );
 
-      const section = (title, children) =>
-        h('div', { style: S.section }, h('div', { style: S.h }, title), children);
+      const section = sectionEl;
 
       const kv = (pairs) =>
         h(
@@ -1019,7 +1026,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
-      __internals: { ModelRows, DICT },
+      __internals: { ModelRows, DICT, section: sectionEl },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));
