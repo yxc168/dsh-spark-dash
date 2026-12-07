@@ -66,8 +66,12 @@ test("the session file is created owner-only", async () => {
   try {
     const gw = await fresh();
     gw.saveSession({ token: "y".repeat(64), username: "u", role: "member", expiresAt: Math.floor(Date.now() / 1000) + 3600 });
-    const mode = fs.statSync(path.join(home.dir, ".dsh", "spark-dash", "session.json")).mode & 0o777;
-    assert.equal(mode, 0o600, "a credential must not be world readable");
+    const file = path.join(home.dir, ".dsh", "spark-dash", "session.json");
+    assert.ok(fs.existsSync(file), "the session is persisted");
+    if (process.platform !== "win32") {
+      // Windows has no POSIX mode bits; the check is only meaningful elsewhere
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600, "a credential must not be world readable");
+    }
   } finally {
     home.restore();
   }
