@@ -150,7 +150,8 @@ test("the member tab bar includes the account entry", async () => {
   const path = await import("node:path");
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
   assert.match(source, /\['accounts', t\('account'\)\]/, "members can reach their account");
-  assert.match(source, /requestTab\('accounts'\)/, "the status bar links to it");
+  assert.match(source, /AccountChip\(\{ auth, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account tab");
+  assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
 });
 
 /**

@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.18.0';
+    const BUNDLE = '0.18.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -532,25 +532,6 @@ window.__ModuleLoader__.load({
     };
     const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
 
-    // The status bar opens the panel directly on a tab (accounts), so the request
-    // has to survive the panel not being mounted yet.
-    let requestedTab = null;
-    const tabRequestListeners = new Set();
-    const requestTab = (id) => {
-      requestedTab = id;
-      for (const listener of tabRequestListeners) listener();
-      setOpen(true);
-    };
-    const useRequestedTab = () =>
-      useSyncExternalStore(
-        (fn) => {
-          tabRequestListeners.add(fn);
-          return () => tabRequestListeners.delete(fn);
-        },
-        () => requestedTab,
-        () => requestedTab
-      );
-
     // ── style tokens ────────────────────────────────────────────────────────
     const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
 
@@ -1053,39 +1034,22 @@ window.__ModuleLoader__.load({
     }
 
     // ── sidebar trigger ─────────────────────────────────────────────────────
-    /** Account state in the status bar: signed in shows the name, otherwise sign-in. */
-    function AccountChip(props) {
-      const t = props?.t ?? ((key) => key);
-      const [auth, setAuth] = useState(null);
-      useEffect(() => {
-        let alive = true;
-        const read = async () => {
-          try {
-            const res = await api('/spark-dash/api/auth');
-            if (alive) setAuth(res);
-          } catch {
-            if (alive) setAuth({ ok: false });
-          }
-        };
-        void read();
-        const timer = window.setInterval(read, 60_000);
-        return () => {
-          alive = false;
-          window.clearInterval(timer);
-        };
-      }, []);
+    /** Account state in this panel's status bar: the name when signed in, sign-in otherwise. */
+    function AccountChip({ auth, t, onOpen }) {
       const signedIn = Boolean(auth?.ok);
-      const label = signedIn ? String(auth.session.username).slice(0, 10) : t('signIn');
+      const name = signedIn ? String(auth.session.username) : '';
       return h(
         'button',
         {
           type: 'button',
-          onClick: () => requestTab('accounts'),
-          title: signedIn ? `${signedIn ? auth.session.username : ''}（${auth?.session?.role ?? ''}）` : t('signInHint'),
-          style: { ...S.btn, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', fontSize: 11, maxWidth: 120 },
+          className: 'sd-btn',
+          onClick: onOpen,
+          title: signedIn ? `${name}（${auth.session.role ?? ''}）` : t('signInHint'),
+          'aria-label': signedIn ? `${t('account')}：${name}` : t('signIn'),
+          style: { ...S.btn, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', fontSize: 11, maxWidth: 130 },
         },
         h('span', { 'aria-hidden': true, style: { fontSize: 12 } }, signedIn ? '👤' : '🔑'),
-        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, signedIn ? name.slice(0, 10) : t('signIn'))
       );
     }
 
@@ -1170,7 +1134,6 @@ window.__ModuleLoader__.load({
     function SparkPage(props) {
       const t = props?.t ?? ((key) => key);
       const open = useIsOpen();
-      const requestedTab = useRequestedTab();
       const [tab, setTab] = useState('overview');
       const [status, setStatus] = useState(null);
       const [busy, setBusy] = useState(false);
@@ -1696,7 +1659,6 @@ window.__ModuleLoader__.load({
         // role-gated tab (devices, account) silently stays out of the list.
         void loadGateway();
         void loadUsage();
-        if (requestedTab) setTab(requestedTab);
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
@@ -2849,6 +2811,9 @@ window.__ModuleLoader__.load({
                 )
               : null,
             h('span', { style: { flex: 1 } }),
+            // The account lives in this panel's own status bar, not the DSH shell:
+            // it is this panel's session, and it must not clutter the harness UI.
+            AccountChip({ auth, t, onOpen: () => setTab('accounts') }),
             // The upgrade action sits with refresh: it is a top-level action, not a
             // detail of one tab, and a red button there is the most visible place.
             h('span', { style: { ...S.mono, fontSize: 11, color: C.dim } }, `v${pluginInfo?.running ?? BUNDLE}`),
@@ -2982,12 +2947,7 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.footer.action', () =>
           ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) =>
-            h(
-              'span',
-              { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-              h(SparkButton, { ...props, t }),
-              h(AccountChip, { ...props, t })
-            )
+            h(SparkButton, { ...props, t })
           )
         );
         ctx.slots.inject('shell.overlay', () =>
