@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { capabilitiesFromModels, isSmallService } from "../lib/manage.js";
+import { capabilitiesFromModels, isSmallService, sameImage } from "../lib/manage.js";
 
 /**
  * Capabilities are read from the engine, in whatever shape it publishes them.
@@ -74,4 +74,16 @@ test("small services are recognised by name or image", () => {
   assert.equal(isSmallService("vllm-fn-tp1", "vllm/vllm-openai:latest"), false);
   assert.equal(isSmallService("x", "paddleocr-vl-api:test"), true);
   assert.equal(isSmallService("qwen4-35b-a3b-fp8", "tensorfold:source"), false);
+});
+
+/**
+ * A mirror pull leaves the same image under two references. Deleting by ID takes
+ * every alias with it, so "another recipe names it" has to count as shared — a
+ * busybox image only survived one test because it was tagged twice.
+ */
+test("mirror aliases of one image are recognised as the same image", () => {
+  assert.equal(sameImage("vllm/vllm-openai:qwen4-arm64-cu132", "docker.m.daocloud.io/vllm/vllm-openai:qwen4-arm64-cu132"), true);
+  assert.equal(sameImage("tensorfold:source", "tensorfold:source"), true);
+  assert.equal(sameImage("tensorfold:source", "vllm/vllm-openai:latest"), false);
+  assert.equal(sameImage("", ""), false);
 });

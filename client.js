@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.7.0';
+    const BUNDLE = '0.7.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -125,6 +125,7 @@ window.__ModuleLoader__.load({
         capUnknown: 'the engine did not declare any',
         capFromEngine: 'read from the model itself, not typed by hand',
         remove: 'Delete',
+        kept: 'kept',
         removeAsk: 'Delete this model?',
         removePlanTitle: 'This will remove',
         removeConfirm: 'Delete everything',
@@ -240,6 +241,7 @@ window.__ModuleLoader__.load({
         capUnknown: '引擎没有声明',
         capFromEngine: '由模型自己声明，不需要你填写',
         remove: '删除',
+        kept: '保留',
         removeAsk: '删除这个模型？',
         removePlanTitle: '将要删除',
         removeConfirm: '确认全部删除',
@@ -1165,7 +1167,7 @@ window.__ModuleLoader__.load({
                     h(
                       'tr',
                       { key: target.kind },
-                      h('td', { style: S.td }, h('span', { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t('removeConfirm') : t('switch'))),
+                      h('td', { style: S.td }, h('span', { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t('remove') : t('kept'))),
                       h('td', { style: S.td }, h('div', { style: S.mono }, target.label), h('div', { style: { ...S.dim, fontSize: 11 } }, target.kind)),
                       h('td', { style: S.td }, h('span', { style: S.dim }, target.detail))
                     )
