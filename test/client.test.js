@@ -214,3 +214,25 @@ test("the stale-module notice fills both versions", async () => {
   assert.ok(out.includes("0.5.5") && out.includes("0.5.8"), out);
   assert.ok(!out.includes("{{"), "no placeholder survives");
 });
+
+/**
+ * Colour safety: the page must survive a theme switch.
+ *
+ * The brand and error tokens are lighter in dark mode, so white text on a filled
+ * button disappears exactly when the user needs to click it. Buttons therefore
+ * take their colour from a token and never hardcode a foreground.
+ */
+test("no button hardcodes a text colour", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const styles = mod.__internals.styles;
+  for (const [name, style] of Object.entries(styles)) {
+    if (style && typeof style === "object" && typeof style.color === "string") {
+      assert.match(style.color, /^var\(--dsw-alias-/, `${name}.color must be a theme token, got ${style.color}`);
+    }
+  }
+  assert.equal(styles.primary.color, "var(--dsw-alias-brand-primary)");
+  assert.equal(styles.danger.color, "var(--dsw-alias-state-error-primary)");
+  assert.equal(styles.primary.background, "transparent", "a filled primary with fixed text is the bug");
+  assert.equal(styles.danger.background, "transparent");
+});

@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.8.0';
+    const BUNDLE = '0.8.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -330,13 +330,28 @@ window.__ModuleLoader__.load({
         color: C.text,
         cursor: 'pointer',
       },
+      // Text on a coloured fill is the one thing that cannot be theme-safe: the
+      // brand and error tokens are lighter in dark mode, so hardcoded white text
+      // disappears. These buttons are outlined instead, taking their colour from
+      // the same token — readable in both modes.
       primary: {
         font: 'inherit',
         padding: '5px 14px',
         borderRadius: 8,
-        border: '1px solid transparent',
-        background: C.brand,
-        color: '#fff',
+        border: `1px solid ${C.brand}`,
+        background: 'transparent',
+        color: C.brand,
+        fontWeight: 500,
+        cursor: 'pointer',
+      },
+      danger: {
+        font: 'inherit',
+        padding: '5px 14px',
+        borderRadius: 8,
+        border: `1px solid ${C.bad}`,
+        background: 'transparent',
+        color: C.bad,
+        fontWeight: 500,
         cursor: 'pointer',
       },
       section: { marginBottom: 18 },
@@ -1179,7 +1194,7 @@ window.__ModuleLoader__.load({
                 { style: { display: 'flex', gap: 8, marginTop: 10 } },
                 h(
                   'button',
-                  { type: 'button', style: { ...S.primary, background: C.bad }, disabled: delJob?.state === 'running', onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
+                  { type: 'button', style: S.danger, disabled: delJob?.state === 'running', onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
                   delJob?.state === 'running' ? t('removing') : t('removeConfirm')
                 ),
                 h('button', { type: 'button', style: S.btn, onClick: () => { setDelPlan(null); setDelAsk(null); setDelJob(null); } }, t('close'))
@@ -1511,7 +1526,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
-      __internals: { ModelRows, DICT, section: sectionEl, fill },
+      __internals: { ModelRows, DICT, section: sectionEl, fill, styles: S },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));
