@@ -55,7 +55,7 @@ functions the tools use:
 
 | Tab | What it does |
 |---|---|
-| **Overview** | host picker (falls back to whichever host answers), engine containers, the endpoint that answers with its model id and context **and how it was found** (LAN or the Spark's own frp mapping), what each agent currently points at |
+| **Overview** | a live dashboard — decode tokens/s, GPU utilisation and temperature, power draw, 24h/31d energy, unified memory with its OOM risk, disk, context, slots/queue, TTFT — read from sparkDash's own snapshot over SSH, falling back to the engine counters when sparkDash is not running; plus engine containers, the answering endpoint (and how it was found), and what each agent points at |
 | **Models** | everything already on the box — weights and image present — with its port, context and size, which one is running, and a **Switch** button that stops the engine holding the port and starts the chosen one |
 | **Agents** | the target base URL / model id / context, then **preview → write → roll back**; the preview is a dry run and every write can be reverted from here |
 | **128K bench** | run the measurement, see prefill / decode / TTFT with the prompt size the server counted, and the last runs |

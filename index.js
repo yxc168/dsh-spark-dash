@@ -17,6 +17,7 @@ import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
 import { probeCapabilities } from "./lib/manage.js";
+import { getDashboard } from "./lib/dashboard.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
 import { candidateEndpoints, probeHost, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
@@ -275,6 +276,80 @@ export function apply(ctx, config = {}) {
         plan: result.plan ?? {},
         stages: result.stages ?? [],
         error: result.error ?? "",
+      };
+    },
+  });
+
+  // ── spark_dashboard ───────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_dashboard",
+    description:
+      "Read the Spark's live dashboard: GPU usage, temperature and power draw, CPU, unified memory with its OOM risk, storage, and the serving numbers (live decode tokens/s, prefill rate, slots in use, queue depth, TTFT, cumulative tokens). Reads sparkDash's own snapshot over SSH when it is running, and the engine counters directly when it is not.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        host: { type: "string", description: "SSH alias. Omit for the configured default host." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          source: { type: "string" },
+          gpu: { type: "object", properties: { usagePct: { type: "number" }, temperatureC: { type: "number" }, powerW: { type: "number" }, systemPowerW: { type: "number" }, throttle: { type: "string" } } },
+          memory: { type: "object", properties: { usedMb: { type: "number" }, totalMb: { type: "number" }, percentage: { type: "number" }, oomRisk: { type: "string" } } },
+          storage: { type: "array", items: { type: "object", properties: { label: { type: "string" }, usedGb: { type: "number" }, totalGb: { type: "number" }, percentage: { type: "number" } } } },
+          llm: {
+            type: "object",
+            properties: {
+              modelId: { type: "string" },
+              contextLength: { type: "integer" },
+              generationTps: { type: "number" },
+              perStreamTps: { type: "number" },
+              slotsActive: { type: "integer" },
+              slotsTotal: { type: "integer" },
+              requestsRunning: { type: "integer" },
+              ttftP95Seconds: { type: "number" },
+            },
+          },
+          error: { type: "string" },
+        },
+      },
+      render: (_args, value) => {
+        if (!value.ok) return text(`Dashboard unavailable: ${value.error ?? "unknown error"}`);
+        const gpu = value.gpu ?? {};
+        const mem = value.memory ?? {};
+        const llm = value.llm ?? {};
+        const disk = (value.storage ?? [])[0] ?? {};
+        const tps = value.source === "sparkdash" && llm.decodeActive ? llm.generationTps : llm.perStreamTps ?? llm.generationTps;
+        return text(
+          [
+            `Spark dashboard (${value.source === "sparkdash" ? "sparkDash snapshot" : "engine counters"})`,
+            `  GPU      ${gpu.usagePct ?? "—"} % · ${gpu.temperatureC ?? "—"} °C · ${gpu.powerW ?? "—"} W${gpu.systemPowerW ? ` (system ${gpu.systemPowerW} W)` : ""}${gpu.throttle ? ` · throttled: ${gpu.throttle}` : ""}`,
+            `  memory   ${mem.usedMb ? Math.round(mem.usedMb / 1024) : "—"} / ${mem.totalMb ? Math.round(mem.totalMb / 1024) : "—"} GB (${mem.percentage ?? "—"} %)${mem.oomRisk ? ` · OOM risk ${mem.oomRisk}` : ""}`,
+            `  disk     ${disk.usedGb ?? "—"} / ${disk.totalGb ?? "—"} GB (${disk.percentage ?? "—"} %)`,
+            `  serving  ${llm.modelId ?? "—"} · ${tps ?? "—"} tok/s${llm.decodeActive ? " (decoding)" : ""} · slots ${llm.slotsActive ?? "—"}/${llm.slotsTotal ?? "—"} · queue ${llm.requestsRunning ?? "—"}`,
+            `  context  ${llm.contextLength ? `${llm.contextLength} tokens` : "—"}${llm.ttftP95Seconds ? ` · TTFT p95 ${llm.ttftP95Seconds}s` : ""}`,
+          ].join("\n")
+        );
+      },
+    },
+    timeoutMs: 90_000,
+    async execute(args) {
+      const host = resolveHost(args?.host, cfg);
+      if (!host) return { ok: false, source: "", gpu: {}, memory: {}, storage: [], llm: {}, error: "no such SSH host" };
+      const snap = await getDashboard(host, cfg);
+      const clean = (object) => Object.fromEntries(Object.entries(object ?? {}).filter(([, v]) => v !== null && v !== undefined && typeof v !== "object"));
+      return {
+        ok: true,
+        source: snap.source ?? "",
+        gpu: clean(snap.gpu),
+        memory: clean(snap.memory),
+        storage: (snap.storage ?? []).filter((d) => d?.label).map((d) => clean(d)),
+        llm: clean(snap.llm),
+        error: snap.fallbackError ?? "",
       };
     },
   });

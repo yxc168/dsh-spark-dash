@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.8.2';
+    const BUNDLE = '0.9.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -113,6 +113,31 @@ window.__ModuleLoader__.load({
         gpuUtil: 'GPU',
         notReported: 'not reported',
         noMetrics: 'no host metrics yet',
+        decodeRate: 'Decode',
+        idleCeiling: 'single-stream ceiling (idle)',
+        decoding: 'decoding now',
+        gpuUsage: 'GPU',
+        gpuTemp: 'Temperature',
+        powerNow: 'Power',
+        systemDraw: 'system',
+        energy24h: 'Energy 24h',
+        energy31d: 'Energy 31d',
+        memUsage: 'Memory',
+        diskUsage: 'Disk',
+        ctxWindow: 'Context',
+        queueSlots: 'Slots',
+        queued: 'queued',
+        ttft: 'TTFT',
+        ttftP95: 'TTFT p95',
+        tokensOut: 'Output tokens',
+        tokensIn: 'Prompt tokens',
+        perTokenEnergy: 'per output token',
+        sourceSparkdash: 'source: sparkDash snapshot',
+        sourceHost: 'source: engine counters (sparkDash not answering)',
+        oomRisk: 'OOM risk',
+        throttleWarn: 'throttled',
+        estimated: 'estimated',
+        freeSpace: 'free',
         addRecipeHint: 'Paste a GitHub recipe link, check it, then deploy.',
         check: 'Check',
         deploy: 'Deploy',
@@ -229,6 +254,31 @@ window.__ModuleLoader__.load({
         gpuUtil: 'GPU',
         notReported: '读不到',
         noMetrics: '还没有主机指标',
+        decodeRate: '解码速度',
+        idleCeiling: '单流上限（空闲）',
+        decoding: '正在解码',
+        gpuUsage: 'GPU 利用率',
+        gpuTemp: '温度',
+        powerNow: '功耗',
+        systemDraw: '整机',
+        energy24h: '今日能耗',
+        energy31d: '近 31 天能耗',
+        memUsage: '内存占用',
+        diskUsage: '磁盘占用',
+        ctxWindow: '上下文',
+        queueSlots: '并发槽位',
+        queued: '排队',
+        ttft: '首字延迟',
+        ttftP95: '首字 p95',
+        tokensOut: '累计输出 tokens',
+        tokensIn: '累计输入 tokens',
+        perTokenEnergy: '每输出 token 能耗',
+        sourceSparkdash: '数据来源：sparkDash 快照',
+        sourceHost: '数据来源：引擎计数器（sparkDash 未应答）',
+        oomRisk: 'OOM 风险',
+        throttleWarn: '降频',
+        estimated: '估算',
+        freeSpace: '可用',
         addRecipeHint: '粘贴 GitHub 配方链接，先检查再部署。',
         check: '检查',
         deploy: '部署',
@@ -411,6 +461,137 @@ window.__ModuleLoader__.load({
     }
 
 
+
+    /** One dashboard tile: a big number, a unit, and a line of context. */
+    function Kpi({ label, value, unit, sub, percentage, tone }) {
+      return h(
+        'div',
+        {
+          style: {
+            border: `1px solid ${S.line ?? 'var(--dsw-alias-border-l1)'}`,
+            borderColor: 'var(--dsw-alias-border-l1)',
+            borderRadius: 10,
+            padding: '8px 10px',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            minWidth: 0,
+          },
+        },
+        h('div', { style: { color: C.dim, fontSize: 11 } }, label),
+        h(
+          'div',
+          { style: { fontSize: 20, fontWeight: 600, lineHeight: 1.25, color: tone ?? C.text } },
+          String(value ?? '—'),
+          unit ? h('span', { style: { fontSize: 11, fontWeight: 400, color: C.dim, marginLeft: 4 } }, unit) : null
+        ),
+        percentage != null && Number.isFinite(Number(percentage))
+          ? h(
+              'div',
+              { style: { height: 4, borderRadius: 99, background: 'var(--dsw-alias-bg-layer-2)', margin: '5px 0 3px', overflow: 'hidden' } },
+              h('div', {
+                style: {
+                  width: `${Math.max(0, Math.min(100, Number(percentage)))}%`,
+                  height: '100%',
+                  background: tone ?? C.brand,
+                },
+              })
+            )
+          : null,
+        sub ? h('div', { style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere' } }, sub) : null
+      );
+    }
+
+    /** The overview dashboard: eight live tiles, the serving detail, and the disks. */
+    function DashboardPanel({ data, error, t }) {
+      if (!data) return h('div', { style: S.dim }, error ? `${t('error')}: ${error}` : t('loading'));
+      const gpu = data.gpu ?? {};
+      const mem = data.memory ?? {};
+      const energy = data.energy ?? {};
+      const llm = data.llm ?? {};
+      const disk = (data.storage ?? [])[0] ?? {};
+      const gb = (mb) => (typeof mb === 'number' ? Math.round((mb / 1024) * 10) / 10 : null);
+      const decode = llm.decodeActive ? llm.generationTps : llm.perStreamTps ?? llm.generationTps;
+      const tiles = [
+        { label: t('decodeRate'), value: decode ?? '—', unit: 'tok/s', sub: llm.decodeActive ? t('decoding') : t('idleCeiling'), tone: llm.decodeActive ? C.okc : undefined },
+        { label: t('gpuUsage'), value: gpu.usagePct ?? '—', unit: '%', percentage: gpu.usagePct, sub: gpu.throttle ? `${t('throttleWarn')}: ${gpu.throttle}` : undefined },
+        { label: t('gpuTemp'), value: gpu.temperatureC ?? '—', unit: '°C', tone: gpu.temperatureC >= 85 ? C.bad : undefined, sub: data.cpu?.temperatureC != null ? `CPU ${data.cpu.temperatureC} °C` : undefined },
+        { label: t('powerNow'), value: gpu.powerW ?? '—', unit: 'W', sub: gpu.systemPowerW != null ? `${t('systemDraw')} ${gpu.systemPowerW} W` : undefined },
+        {
+          label: t('energy24h'),
+          value: energy.kwh24h != null ? energy.kwh24h.toFixed(2) : '—',
+          unit: 'kWh',
+          sub: [
+            energy.watts30s != null ? `${Math.round(energy.watts30s)} W · 30s` : null,
+            energy.kwh31d != null ? `${t('energy31d')} ${energy.kwh31d.toFixed(1)} kWh` : null,
+            energy.estimated ? t('estimated') : null,
+          ].filter(Boolean).join(' · '),
+        },
+        {
+          label: t('memUsage'),
+          value: mem.percentage ?? '—',
+          unit: '%',
+          percentage: mem.percentage,
+          sub: `${gb(mem.usedMb) ?? '—'} / ${gb(mem.totalMb) ?? '—'} GB${mem.oomRisk ? ` · ${t('oomRisk')} ${mem.oomRisk}` : ''}`,
+        },
+        {
+          label: t('diskUsage'),
+          value: disk.percentage ?? '—',
+          unit: '%',
+          percentage: disk.percentage,
+          sub: `${disk.usedGb ?? '—'} / ${disk.totalGb ?? '—'} GB`,
+        },
+        {
+          label: t('ctxWindow'),
+          value: llm.contextLength ? Math.round(llm.contextLength / 1024) : '—',
+          unit: 'K',
+          sub: llm.modelId ?? '—',
+        },
+      ];
+      return h(
+        'div',
+        null,
+        h(
+          'div',
+          { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+          tiles.map((tile) => h(Kpi, { key: tile.label, ...tile }))
+        ),
+        h(
+          'div',
+          { style: { marginTop: 10 } },
+          kv([
+            [t('queueSlots'), `${llm.slotsActive ?? '—'} / ${llm.slotsTotal ?? '—'}${llm.requestsWaiting != null ? ` · ${llm.queued} ${llm.requestsWaiting}` : ''}`],
+            [t('ttft'), llm.ttftSeconds != null ? `${llm.ttftSeconds.toFixed(2)} s` : null],
+            [t('ttftP95'), llm.ttftP95Seconds != null ? `${llm.ttftP95Seconds.toFixed(1)} s` : null],
+            [t('tokensOut'), llm.totalOutputTokens != null ? llm.totalOutputTokens.toLocaleString() : null],
+            [t('tokensIn'), llm.totalPromptTokens != null ? llm.totalPromptTokens.toLocaleString() : null],
+            [t('perTokenEnergy'), energy.whPerOutputToken24h != null ? `${(energy.whPerOutputToken24h * 1000).toFixed(2)} mWh/token` : null],
+            ['engine', llm.engineVersion ?? null],
+          ])
+        ),
+        (data.containers ?? []).length > 0
+          ? h(
+              'div',
+              { style: { marginTop: 10 } },
+              h('div', { style: S.h }, t('perContainer')),
+              h(
+                'table',
+                { style: S.table },
+                h('tbody', null,
+                  data.containers.slice(0, 8).map((container) =>
+                    h(
+                      'tr',
+                      { key: container.name },
+                      h('td', { style: S.td }, h('span', { style: S.mono }, container.name)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, `${container.size ?? '—'}${container.imageSize ? ` · image ${container.imageSize}` : ''}`))
+                    )
+                  )
+                )
+              )
+            )
+          : null,
+        h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, data.source === 'sparkdash' ? t('sourceSparkdash') : t('sourceHost'))
+      );
+    }
+
     /** Capability badges, straight from the engine's own declaration. */
     function CapBadges({ modalities, t }) {
       if (!modalities) return null;
@@ -543,8 +724,8 @@ window.__ModuleLoader__.load({
       const [services, setServices] = useState([]);
       const [servicesBusy, setServicesBusy] = useState(null);
       const [servicesError, setServicesError] = useState(null);
-      const [metrics, setMetrics] = useState(null);
-      const [metricsError, setMetricsError] = useState(null);
+      const [dashboard, setDashboard] = useState(null);
+      const [dashError, setDashError] = useState(null);
       const [updateJob, setUpdateJob] = useState(null);
       const [addKind, setAddKind] = useState('llm');
       const [delAsk, setDelAsk] = useState(null);
@@ -599,15 +780,15 @@ window.__ModuleLoader__.load({
         }
       }, [hostChoice]);
 
-      const loadMetrics = useCallback(async () => {
+      const loadDashboard = useCallback(async () => {
         try {
           const q = host ? `?host=${encodeURIComponent(host)}` : '';
-          const res = await api(`/spark-dash/api/metrics${q}`);
+          const res = await api(`/spark-dash/api/dashboard${q}`);
           if (!alive.current) return;
-          setMetrics(res.ok ? res : null);
-          if (!res.ok) setMetricsError(res.error ?? 'cannot read metrics');
+          if (res.ok) setDashboard(res);
+          else setDashError(res.error ?? 'cannot read the dashboard');
         } catch (e) {
-          if (alive.current) setMetricsError(e?.message ?? String(e));
+          if (alive.current) setDashError(e?.message ?? String(e));
         }
       }, [host]);
 
@@ -813,14 +994,14 @@ window.__ModuleLoader__.load({
             setUpdateJob({ ...res.job, modelId: updateJob.modelId });
             if (res.job.state !== 'running') {
               await loadModels();
-              await loadMetrics();
+              await loadDashboard();
             }
           } catch {
             /* keep the last known stages */
           }
         }, 2500);
         return () => window.clearInterval(timer);
-      }, [updateJob, loadModels, loadMetrics]);
+      }, [updateJob, loadModels, loadDashboard]);
 
       // Poll a running deploy until it settles.
       useEffect(() => {
@@ -966,44 +1147,7 @@ window.__ModuleLoader__.load({
             status?.version ? h('span', { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t('version')} ${status.version}`) : null
           )
         ),
-        section(
-          t('metrics'),
-          metrics
-            ? h(
-                'div',
-                null,
-                kv([
-                  [t('memory'), metrics.memory ? `${gb(metrics.memory.usedMb)} / ${gb(metrics.memory.totalMb)} (${gb(metrics.memory.availableMb)} free)` : t('notReported')],
-                  [t('disk'), metrics.disk ? `${gb(metrics.disk.usedKb / 1024)} / ${gb(metrics.disk.totalKb / 1024)}${metrics.disk.totalKb ? ` (${Math.round((metrics.disk.usedKb / metrics.disk.totalKb) * 100)}%)` : ''}` : t('notReported')],
-                  [t('gpuUtil'), metrics.gpu ? `${metrics.gpu.utilizationPct ?? '—'} %` : t('notReported')],
-                  [t('power'), metrics.gpu?.powerW != null ? `${metrics.gpu.powerW} W` : t('notReported')],
-                  [t('temperature'), metrics.gpu?.temperatureC != null ? `${metrics.gpu.temperatureC} °C` : t('notReported')],
-                  [t('vram'), t('notReported')],
-                ]),
-                (metrics.containers ?? []).length > 0
-                  ? h(
-                      'div',
-                      { style: { marginTop: 10 } },
-                      h('div', { style: S.h }, t('perContainer')),
-                      h(
-                        'table',
-                        { style: S.table },
-                        h('tbody', null,
-                          metrics.containers.slice(0, 10).map((container) =>
-                            h(
-                              'tr',
-                              { key: container.name },
-                              h('td', { style: S.td }, h('span', { style: S.mono }, container.name)),
-                              h('td', { style: S.td }, h('span', { style: S.dim }, `${container.size ?? '—'}${container.imageSize ? ` · image ${container.imageSize}` : ''}`))
-                            )
-                          )
-                        )
-                      )
-                    )
-                  : null
-              )
-            : h('div', { style: S.dim }, metricsError ? `${t('error')}: ${metricsError}` : t('noMetrics'))
-        ),
+        section(t('metrics'), h(DashboardPanel, { data: dashboard, error: dashError, t })),
         section(
           t('engines'),
           (status?.engines ?? []).length === 0
