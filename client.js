@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.31.0";
+  var BUNDLE = "0.32.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -61,7 +61,6 @@
       usage: "Usage",
       usagePlatform: "Spark total (cumulative)",
       usageMine: "My activity",
-      promptTokens: "prompt tokens",
       genTokens: "generated tokens",
       cacheHit: "prefix-cache hit",
       inFlight: "in flight",
@@ -235,7 +234,6 @@
       benchHint: "A fresh 128K prompt per pass: prefill counts prompt tokens per second to the first token, decode counts generated tokens per second after it.",
       prefill: "prefill",
       decode: "decode",
-      ttft: "TTFT",
       promptTokens: "prompt tokens",
       requested: "requested",
       history: "History",
@@ -346,7 +344,6 @@
       usage: "\u7528\u91CF\u7EDF\u8BA1",
       usagePlatform: "Spark \u7D2F\u8BA1\uFF08\u6574\u673A\uFF09",
       usageMine: "\u6211\u7684\u4F7F\u7528",
-      promptTokens: "\u63D0\u793A tokens",
       genTokens: "\u751F\u6210 tokens",
       cacheHit: "\u524D\u7F00\u7F13\u5B58\u547D\u4E2D",
       inFlight: "\u8FDB\u884C\u4E2D",
@@ -520,7 +517,6 @@
       benchHint: "\u6BCF\u6B21\u90FD\u7528\u5168\u65B0\u7684 128K \u63D0\u793A\uFF1A\u9884\u586B\u6570\u300C\u63D0\u793A\u8BCD tokens / \u9996\u5B57\u8017\u65F6\u300D\uFF0C\u89E3\u7801\u6570\u300C\u9996\u5B57\u4E4B\u540E\u6BCF\u79D2\u751F\u6210\u7684 tokens\u300D\u3002",
       prefill: "\u9884\u586B",
       decode: "\u89E3\u7801",
-      ttft: "\u9996\u5B57",
       promptTokens: "\u63D0\u793A\u8BCD tokens",
       requested: "\u76EE\u6807",
       history: "\u5386\u53F2",

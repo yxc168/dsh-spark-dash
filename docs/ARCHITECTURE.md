@@ -161,6 +161,12 @@ src/client/
 - 实测：网关 `/t/<token>/v1/chat/completions` 200（usage 37 tokens）、`/v1/models` 200；`usage.json` 袁兴诚 0 → 1 请求 29/8 → 再 1 请求。
 - 顺带修按天口径：`day_stamp()` 用 `SPARK_DASH_TZ`（默认 `Asia/Shanghai`）切日，Spark 在 UTC 时 02:00 的请求不再被算到前一天；`usage_days` 同步。
 
+**0.32.0（REQ-010：构建警告清零）**
+
+- `i18n.js` 两组重复 key（`promptTokens` / `ttft`，中英各一对）合并，保留运行时胜出的那份文案，界面不变。
+- 新增守卫：构建 stderr 不得出现 `[WARNING]`；`en`/`zh` 必须同 key（281/281）。
+- 新增 `panelRoutes.test.js`：面板需要的 30 条路由逐条登记、无重复、可释放——缺一条在界面上就是一张空卡。
+
 **下一步（阶段 3，可选）**
 
 - 服务端 `panelApi` 路由表化 + `/api/overview` 聚合接口（REQ-011）。
