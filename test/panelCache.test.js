@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createScanCache } from "../lib/panelApi.js";
+
+/**
+ * The short-lived scan cache behind /models and /services.
+ *
+ * These routes used to call a `cached()` that was never defined, so both answered
+ * `cached is not defined` and the page showed an empty model list. The helper is
+ * pure enough to pin here: TTL, invalidation, and a bounded size.
+ */
+
+test("a scan is reused inside its ttl and reloaded after it", async () => {
+  let clock = 1000;
+  const { cached } = createScanCache(() => clock);
+  let calls = 0;
+  const load = async () => {
+    calls += 1;
+    return { calls };
+  };
+  assert.deepEqual(await cached("models:spark", 10_000, load), { calls: 1 });
+  clock = 5_000;
+  assert.deepEqual(await cached("models:spark", 10_000, load), { calls: 1 }, "still cached");
+  clock = 12_000;
+  assert.deepEqual(await cached("models:spark", 10_000, load), { calls: 2 }, "ttl expired");
+});
+
+test("keys are independent, so a services scan never answers a models scan", async () => {
+  const { cached } = createScanCache(() => 0);
+  assert.equal(await cached("models:a", 10_000, async () => "models"), "models");
+  assert.equal(await cached("services:a", 10_000, async () => "services"), "services");
+  assert.equal(await cached("models:a", 10_000, async () => "stale"), "models");
+});
+
+test("invalidate clears one prefix or everything", async () => {
+  let clock = 0;
+  const cache = createScanCache(() => clock);
+  const { cached, invalidate } = cache;
+  await cached("models:a", 10_000, async () => 1);
+  await cached("services:a", 10_000, async () => 2);
+  assert.equal(cache.size, 2);
+  invalidate("models:");
+  assert.deepEqual(await cached("models:a", 10_000, async () => 3), 3, "the models entry was dropped");
+  assert.deepEqual(await cached("services:a", 10_000, async () => 4), 2, "the services entry survived");
+  invalidate();
+  assert.equal(cache.size, 0);
+  clock = 1;
+  assert.deepEqual(await cached("models:a", 10_000, async () => 5), 5);
+});
+
+test("the cache never grows without bound", async () => {
+  const cache = createScanCache(() => 0);
+  const { cached } = cache;
+  for (let i = 0; i < 40; i += 1) await cached(`models:${i}`, 10_000, async () => i);
+  assert.ok(cache.size <= 16, `size ${cache.size} must stay bounded`);
+});
