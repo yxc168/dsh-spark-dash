@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.11.3';
+    const BUNDLE = '0.11.4';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -1489,12 +1489,15 @@ window.__ModuleLoader__.load({
         // closed must lock the panel on the next look, without anyone pressing refresh.
         void checkPlugin();
         void loadAuth();
+        // Without this the panel never learns it is the admin machine, and every
+        // role-gated tab (devices, account) silently stays out of the list.
+        void loadGateway();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, loadAll, checkPlugin]);
+      }, [open, loadAll, checkPlugin, loadAuth, loadGateway]);
 
       // A release can land while the panel is open; poll the channel so the lock
       // appears on its own instead of waiting for a manual check.

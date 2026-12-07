@@ -417,3 +417,19 @@ test("the quit instruction is platform-aware, not hardcoded", async () => {
   assert.match(source, /quitHintMac:/, "and a macOS one");
   assert.doesNotMatch(source, /Cmd\+Q/, "no hardcoded shortcut in user-facing copy");
 });
+
+/**
+ * The open effect must learn this machine's role. It once skipped the gateway call,
+ * so `gw` stayed null, the admin check was never true, and the role-gated tabs
+ * (devices, account) simply never appeared — a silent omission, not an error.
+ */
+test("the panel loads its role when it opens", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  const openEffect = /if \(!open\) return;\s*\n\s*loadAll\(\);([\s\S]{0,600})/.exec(source);
+  assert.ok(openEffect, "the open effect must exist");
+  assert.match(openEffect[1], /void loadGateway\(\);/, "it must load the gateway role");
+  assert.match(openEffect[1], /void loadAuth\(\);/, "and the account state");
+  assert.match(openEffect[1], /void checkPlugin\(\);/, "and the version");
+});
