@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.13.4';
+    const BUNDLE = '0.13.5';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -2045,7 +2045,7 @@ window.__ModuleLoader__.load({
                       h('td', { style: S.td }, String(row.localEntries ?? 0)),
                       h('td', { style: S.td }, String(row.residue ?? 0)),
                       h('td', { style: S.td }, row.syntaxOk === false ? h('span', { style: { color: C.bad } }, t('bad')) : t('ok')),
-                      h('td', { style: S.td }, h('span', { style: S.dim }, row.reason ?? row.error ?? ''))
+                      h('td', { style: S.td }, h('span', { style: S.dim }, row.error ?? row.reason ?? row.syntax ?? ''))
                     )
                   )
                 )
