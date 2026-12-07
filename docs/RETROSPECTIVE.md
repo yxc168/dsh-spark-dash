@@ -69,7 +69,7 @@ ZCode 和 Hermes 都是开源/有文档的，官方明确写了：ZCode 用 `pro
 
 - **用程序自己的校验器验收写入**：`lib/verify.js` 对非 Electron 的 profile 调 `dsh --profile <p> --dump-config`，组合结果里出现我们的 provider 才算 `verified: dsh`；desktop profile 由应用独占，如实标为 `结构校验`。
 - **写入结果展示校验来源**：结果表显示 `ok · dsh` 或 `ok · 结构`，坏文件不可能再显示成绿色成功。
-- **跨平台 CI**：`.github/workflows/smoke.yml` 在 Ubuntu + Windows 上跑单元测试、配置写入冒烟、真实 YAML 解析、自更新冒烟。
+- **跨平台 CI**：`.github/workflows/smoke.yml` 在 Ubuntu + Windows 上跑单元测试、配置写入冒烟、真实 YAML 解析、自更新冒烟。**首跑就在 Windows 上抓到 5 个只在那平台出现的问题**（ruby 缺失、`sh` 缺失、`HOME` 无效、POSIX 权限位、路径分隔符），全部修完，现在三个 job 全绿。
 - **冒烟脚本**：`scripts/smoke-agents.mjs`（写入/幂等/路径）、`scripts/smoke-update.mjs`（打包→解包→替换）、`scripts/verify-yaml.py`（PyYAML，Windows 无 ruby 时的真实解析）。
 
 ## 仍然待办

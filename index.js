@@ -16,7 +16,7 @@ import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
-import { probeCapabilities } from "./lib/manage.js";
+import { probeCapabilities, probeChatEndpoint } from "./lib/manage.js";
 import { autoUpdateOnBoot } from "./lib/update-channel.js";
 import { getDashboard } from "./lib/dashboard.js";
 import { deployFromGithub } from "./lib/deploy.js";
@@ -598,6 +598,22 @@ export function apply(ctx, config = {}) {
         if (!found.ok) return { ok: false, baseURL: baseURL ?? "", modelId: modelId ?? "", results: [{ agent: "-", status: "error", localEntries: 0, residue: 0, syntaxOk: false, error: found.error }] };
         baseURL = baseURL || found.baseURL;
         modelId = modelId || found.model;
+      }
+      // Never write a provider pointing at an address this machine cannot open:
+      // it looks configured and fails at the first message. Refuse instead.
+      if (!args?.dryRun && args?.mode !== "remove") {
+        const probe = await probeChatEndpoint(baseURL);
+        if (!probe.ok) {
+          return {
+            ok: false,
+            baseURL: baseURL ?? "",
+            modelId: modelId ?? "",
+            modalities: null,
+            results: [
+              { agent: "-", status: "error", localEntries: 0, residue: 0, syntaxOk: false, error: `${probe.error} — nothing was written` },
+            ],
+          };
+        }
       }
       const agents = Array.isArray(args?.agents) && args.agents.length > 0 ? args.agents : cfg.agents;
       // The agents declare what the model accepts, read from the engine itself.
