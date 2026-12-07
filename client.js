@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.9';
+    const BUNDLE = '0.10.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -35,6 +35,30 @@ window.__ModuleLoader__.load({
         tabServices: 'Small models',
         tabAgents: 'Agents',
         tabBench: '128K bench',
+        tabDevices: 'Devices',
+        gatewayAddress: 'Access address',
+        gatewayAdmin: 'this machine is the admin',
+        gatewayGuest: 'approved guest',
+        gatewayUnpaired: 'not approved yet',
+        askAccess: 'Ask the owner for access',
+        askAccessHint: 'Send the address below to the owner, ask to be let in, then press the button. The owner approves on their machine.',
+        deviceName: 'This device',
+        requestPending: 'waiting for the owner to approve…',
+        requestRejected: 'the owner rejected this request',
+        requestApproved: 'approved — reload to use the Spark',
+        pendingRequests: 'Waiting for you',
+        approvedDevices: 'Approved devices',
+        approve: 'Let in',
+        reject: 'Deny',
+        revoke: 'Revoke',
+        auditLog: 'Recent activity',
+        ttlDays: 'days',
+        noPending: 'nothing waiting',
+        noDevices: 'no device approved yet',
+        deviceScope: 'read-only',
+        expires: 'expires',
+        lastSeen: 'last seen',
+        adminOnly: 'only the admin machine can do this',
         tabDeploy: 'Deploy',
         host: 'Host',
         unreachable: 'unreachable',
@@ -176,6 +200,30 @@ window.__ModuleLoader__.load({
         tabServices: '小模型',
         tabAgents: 'Agent',
         tabBench: '128K 基准',
+        tabDevices: '设备',
+        gatewayAddress: '访问地址',
+        gatewayAdmin: '本机是管理员',
+        gatewayGuest: '已授权访客',
+        gatewayUnpaired: '尚未授权',
+        askAccess: '向管理员申请访问',
+        askAccessHint: '把下面的地址发给管理员，请他放行，然后点这个按钮；放行动作在管理员电脑上完成。',
+        deviceName: '本机名称',
+        requestPending: '等待管理员放行…',
+        requestRejected: '管理员拒绝了这次申请',
+        requestApproved: '已放行 —— 刷新后即可使用',
+        pendingRequests: '等待你处理',
+        approvedDevices: '已授权设备',
+        approve: '放行',
+        reject: '拒绝',
+        revoke: '吊销',
+        auditLog: '最近活动',
+        ttlDays: '天',
+        noPending: '没有待处理申请',
+        noDevices: '还没有授权任何设备',
+        deviceScope: '只读',
+        expires: '到期',
+        lastSeen: '最近活跃',
+        adminOnly: '只有管理员电脑能做这个操作',
         tabDeploy: '部署',
         host: '主机',
         unreachable: '连不上',
@@ -823,6 +871,13 @@ window.__ModuleLoader__.load({
       const [servicesError, setServicesError] = useState(null);
       const [servicesNote, setServicesNote] = useState(null);
       const [serviceAsk, setServiceAsk] = useState(null);
+      const [gw, setGw] = useState(null);
+      const [pairName, setPairName] = useState('');
+      const [pairRequest, setPairRequest] = useState(null);
+      const [pairState, setPairState] = useState(null);
+      const [deviceRows, setDeviceRows] = useState({ requests: [], devices: [], audit: [] });
+      const [deviceBusy, setDeviceBusy] = useState(null);
+      const [deviceError, setDeviceError] = useState(null);
       const [caps, setCaps] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [dashError, setDashError] = useState(null);
@@ -967,6 +1022,70 @@ window.__ModuleLoader__.load({
         } catch (e) {
           setModelsError(e?.message ?? String(e));
           setSwitchJob(null);
+        }
+      };
+
+      const loadGateway = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/gateway');
+          if (!alive.current) return;
+          setGw(res.ok ? res : { ok: false, mode: 'unpaired', error: res.error });
+          if (res.mode === 'admin') setPairName((current) => current || '');
+        } catch (e) {
+          if (alive.current) setGw({ ok: false, mode: 'unpaired', error: e?.message ?? String(e) });
+        }
+      }, []);
+
+      const loadDevices = useCallback(async () => {
+        setDeviceError(null);
+        try {
+          const [requests, devices, audit] = await Promise.all([
+            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'requests' }) }),
+            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'devices' }) }),
+            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'audit', args: { limit: 20 } }) }),
+          ]);
+          if (!alive.current) return;
+          setDeviceRows({ requests: requests.requests ?? [], devices: devices.devices ?? [], audit: (audit.entries ?? []).slice().reverse() });
+          if (!requests.ok) setDeviceError(requests.error ?? 'admin call failed');
+        } catch (e) {
+          if (alive.current) setDeviceError(e?.message ?? String(e));
+        }
+      }, []);
+
+      const deviceAct = async (op, args) => {
+        setDeviceBusy(`${op}:${args?.requestId ?? args?.deviceId ?? ''}`);
+        setDeviceError(null);
+        try {
+          const res = await api('/spark-dash/api/gateway/admin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ op, args }),
+          });
+          if (!res.ok) setDeviceError(res.error ?? 'action failed');
+          await loadDevices();
+        } catch (e) {
+          setDeviceError(e?.message ?? String(e));
+        } finally {
+          setDeviceBusy(null);
+        }
+      };
+
+      const askAccess = async () => {
+        setPairState({ state: 'asking' });
+        try {
+          const res = await api('/spark-dash/api/gateway/request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: pairName || undefined }),
+          });
+          if (!res.ok) {
+            setPairState({ state: 'failed', error: res.error });
+            return;
+          }
+          setPairRequest({ requestId: res.requestId, deviceId: res.deviceId });
+          setPairState({ state: 'pending' });
+        } catch (e) {
+          setPairState({ state: 'failed', error: e?.message ?? String(e) });
         }
       };
 
@@ -1136,6 +1255,30 @@ window.__ModuleLoader__.load({
         }, 2500);
         return () => window.clearInterval(timer);
       }, [updateJob, loadModels, loadDashboard]);
+
+      useEffect(() => {
+        if (!pairRequest?.requestId || pairState?.state !== 'pending') return;
+        const timer = window.setInterval(async () => {
+          try {
+            const res = await api('/spark-dash/api/gateway/poll', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ requestId: pairRequest.requestId }),
+            });
+            if (!alive.current) return;
+            if (res.state === 'approved') {
+              setPairState({ state: 'approved' });
+              await loadGateway();
+              await load();
+            } else if (res.state === 'rejected') {
+              setPairState({ state: 'rejected' });
+            }
+          } catch {
+            /* keep waiting */
+          }
+        }, 4000);
+        return () => window.clearInterval(timer);
+      }, [pairRequest, pairState, loadGateway, load]);
 
       // Poll a running deploy until it settles.
       useEffect(() => {
@@ -1714,8 +1857,127 @@ window.__ModuleLoader__.load({
         return { ...S.dot(state !== 'failed'), background: state === 'running' ? C.warn : state === 'done' ? C.okc : C.bad };
       }
 
+      const gateTab = h(
+        'div',
+        null,
+        section(
+          t('gatewayUnpaired'),
+          h('div', { style: { ...S.dim, marginBottom: 8 } }, t('askAccessHint')),
+          kv([
+            [t('gatewayAddress'), gw?.baseURL ?? '—'],
+            [t('deviceName'), pairName || '—'],
+          ]),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: S.primary, disabled: pairState?.state === 'pending' || pairState?.state === 'asking', onClick: () => void askAccess() }, t('askAccess')),
+            pairState?.state === 'pending' ? h('span', { style: { ...S.dim, alignSelf: 'center' } }, t('requestPending')) : null,
+            pairState?.state === 'rejected' ? h('span', { style: { color: C.bad, alignSelf: 'center' } }, t('requestRejected')) : null,
+            pairState?.state === 'approved' ? h('span', { style: { color: C.okc, alignSelf: 'center' } }, t('requestApproved')) : null,
+            pairState?.state === 'failed' ? h('span', { style: { color: C.bad, alignSelf: 'center' } }, pairState.error ?? '') : null
+          ),
+          pairRequest?.deviceId ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, `device: ${pairRequest.deviceId}`) : null
+        )
+      );
+
+      const devicesTab = h(
+        'div',
+        null,
+        section(
+          t('pendingRequests'),
+          deviceError ? h('div', { style: S.err }, `${t('error')}: ${deviceError}`) : null,
+          (deviceRows.requests ?? []).filter((row) => row.state === 'pending').length === 0
+            ? h('div', { style: S.dim }, t('noPending'))
+            : h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, [t('deviceName'), 'device', 'IP', ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  (deviceRows.requests ?? [])
+                    .filter((row) => row.state === 'pending')
+                    .map((row) =>
+                      h(
+                        'tr',
+                        { key: row.requestId },
+                        h('td', { style: S.td }, h('span', { style: S.mono }, row.name || '—')),
+                        h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, row.deviceId)),
+                        h('td', { style: S.td }, h('span', { style: S.dim }, row.ip || '—')),
+                        h(
+                          'td',
+                          { style: { ...S.td, whiteSpace: 'nowrap' } },
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              style: { ...S.primary, marginRight: 6 },
+                              disabled: deviceBusy != null,
+                              onClick: () => void deviceAct('approve', { requestId: row.requestId, ttlDays: 30 }),
+                            },
+                            `${t('approve')} · 30 ${t('ttlDays')}`
+                          ),
+                          h(
+                            'button',
+                            { type: 'button', style: S.btn, disabled: deviceBusy != null, onClick: () => void deviceAct('reject', { requestId: row.requestId }) },
+                            t('reject')
+                          )
+                        )
+                      )
+                    )
+                )
+              ),
+          h('div', { style: { ...S.dim, marginTop: 8, fontSize: 11 } }, `${t('gatewayAddress')}：${gw?.baseURL ?? '—'}`)
+        ),
+        section(
+          t('approvedDevices'),
+          (deviceRows.devices ?? []).length === 0
+            ? h('div', { style: S.dim }, t('noDevices'))
+            : h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, [t('deviceName'), t('deviceScope'), t('expires'), t('lastSeen'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  (deviceRows.devices ?? []).map((row) =>
+                    h(
+                      'tr',
+                      { key: row.deviceId },
+                      h('td', { style: S.td }, h('div', { style: S.mono }, row.name || '—'), h('div', { style: { ...S.dim, fontSize: 11 } }, row.deviceId)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, t('deviceScope'))),
+                      h('td', { style: S.td }, h('span', { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1000).toLocaleDateString() : '—')),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1000).toLocaleString() : '—')),
+                      h(
+                        'td',
+                        { style: S.td },
+                        h('button', { type: 'button', style: S.btn, disabled: deviceBusy != null, onClick: () => void deviceAct('revoke', { deviceId: row.deviceId }) }, t('revoke'))
+                      )
+                    )
+                  )
+                )
+              )
+        ),
+        section(
+          t('auditLog'),
+          (deviceRows.audit ?? []).length === 0
+            ? h('div', { style: S.dim }, '—')
+            : h(
+                'div',
+                { style: { ...S.mono, fontSize: 11, lineHeight: 1.7 } },
+                (deviceRows.audit ?? []).slice(0, 15).map((entry, index) =>
+                  h('div', { key: `audit-${index}`, style: S.dim }, `${entry.at ?? ''} · ${entry.kind ?? ''} ${entry.op ?? ''} · ${entry.device ?? ''} · ${entry.result ?? ''}`)
+                )
+              )
+        )
+      );
+
       const body =
-        tab === 'overview'
+        gw?.mode === 'unpaired'
+          ? gateTab
+          : tab === 'devices'
+            ? devicesTab
+            : tab === 'overview'
           ? overview
           : tab === 'models'
             ? modelsTab
@@ -1756,13 +2018,19 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.tabs },
-            [
-              ['overview', t('tabOverview')],
-              ['models', t('tabModels')],
-              ['services', t('tabServices')],
-              ['agents', t('tabAgents')],
-              ['bench', t('tabBench')],
-            ].map(([id, label]) =>
+            (gw?.mode === 'guest'
+              ? [['models', t('tabModels')]]
+              : gw?.mode === 'unpaired'
+                ? [['overview', t('tabOverview')]]
+                : [
+                    ['overview', t('tabOverview')],
+                    ['models', t('tabModels')],
+                    ['services', t('tabServices')],
+                    ['agents', t('tabAgents')],
+                    ['bench', t('tabBench')],
+                    ...(gw?.mode === 'admin' ? [['devices', t('tabDevices')]] : []),
+                  ]
+            ).map(([id, label]) =>
               h(
                 'button',
                 {
@@ -1777,6 +2045,7 @@ window.__ModuleLoader__.load({
                     if (id === 'services') void loadServices();
                     if (id === 'overview') void loadDashboard();
                     if (id === 'agents') void loadCapabilities();
+                    if (id === 'devices') void loadDevices();
                     if (id === 'overview') void load();
                   },
                 },
