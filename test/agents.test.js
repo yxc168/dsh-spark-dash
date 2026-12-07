@@ -507,3 +507,45 @@ test("the Windows config locations are considered as well", async () => {
     assert.ok(paths.zcode.some((p) => /AppData/i.test(p)), "and the Windows one");
   }
 });
+
+/**
+ * A config the app cannot parse is worse than no config: the Windows build refused
+ * to start after a write. Two defences are pinned here — an unrecognised file
+ * shape is refused without touching the file, and the block itself stays minimal
+ * so it is understood by both the macOS and the Windows DSH lines.
+ */
+test("an unrecognised patch shape is refused and the file left alone", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-shape-"));
+  try {
+    const file = path.join(home, ".dsh/profiles/desktop/cordis.patch.yml");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const original = "- id: llm-pi-ai\n   config:\n     providers:\n       old:\n         baseURL: http://10.0.0.1/v1\n";
+    fs.writeFileSync(file, original);
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["dsh"], home });
+    const result = out.results.find((row) => row.agent === "dsh");
+    assert.equal(result.status, "error");
+    assert.match(result.error, /unrecognised patch file shape/);
+    assert.equal(fs.readFileSync(file, "utf8"), original, "the file is untouched");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the DSH provider block stays minimal for cross-version compatibility", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-min-"));
+  try {
+    writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["dsh"], home });
+    const text = fs.readFileSync(path.join(home, ".dsh/profiles/desktop/cordis.patch.yml"), "utf8");
+    assert.match(text, /dgx-spark-local:/);
+    assert.doesNotMatch(text, /reasoningEfforts|compat:|supportsDeveloperRole/, "no schema-specific extras");
+    assert.match(text, /contextWindow: 524288/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
