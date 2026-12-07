@@ -576,6 +576,8 @@ test("every tab renders from store data with clean values", async () => {
   store.set("agents", { result: { results: [{ agent: "dsh", status: "ok" }] } });
   store.set("feedback", { list: [{ id: "f1", at: "now", account: "a", payload: { summary: "s" } }] });
   store.set("bench", { run: { model: "m", baseURL: "u", targetContextTokens: 131072, prefill: { tokensPerSecond: 100, promptTokens: 131072, ttftMs: 1000 }, decode: { tokensPerSecond: 10 } } });
+  // REQ-005: the card list comes from the gateway, not from the client source.
+  store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.cn" }] });
 
   const actions = new Proxy({}, { get: () => async () => ({}) });
   const ctx = { t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
@@ -594,6 +596,8 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(!texts.agents.includes("Stopped-Recipe"), "the agents tab lists only the running model");
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
   assert.ok(texts.overview.includes("songshu"), "the overview lists the warehouses");
+  assert.ok(texts.overview.includes("sitesAdmin"), "the owner can maintain the cards");
+  assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
 
   // a member gets their own bill, not the owner's machine
@@ -601,6 +605,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
   assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
   assert.ok(member.includes("songshu"), "and the company sites are cards there, not a tab");
+  assert.ok(!member.includes("sitesAdmin"), "a member cannot edit the card list");
   assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
 
   // REQ-008: one card for usage, password and sign-out; the admin sections stay

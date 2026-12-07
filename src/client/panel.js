@@ -135,6 +135,7 @@ export function SparkPage(props) {
   const loadAuth = actions.loadAuth;
   const loadGateway = actions.loadGateway;
   const loadUsage = actions.loadUsage;
+  const loadSites = actions.loadSites;
   const loadAll = actions.loadAll;
 
   useEffect(() => {
@@ -148,6 +149,9 @@ export function SparkPage(props) {
     // role-gated tab (devices, account) silently stays out of the list.
     void loadGateway();
     void loadUsage();
+    // The company sites are one list on the gateway (REQ-005): read it with the
+    // rest of the page so the cards are there before anyone clicks a tab.
+    void loadSites();
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false);
     };

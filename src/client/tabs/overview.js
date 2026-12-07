@@ -35,7 +35,7 @@ function OverviewBody({ ctx }) {
       null,
       section(t('tokensMine'), h(CardGrid, null, mine)),
       section(t('agentsPick'), h(AgentPick, { ctx })),
-      h(SitesSection, { t })
+      h(SitesSection, { ctx })
     );
   }
 
@@ -117,7 +117,7 @@ function OverviewBody({ ctx }) {
             )
           )
     ),
-    h(SitesSection, { t })
+    h(SitesSection, { ctx })
   );
 }
 

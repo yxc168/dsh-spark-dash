@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.27.0";
+  var BUNDLE = "0.28.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -125,6 +125,14 @@
       requests: "requests",
       sites: "Company sites",
       sitesHint: "Opens in your default browser.",
+      sitesEmpty: "No site card yet. The owner can add the first one below.",
+      sitesAdmin: "Maintain these cards",
+      siteName: "Name",
+      siteUrl: "URL",
+      siteAdd: "Add card",
+      siteSave: "Save card",
+      siteEdit: "Edit",
+      deleteSite: "Delete",
       agentsAutoNote: "Written automatically after sign-in: this model is the default in DSH.",
       agentsPick: "Pick a model, write it to your agents",
       agentsPickHint: "One card per model. Pick the running one and it is written to DSH, ZCode, Hermes and MiMo in one go.",
@@ -385,6 +393,14 @@
       requests: "\u8BF7\u6C42",
       sites: "\u516C\u53F8\u7F51\u7AD9",
       sitesHint: "\u70B9\u51FB\u7528\u7CFB\u7EDF\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u3002",
+      sitesEmpty: "\u8FD8\u6CA1\u6709\u7F51\u7AD9\u5361\u7247\uFF1B\u7BA1\u7406\u5458\u53EF\u5728\u4E0B\u9762\u6DFB\u52A0\u7B2C\u4E00\u5F20\u3002",
+      sitesAdmin: "\u7EF4\u62A4\u7F51\u7AD9\u5361\u7247",
+      siteName: "\u540D\u79F0",
+      siteUrl: "\u7F51\u5740",
+      siteAdd: "\u6DFB\u52A0\u5361\u7247",
+      siteSave: "\u4FDD\u5B58\u5361\u7247",
+      siteEdit: "\u7F16\u8F91",
+      deleteSite: "\u5220\u9664",
       agentsAutoNote: "\u767B\u5F55\u540E\u5DF2\u81EA\u52A8\u5199\u5165\uFF0C\u5E76\u8BBE\u4E3A DSH \u7684\u9ED8\u8BA4\u6A21\u578B\u3002",
       agentsPick: "\u9009\u4E00\u4E2A\u6A21\u578B\uFF0C\u5199\u5165 Agent",
       agentsPickHint: "\u4E00\u4E2A\u6A21\u578B\u4E00\u5F20\u5361\u7247\u3002\u9009\u6B63\u5728\u8FD0\u884C\u7684\u90A3\u4E2A\uFF0C\u4E00\u952E\u5199\u8FDB DSH\u3001ZCode\u3001Hermes \u548C MiMo\u3002",
@@ -1073,6 +1089,8 @@
       delPlan: null,
       delJob: null
     },
+    /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
+    sites: { rows: [], busy: false, error: null, form: { key: "", name: "", url: "" }, note: null },
     /** Small services (OCR, gateways) and the notes their actions return. */
     services: { rows: [], busy: null, error: null, note: null },
     /** Writing the endpoint into the local agents. */
@@ -1474,6 +1492,44 @@
         await actions.checkPlugin();
       } catch (e) {
         store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    setSiteForm(patch) {
+      store.set("sites", { form: { ...store.get("sites").form, ...patch } });
+    },
+    /** Fill the form from an existing card: saving then updates that key. */
+    editSite(site) {
+      store.set("sites", { form: { key: site.key, name: site.name, url: site.url }, note: null });
+    },
+    /** The company sites live on the gateway, so every machine shows the same cards. */
+    async loadSites() {
+      try {
+        const res = await api("/spark-dash/api/sites");
+        if (res?.ok) store.set("sites", { rows: res.sites ?? [], error: null });
+        else store.set("sites", { error: res?.error ?? "cannot read the site list" });
+      } catch (e) {
+        store.set("sites", { error: message(e) });
+      }
+    },
+    async saveSite() {
+      const form = store.get("sites").form;
+      store.set("sites", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/sites", { action: "save", key: form.key, name: form.name, url: form.url });
+        if (!res.ok) store.set("sites", { busy: false, note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("sites", { busy: false, rows: res.sites ?? [], form: { key: "", name: "", url: "" }, note: null });
+      } catch (e) {
+        store.set("sites", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async deleteSite(key) {
+      store.set("sites", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/sites", { action: "delete", key });
+        if (!res.ok) store.set("sites", { busy: false, note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("sites", { busy: false, rows: res.sites ?? [], note: null });
+      } catch (e) {
+        store.set("sites", { busy: false, note: { tone: "bad", text: message(e) } });
       }
     },
     async loadServices() {
@@ -2187,27 +2243,104 @@
   };
 
   // src/client/tabs/sites.js
-  var SITES = (t) => [
-    { key: "hf", name: t("siteHefei"), url: "https://songshu-hf.cangjiyuncang.cn" },
-    { key: "cs", name: t("siteChangsha"), url: "https://songshu.cangjiyuncang.cn" }
-  ];
-  function SiteCards({ t }) {
+  function SiteCards({ t, rows }) {
     return h(
       CardGrid,
       null,
-      SITES(t).map(
+      rows.map(
         (site) => h(Card, {
           key: site.key,
           label: site.name,
-          value: site.url.replace(/^https?:\/\//, ""),
+          value: String(site.url ?? "").replace(/^https?:\/\//, ""),
           sub: "\u2197",
           onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
         })
       )
     );
   }
-  function SitesSection({ t }) {
-    return sectionEl(t("sites"), h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")), h(SiteCards, { t }));
+  function SitesAdmin({ t, sites, actions: actions2 }) {
+    const [askDelete, setAskDelete] = useState(null);
+    const form = sites.form;
+    const saving = Boolean(sites.busy);
+    return h(
+      "div",
+      { style: { marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.line}` } },
+      h("div", { style: S.h }, t("sitesAdmin")),
+      sites.rows.length === 0 ? null : h(
+        "table",
+        { style: S.table },
+        h(
+          "tbody",
+          null,
+          sites.rows.map(
+            (site) => h(
+              "tr",
+              { key: site.key },
+              h("td", { style: S.td }, h("span", { style: S.mono }, site.name)),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, overflowWrap: "anywhere" } }, site.url)),
+              h(
+                "td",
+                { style: { ...S.td, whiteSpace: "nowrap" } },
+                h(
+                  "button",
+                  { type: "button", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editSite(site) },
+                  t("siteEdit")
+                ),
+                // One click deletes a link a colleague uses daily, so the first
+                // click only arms the button.
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    style: askDelete === site.key ? S.danger : S.btn,
+                    disabled: saving,
+                    onClick: () => {
+                      if (askDelete === site.key) {
+                        setAskDelete(null);
+                        void actions2.deleteSite(site.key);
+                      } else setAskDelete(site.key);
+                    }
+                  },
+                  askDelete === site.key ? t("removeConfirm") : t("deleteSite")
+                )
+              )
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 } },
+        h(Field, { label: t("siteName"), value: form.name, onChange: (value) => actions2.setSiteForm({ name: value }) }),
+        h(Field, { label: t("siteUrl"), value: form.url, onChange: (value) => actions2.setSiteForm({ url: value }) }),
+        h(
+          "button",
+          { type: "button", style: { ...S.primary, marginBottom: 10 }, disabled: saving, onClick: () => void actions2.saveSite() },
+          form.key ? t("siteSave") : t("siteAdd")
+        ),
+        form.key ? h(
+          "button",
+          {
+            type: "button",
+            style: { ...S.btn, marginBottom: 10 },
+            onClick: () => actions2.setSiteForm({ key: "", name: "", url: "" })
+          },
+          t("cancel")
+        ) : null
+      ),
+      sites.note ? h("div", { style: { fontSize: 11, color: sites.note.tone === "ok" ? C.okc : C.bad } }, sites.note.text) : null
+    );
+  }
+  function SitesSection({ ctx }) {
+    const { t, viewer, actions: actions2 } = ctx;
+    const sites = useSlice("sites");
+    return sectionEl(
+      t("sites"),
+      h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")),
+      sites.error ? h("div", { style: S.err }, `${t("error")}: ${sites.error}`) : null,
+      sites.rows.length === 0 ? h("div", { style: S.dim }, t("sitesEmpty")) : h(SiteCards, { t, rows: sites.rows }),
+      viewer.admin ? h(SitesAdmin, { t, sites, actions: actions2 }) : null
+    );
   }
 
   // src/client/tabs/overview.js
@@ -2230,7 +2363,7 @@
         null,
         section(t("tokensMine"), h(CardGrid, null, mine)),
         section(t("agentsPick"), h(AgentPick, { ctx })),
-        h(SitesSection, { t })
+        h(SitesSection, { ctx })
       );
     }
     const agents = (status?.agents ?? []).filter((row) => row.configured);
@@ -2304,7 +2437,7 @@
           )
         )
       ),
-      h(SitesSection, { t })
+      h(SitesSection, { ctx })
     );
   }
   var OVERVIEW = {
@@ -2543,6 +2676,7 @@
     const loadAuth = actions.loadAuth;
     const loadGateway = actions.loadGateway;
     const loadUsage = actions.loadUsage;
+    const loadSites = actions.loadSites;
     const loadAll = actions.loadAll;
     useEffect(() => {
       if (!open) return;
@@ -2551,6 +2685,7 @@
       void loadAuth();
       void loadGateway();
       void loadUsage();
+      void loadSites();
       const onKey = (event) => {
         if (event.key === "Escape") setOpen(false);
       };

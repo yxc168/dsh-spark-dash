@@ -396,6 +396,49 @@ export const actions = {
     }
   },
 
+  setSiteForm(patch) {
+    store.set('sites', { form: { ...store.get('sites').form, ...patch } });
+  },
+
+  /** Fill the form from an existing card: saving then updates that key. */
+  editSite(site) {
+    store.set('sites', { form: { key: site.key, name: site.name, url: site.url }, note: null });
+  },
+
+  /** The company sites live on the gateway, so every machine shows the same cards. */
+  async loadSites() {
+    try {
+      const res = await api('/spark-dash/api/sites');
+      if (res?.ok) store.set('sites', { rows: res.sites ?? [], error: null });
+      else store.set('sites', { error: res?.error ?? 'cannot read the site list' });
+    } catch (e) {
+      store.set('sites', { error: message(e) });
+    }
+  },
+
+  async saveSite() {
+    const form = store.get('sites').form;
+    store.set('sites', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/sites', { action: 'save', key: form.key, name: form.name, url: form.url });
+      if (!res.ok) store.set('sites', { busy: false, note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('sites', { busy: false, rows: res.sites ?? [], form: { key: '', name: '', url: '' }, note: null });
+    } catch (e) {
+      store.set('sites', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async deleteSite(key) {
+    store.set('sites', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/sites', { action: 'delete', key });
+      if (!res.ok) store.set('sites', { busy: false, note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('sites', { busy: false, rows: res.sites ?? [], note: null });
+    } catch (e) {
+      store.set('sites', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
   async loadServices() {
     store.set('services', { busy: 'load', error: null });
     try {

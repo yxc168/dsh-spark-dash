@@ -63,6 +63,13 @@ CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.16
 # in the path is what makes "who spent these tokens" answerable. The public base
 # must be the address the agents can actually reach.
 PUBLIC_CHAT_BASE = os.environ.get("SPARK_DASH_PUBLIC_CHAT_BASE", "https://ai.cangjiyuncang.cn/spark-dash-gateway")
+SITES = STATE / "sites.json"
+# The two warehouses the panel shipped with; seeded once so an upgrade changes
+# nothing on screen. From then on the list is data the owner edits in the panel.
+DEFAULT_SITES = [
+    {"key": "hf", "name": "三只松鼠 · 合肥", "url": "https://songshu-hf.cangjiyuncang.cn"},
+    {"key": "cs", "name": "三只松鼠 · 长沙", "url": "https://songshu.cangjiyuncang.cn"},
+]
 USAGE = STATE / "usage.json"
 USAGE_LOCK = threading.Lock()
 PROXY_TIMEOUT = int(os.environ.get("SPARK_DASH_PROXY_TIMEOUT", "600"))
@@ -84,6 +91,68 @@ def _write_json(path: Path, value) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), "utf-8")
     os.replace(tmp, path)
+
+
+def load_sites() -> list[dict]:
+    """The company sites the panel shows as cards (REQ-005).
+
+    Seeded with the two warehouses on first read so the upgrade is invisible;
+    after that the file is the truth, including an intentionally empty list.
+    """
+    if not SITES.exists():
+        save_sites(DEFAULT_SITES)
+        return [dict(row) for row in DEFAULT_SITES]
+    data = _read_json(SITES, {"sites": []})
+    rows = data.get("sites") if isinstance(data, dict) else data
+    clean = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()[:40]
+        url = str(row.get("url") or "").strip()[:300]
+        key = str(row.get("key") or "").strip()[:32]
+        if name and url and key:
+            clean.append({"key": key, "name": name, "url": url})
+    return clean[:24]
+
+
+def save_sites(rows: list[dict]) -> None:
+    _write_json(SITES, {"sites": rows[:24]})
+
+
+def site_key(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24]
+    return slug or secrets.token_hex(3)
+
+
+def site_upsert(body: dict) -> dict:
+    """Create or update one card. The URL must be http(s): a stored `javascript:`
+    would be a script the panel opens with one click."""
+    name = str(body.get("name") or "").strip()[:40]
+    url = str(body.get("url") or "").strip()[:300]
+    if not name or not url:
+        return {"ok": False, "error": "name and URL are required"}
+    if not re.match(r"^https?://[^\s/$.?#][^\s]*$", url):
+        return {"ok": False, "error": "URL must start with http:// or https://"}
+    site = {"key": str(body.get("key") or "").strip()[:32] or site_key(name), "name": name, "url": url}
+    rows = load_sites()
+    index = next((i for i, row in enumerate(rows) if row["key"] == site["key"]), None)
+    if index is None:
+        rows.append(site)
+    else:
+        rows[index] = site
+    save_sites(rows)
+    return {"ok": True, "site": site, "sites": rows}
+
+
+def site_delete(key: str) -> dict:
+    rows = [row for row in load_sites() if row["key"] != key]
+    save_sites(rows)
+    return {"ok": True, "sites": rows}
+
+
+def op_sites() -> dict:
+    return {"ok": True, "sites": load_sites()}
 
 
 def token_hash(token: str) -> str:
@@ -419,6 +488,7 @@ OPS = {
     "capabilities": op_capabilities,
     "metrics": op_metrics,
     "dashboard": op_dashboard,
+    "sites": op_sites,
 }
 
 
@@ -1046,6 +1116,17 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     continue
             return self._send(200, {"ok": True, "reports": rows})
+        if op == "sites":
+            action = str(body.get("action") or "list")
+            if action == "save":
+                out = site_upsert(body)
+                audit({"kind": "admin", "op": "site-save", "key": (out.get("site") or {}).get("key"), "result": "ok" if out.get("ok") else "error"})
+                return self._send(200 if out.get("ok") else 400, out)
+            if action == "delete":
+                out = site_delete(str(body.get("key") or ""))
+                audit({"kind": "admin", "op": "site-delete", "key": str(body.get("key") or ""), "result": "ok"})
+                return self._send(200, out)
+            return self._send(200, {"ok": True, "sites": load_sites()})
         if op == "sessions":
             sessions = prune_sessions(load_sessions())
             if str(body.get("action")) == "revoke":

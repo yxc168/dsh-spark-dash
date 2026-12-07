@@ -32,6 +32,8 @@ export const initialState = {
     delPlan: null,
     delJob: null,
   },
+  /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
+  sites: { rows: [], busy: false, error: null, form: { key: '', name: '', url: '' }, note: null },
   /** Small services (OCR, gateways) and the notes their actions return. */
   services: { rows: [], busy: null, error: null, note: null },
   /** Writing the endpoint into the local agents. */

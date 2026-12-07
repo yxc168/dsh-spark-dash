@@ -129,6 +129,14 @@ src/client/
 - 顺手修掉两处状态边界 bug：成员「退出登录」原来提交的是空账号密码的**登录**请求（`submitAuth('logout')`，而 `submitAuth` 没有参数）；Small 服务动作的提示原来是字符串却按对象渲染，页面显示 `undefined: done`。
 - 验收：单测 138/138，新增「每个 tab 带真实数据渲染」「store 只通知变化的切片」「tab 各自成文件」三条；四门禁全绿。
 
+**0.28.0（REQ-004／006／008／005：面板简化 + 网站列表上收网关）**
+
+- REQ-004：公司网站从独立 tab 变成首页卡片；成员的「概览 / 写 Agent / 网站」三页并成两页（概览里含 token、写入 Agent、网站卡片）。
+- REQ-006：Agent 页（含首页选择器）只列**运行中**的模型；停着的配方去「模型」页切换。
+- REQ-008：成员的账号页合并成一张「我的」卡（用量 / 改密 / 退出），管理员账号区保持独立。
+- REQ-005：网站列表从客户端代码搬到网关——`sites.json`，首次读取用两个仓播种（升级后界面不变）；`POST /v1/op/sites` 读（需登录）、`POST /v1/admin/sites` 增删改（管理员 + 审计）；URL 必须 http(s)，key 由名称生成；面板 `/spark-dash/api/sites` 读走会话、写要求管理员。
+- 网关已部署到 Spark（`gateway.py.bak-*` 备份，healthz 200，admin list 返回两仓）；生产 UI 验收待重启 DSH。
+
 **下一步（阶段 3，可选）**
 
 - 服务端 `panelApi` 路由表化 + `/api/overview` 聚合接口（REQ-011）。
