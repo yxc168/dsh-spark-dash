@@ -566,6 +566,7 @@ test("every tab renders from store data with clean values", async () => {
     rows: [
       { id: "a", servedModelName: "Qwen4-35B-FP8", running: true, ready: true, port: 8888, contextLength: 262144 },
       { id: "b", kind: "small", servedModelName: "PaddleOCR", running: false, ready: true },
+      { id: "c", servedModelName: "Stopped-Recipe", running: false, ready: true, port: 8888, contextLength: 262144 },
     ],
   });
   store.set("services", { rows: [{ id: "ocr", name: "OCR", running: true, ports: "8080" }], note: { action: "start", detail: "up", kept: ["volume"] } });
@@ -588,6 +589,9 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.services.includes("PaddleOCR"), "a small recipe is listed with the services");
   assert.ok(texts.services.includes("vllm") || texts.services.includes("OCR"), "the services tab lists a service");
   assert.ok(texts.agents.includes("writeToAgent"), "the agents tab offers the write action");
+  // REQ-006: a stopping recipe is not offered here; switching lives on Models.
+  assert.ok(texts.models.includes("Stopped-Recipe"), "the stopped recipe stays on the models tab");
+  assert.ok(!texts.agents.includes("Stopped-Recipe"), "the agents tab lists only the running model");
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
   assert.ok(texts.overview.includes("songshu"), "the overview lists the warehouses");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
@@ -598,6 +602,14 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
   assert.ok(member.includes("songshu"), "and the company sites are cards there, not a tab");
   assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
+
+  // REQ-008: one card for usage, password and sign-out; the admin sections stay
+  // out of a member's page (they would 403 and read as breakage).
+  const memberAccount = JSON.stringify(render(tabs.ALL_TABS.accounts.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
+  for (const expected of ["tokensMine", "changePassword", "signOut"]) {
+    assert.ok(memberAccount.includes(expected), `the member account card holds ${expected}`);
+  }
+  assert.ok(!memberAccount.includes("createAdmin"), "no admin section on a member's page");
   store.reset();
 });
 

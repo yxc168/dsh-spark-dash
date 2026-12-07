@@ -15,7 +15,9 @@ export function AgentPick({ ctx }) {
   const agents = useSlice('agents');
   const models = useSlice('models').rows;
   const status = useSlice('status').row;
-  const llm = models.filter((model) => model.kind !== 'small');
+  // REQ-006: only the model that is running can be written into an agent, so a
+  // stopped recipe is noise here. The owner switches recipes on the Models tab.
+  const live = models.filter((model) => model.kind !== 'small' && model.running);
   const baseURL = status?.endpoint?.baseURL ?? agents.form.baseURL;
 
   const writeModel = (model) =>
@@ -29,11 +31,11 @@ export function AgentPick({ ctx }) {
     'div',
     null,
     h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('agentsPickHint')),
-    llm.length === 0
+    live.length === 0
       ? h(
           'div',
           null,
-          h('div', { style: S.dim }, t('modelsEmpty')),
+          h('div', { style: S.dim }, t('noRunningModel')),
           h(
             'div',
             { style: { marginTop: 8 } },
@@ -43,7 +45,7 @@ export function AgentPick({ ctx }) {
       : h(
           CardGrid,
           null,
-          llm.map((model) => {
+          live.map((model) => {
             const name = model.servedModelName ?? model.id;
             const usable = Boolean(model.running) && Boolean(baseURL);
             return h(Card, {

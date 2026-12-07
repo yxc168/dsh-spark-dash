@@ -4,7 +4,7 @@
  * the feedback inbox and creating another admin.
  */
 import { bigNumber, h } from '../core.js';
-import { C, Field, PasswordField, S, sectionEl } from '../ui.js';
+import { C, Card, Field, PasswordField, S, sectionEl } from '../ui.js';
 import { useSlice } from '../state.js';
 
 const noteLine = (note, style) => (note ? h('div', { style: { ...(style ?? {}), color: note.tone === 'ok' ? C.okc : C.bad } }, note.text) : null);
@@ -45,31 +45,32 @@ function SessionsSection({ t, accounts, actions }) {
   );
 }
 
+/** The two secret inputs and the button: shared by the member card and the admin page. */
+function PasswordFields({ t, accounts, actions }) {
+  return h(
+    'div',
+    { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+    h(PasswordField, {
+      label: t('currentPassword'),
+      value: accounts.pwForm.current,
+      onChange: (value) => actions.setPwForm({ current: value }),
+      t,
+      styles: S,
+    }),
+    h(PasswordField, {
+      label: t('newPassword'),
+      value: accounts.pwForm.next,
+      onChange: (value) => actions.setPwForm({ next: value }),
+      t,
+      styles: S,
+    }),
+    h('button', { type: 'button', style: S.primary, onClick: () => void actions.changeMyPassword() }, t('changePassword'))
+  );
+}
+
 function PasswordSection({ t, accounts, actions, session }) {
   if (!session?.ok) return null;
-  return sectionEl(
-    t('changePassword'),
-    h(
-      'div',
-      { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-      h(PasswordField, {
-        label: t('currentPassword'),
-        value: accounts.pwForm.current,
-        onChange: (value) => actions.setPwForm({ current: value }),
-        t,
-        styles: S,
-      }),
-      h(PasswordField, {
-        label: t('newPassword'),
-        value: accounts.pwForm.next,
-        onChange: (value) => actions.setPwForm({ next: value }),
-        t,
-        styles: S,
-      }),
-      h('button', { type: 'button', style: S.primary, onClick: () => void actions.changeMyPassword() }, t('changePassword'))
-    ),
-    noteLine(accounts.pwNote, { marginTop: 6 })
-  );
+  return sectionEl(t('changePassword'), h(PasswordFields, { t, accounts, actions }), noteLine(accounts.pwNote, { marginTop: 6 }));
 }
 
 function SignInSection({ t, auth, actions }) {
@@ -105,28 +106,30 @@ function MemberAccountBody({ ctx }) {
   const accounts = useSlice('accounts');
   const usage = useSlice('usage').data;
 
+  // REQ-008: one card holds everything a member came here for — the bill, the
+  // password, and the way out. It used to be three loose blocks in a section.
   return h(
     'div',
     null,
     h('button', { type: 'button', style: { ...S.btn, marginBottom: 10 }, onClick: () => actions.openTab('overview') }, t('back')),
-    sectionEl(
-      t('account'),
-      h(
-        'div',
-        { style: { ...S.dim, marginBottom: 6, fontSize: 12 } },
-        `${t('signedInAs')}：${auth.session?.session?.username ?? '—'}（${auth.session?.session?.role ?? 'member'}）`
-      ),
-      h(
-        'div',
-        { style: { ...S.mono, marginBottom: 10, fontSize: 12 } },
-        `${t('tokensMine')}：prompt ${bigNumber(usage?.account?.usage?.prompt)} · ${t('genTokens')} ${bigNumber(usage?.account?.usage?.completion)} · ${t('requests')} ${usage?.account?.usage?.requests ?? 0}`
-      ),
-      h(PasswordSection, { t, accounts, actions, session: auth.session }),
-      // This button used to post a *login* with empty credentials: it passed a
-      // "logout" argument to an action that took none. Signing out is its own
-      // action now.
-      h('button', { type: 'button', style: { ...S.btn, marginTop: 8 }, onClick: () => void actions.signOut() }, t('signOut'))
-    ),
+    h(Card, {
+      label: t('account'),
+      sub: `${t('signedInAs')}：${auth.session?.session?.username ?? '—'}（${auth.session?.session?.role ?? 'member'}）`,
+      children: [
+        h(
+          'div',
+          { style: { ...S.mono, fontSize: 12 } },
+          `${t('tokensMine')}：prompt ${bigNumber(usage?.account?.usage?.prompt)} · ${t('genTokens')} ${bigNumber(usage?.account?.usage?.completion)} · ${t('requests')} ${usage?.account?.usage?.requests ?? 0}`
+        ),
+        h('div', { style: { ...S.h, margin: '8px 0 4px' } }, t('changePassword')),
+        h(PasswordFields, { t, accounts, actions }),
+        noteLine(accounts.pwNote, { marginTop: 4 }),
+        // This button used to post a *login* with empty credentials: it passed a
+        // "logout" argument to an action that took none. Signing out is its own
+        // action now.
+        h('button', { type: 'button', style: { ...S.btn, marginTop: 8, alignSelf: 'flex-start' }, onClick: () => void actions.signOut() }, t('signOut')),
+      ],
+    }),
     h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('memberAccountHint'))
   );
 }

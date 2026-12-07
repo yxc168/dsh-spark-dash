@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.26.0";
+  var BUNDLE = "0.27.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -130,6 +130,7 @@
       agentsPickHint: "One card per model. Pick the running one and it is written to DSH, ZCode, Hermes and MiMo in one go.",
       writeToAgent: "Write to agents",
       switchFirst: "Switch to this model first (Models tab)",
+      noRunningModel: "No model is running right now. Start one from the Models tab, then come back.",
       runningNow: "running",
       notRunning: "not running",
       siteHefei: "Three Squirrels \xB7 Hefei",
@@ -389,6 +390,7 @@
       agentsPickHint: "\u4E00\u4E2A\u6A21\u578B\u4E00\u5F20\u5361\u7247\u3002\u9009\u6B63\u5728\u8FD0\u884C\u7684\u90A3\u4E2A\uFF0C\u4E00\u952E\u5199\u8FDB DSH\u3001ZCode\u3001Hermes \u548C MiMo\u3002",
       writeToAgent: "\u5199\u5165 Agent",
       switchFirst: "\u5148\u5728\u300C\u6A21\u578B\u300D\u9875\u5207\u6362\u5230\u8FD9\u4E2A\u6A21\u578B",
+      noRunningModel: "\u73B0\u5728\u6CA1\u6709\u8FD0\u884C\u4E2D\u7684\u6A21\u578B\u3002\u5148\u5230\u300C\u6A21\u578B\u300D\u9875\u542F\u52A8\u4E00\u4E2A\uFF0C\u518D\u56DE\u6765\u5199\u5165\u3002",
       runningNow: "\u8FD0\u884C\u4E2D",
       notRunning: "\u672A\u8FD0\u884C",
       siteHefei: "\u4E09\u53EA\u677E\u9F20 \xB7 \u5408\u80A5",
@@ -1614,31 +1616,30 @@
       )
     );
   }
+  function PasswordFields({ t, accounts, actions: actions2 }) {
+    return h(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+      h(PasswordField, {
+        label: t("currentPassword"),
+        value: accounts.pwForm.current,
+        onChange: (value) => actions2.setPwForm({ current: value }),
+        t,
+        styles: S
+      }),
+      h(PasswordField, {
+        label: t("newPassword"),
+        value: accounts.pwForm.next,
+        onChange: (value) => actions2.setPwForm({ next: value }),
+        t,
+        styles: S
+      }),
+      h("button", { type: "button", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
+    );
+  }
   function PasswordSection({ t, accounts, actions: actions2, session }) {
     if (!session?.ok) return null;
-    return sectionEl(
-      t("changePassword"),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
-        h(PasswordField, {
-          label: t("currentPassword"),
-          value: accounts.pwForm.current,
-          onChange: (value) => actions2.setPwForm({ current: value }),
-          t,
-          styles: S
-        }),
-        h(PasswordField, {
-          label: t("newPassword"),
-          value: accounts.pwForm.next,
-          onChange: (value) => actions2.setPwForm({ next: value }),
-          t,
-          styles: S
-        }),
-        h("button", { type: "button", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
-      ),
-      noteLine(accounts.pwNote, { marginTop: 6 })
-    );
+    return sectionEl(t("changePassword"), h(PasswordFields, { t, accounts, actions: actions2 }), noteLine(accounts.pwNote, { marginTop: 6 }));
   }
   function SignInSection({ t, auth, actions: actions2 }) {
     return sectionEl(
@@ -1675,24 +1676,24 @@
       "div",
       null,
       h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
-      sectionEl(
-        t("account"),
-        h(
-          "div",
-          { style: { ...S.dim, marginBottom: 6, fontSize: 12 } },
-          `${t("signedInAs")}\uFF1A${auth.session?.session?.username ?? "\u2014"}\uFF08${auth.session?.session?.role ?? "member"}\uFF09`
-        ),
-        h(
-          "div",
-          { style: { ...S.mono, marginBottom: 10, fontSize: 12 } },
-          `${t("tokensMine")}\uFF1Aprompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${t("requests")} ${usage?.account?.usage?.requests ?? 0}`
-        ),
-        h(PasswordSection, { t, accounts, actions: actions2, session: auth.session }),
-        // This button used to post a *login* with empty credentials: it passed a
-        // "logout" argument to an action that took none. Signing out is its own
-        // action now.
-        h("button", { type: "button", style: { ...S.btn, marginTop: 8 }, onClick: () => void actions2.signOut() }, t("signOut"))
-      ),
+      h(Card, {
+        label: t("account"),
+        sub: `${t("signedInAs")}\uFF1A${auth.session?.session?.username ?? "\u2014"}\uFF08${auth.session?.session?.role ?? "member"}\uFF09`,
+        children: [
+          h(
+            "div",
+            { style: { ...S.mono, fontSize: 12 } },
+            `${t("tokensMine")}\uFF1Aprompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${t("requests")} ${usage?.account?.usage?.requests ?? 0}`
+          ),
+          h("div", { style: { ...S.h, margin: "8px 0 4px" } }, t("changePassword")),
+          h(PasswordFields, { t, accounts, actions: actions2 }),
+          noteLine(accounts.pwNote, { marginTop: 4 }),
+          // This button used to post a *login* with empty credentials: it passed a
+          // "logout" argument to an action that took none. Signing out is its own
+          // action now.
+          h("button", { type: "button", style: { ...S.btn, marginTop: 8, alignSelf: "flex-start" }, onClick: () => void actions2.signOut() }, t("signOut"))
+        ]
+      }),
       h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
     );
   }
@@ -1843,7 +1844,7 @@
     const agents = useSlice("agents");
     const models = useSlice("models").rows;
     const status = useSlice("status").row;
-    const llm = models.filter((model) => model.kind !== "small");
+    const live = models.filter((model) => model.kind !== "small" && model.running);
     const baseURL = status?.endpoint?.baseURL ?? agents.form.baseURL;
     const writeModel = (model) => actions2.writeAgents("write", {
       modelId: model.servedModelName ?? model.id,
@@ -1854,10 +1855,10 @@
       "div",
       null,
       h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
-      llm.length === 0 ? h(
+      live.length === 0 ? h(
         "div",
         null,
-        h("div", { style: S.dim }, t("modelsEmpty")),
+        h("div", { style: S.dim }, t("noRunningModel")),
         h(
           "div",
           { style: { marginTop: 8 } },
@@ -1866,7 +1867,7 @@
       ) : h(
         CardGrid,
         null,
-        llm.map((model) => {
+        live.map((model) => {
           const name = model.servedModelName ?? model.id;
           const usable = Boolean(model.running) && Boolean(baseURL);
           return h(Card, {
