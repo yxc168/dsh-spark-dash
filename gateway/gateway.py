@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -71,6 +72,15 @@ DEFAULT_SITES = [
     {"key": "hf", "name": "三只松鼠 · 合肥", "url": "https://songshu-hf.cangjiyuncang.cn"},
     {"key": "cs", "name": "三只松鼠 · 长沙", "url": "https://songshu.cangjiyuncang.cn"},
 ]
+# Days are cut on the owner's calendar, not the server's: the Spark runs in UTC,
+# so a 02:00 Beijing request would otherwise be counted on the previous day.
+try:
+    from zoneinfo import ZoneInfo
+
+    DAY_TZ = ZoneInfo(os.environ.get("SPARK_DASH_TZ", "Asia/Shanghai"))
+except Exception:  # no tz database (a stripped image): fall back to server-local
+    DAY_TZ = None
+
 USAGE = STATE / "usage.json"
 USAGE_LOCK = threading.Lock()
 PROXY_TIMEOUT = int(os.environ.get("SPARK_DASH_PROXY_TIMEOUT", "600"))
@@ -527,7 +537,7 @@ def usage_days(row: dict | None, days: int = 7) -> list[dict]:
     now = time.time()
     out = []
     for offset in range(days - 1, -1, -1):
-        day = time.strftime("%Y-%m-%d", time.localtime(now - offset * 86400))
+        day = day_stamp(now - offset * 86400)
         bucket = buckets.get(day) or {}
         out.append(
             {
@@ -786,6 +796,14 @@ def load_usage() -> dict:
     return _read_json(USAGE, {})
 
 
+def day_stamp(ts: float | None = None) -> str:
+    """The calendar day a request belongs to, in the owner's timezone."""
+    moment = time.time() if ts is None else ts
+    if DAY_TZ is not None:
+        return datetime.fromtimestamp(moment, DAY_TZ).strftime("%Y-%m-%d")
+    return time.strftime("%Y-%m-%d", time.localtime(moment))
+
+
 def add_usage(username: str, prompt_tokens: int, completion_tokens: int) -> None:
     """Fold one served request into the account's totals, plus a per-day split.
 
@@ -804,7 +822,7 @@ def add_usage(username: str, prompt_tokens: int, completion_tokens: int) -> None
         row["completion"] += completion_tokens
         row["requests"] += 1
         row["lastAt"] = int(time.time())
-        day = time.strftime("%Y-%m-%d")
+        day = day_stamp()
         bucket = row.setdefault("days", {}).setdefault(day, {"prompt": 0, "completion": 0, "requests": 0})
         bucket["prompt"] += prompt_tokens
         bucket["completion"] += completion_tokens

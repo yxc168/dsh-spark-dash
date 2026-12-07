@@ -90,3 +90,19 @@ test("a machine with no session may not read", async () => {
     home.restore();
   }
 });
+
+/**
+ * REQ-007: the owner's own agent traffic must be counted, which means the panel
+ * may point this machine's DSH at the gateway. On a colleague's machine that is
+ * their own account; on the owner's machine only the owner's account — a
+ * colleague signing in here must not repoint it at their token.
+ */
+test("who may point this machine's DSH at the gateway", async () => {
+  const gw = await freshGatewayModule();
+  const owner = { role: "admin", username: "yxc168" };
+  const colleague = { role: "member", username: "zhangsan" };
+  assert.equal(gw.dshAutoConfigured({ admin: false }, colleague), true, "a colleague's own machine, their own token");
+  assert.equal(gw.dshAutoConfigured({ admin: true }, owner), true, "the owner's account on the owner's machine");
+  assert.equal(gw.dshAutoConfigured({ admin: true }, colleague), false, "never a colleague's token on the owner's Mac");
+  assert.equal(gw.dshAutoConfigured({ admin: false }, null), false, "nothing to configure without a session");
+});

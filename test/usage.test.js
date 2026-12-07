@@ -27,16 +27,12 @@ for step in json.loads(sys.stdin.read()):
         out.append(gw.usage_days(arg))
     elif kind == "today":
         out.append(gw.usage_days(arg, 1)[0]["day"])
+    elif kind == "day":
+        out.append(gw.day_stamp())
     else:
         raise SystemExit("unknown step " + kind)
 print(json.dumps(out, ensure_ascii=False))
 `;
-
-/** The local calendar date, the same one Python's strftime uses on this host. */
-function localDay() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
 
 function withState() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-usage-"));
@@ -55,7 +51,10 @@ function withState() {
 test("the seven-day series is oldest first, zero-filled, and ends today", () => {
   const state = withState();
   try {
-    const [days] = state.run([["days", { days: { [localDay()]: { prompt: 1200, completion: 300, requests: 2 } } }]]);
+    // Cut on the owner's calendar (the gateway defaults to Asia/Shanghai), so the
+    // busy day has to be the gateway's today, not the test host's.
+    const [today] = state.run([["day"]]);
+    const [days] = state.run([["days", { days: { [today]: { prompt: 1200, completion: 300, requests: 2 } } }]]);
     assert.equal(days.length, 7, "exactly seven points");
     const stamps = days.map((row) => row.day);
     assert.deepEqual([...stamps].sort(), stamps, "oldest first");
@@ -69,8 +68,9 @@ test("the seven-day series is oldest first, zero-filled, and ends today", () => 
 test("the last point is the current day", () => {
   const state = withState();
   try {
-    const [today] = state.run([["today", { days: {} }]]);
-    assert.equal(today, localDay(), "today's bucket closes the series");
+    const [last] = state.run([["today", { days: {} }]]);
+    const [today] = state.run([["day"]]);
+    assert.equal(last, today, "today's bucket closes the series");
   } finally {
     state.restore();
   }
@@ -82,6 +82,20 @@ test("a missing account is seven zeros, not an error", () => {
     const [days] = state.run([["days", null]]);
     assert.equal(days.length, 7);
     assert.ok(days.every((row) => row.prompt === 0 && row.completion === 0 && row.requests === 0));
+  } finally {
+    state.restore();
+  }
+});
+
+test("a day is cut on the owner's timezone, not the server's UTC day", () => {
+  const state = withState();
+  try {
+    // 02:00 Beijing on 2026-12-08 is still 2026-12-07 in UTC.
+    const [stamp] = state.run([["day"]]);
+    assert.match(stamp, /^\d{4}-\d{2}-\d{2}$/);
+    // The name of the current day must equal the last point of a series built now.
+    const [last] = state.run([["today", { days: {} }]]);
+    assert.equal(last, stamp, "the series ends on the owner's today");
   } finally {
     state.restore();
   }

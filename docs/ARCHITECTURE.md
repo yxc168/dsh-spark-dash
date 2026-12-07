@@ -154,6 +154,13 @@ src/client/
 - 面板：`permits()` 认能力表（无表才回落角色）；概览按卡片授权；管理员账号页新增「分组」区与账号行内的组开关。
 - 测试 +10（5 条网关能力/组生命周期、permits 回落、概览按能力裁剪、分组区渲染）；网关已部署。
 
+**0.31.0（REQ-007：老板自己的用量也计入）**
+
+- `dshAutoConfigured(config, session)` 决定面板能否把本机 DSH 的 provider 指到 `/t/<chatToken>/v1`：同事机用自己的账号；老板机只允许老板账号（同事在老板机上登录不会改指向）。
+- 登录成功后 `/api/auth` 自动写入（先 `probeChatEndpoint` 探活，失败不落盘），`makeDefault` 生效需重启 DSH——这就是 REQ-007 的「写入 + 重启一次」。
+- 实测：网关 `/t/<token>/v1/chat/completions` 200（usage 37 tokens）、`/v1/models` 200；`usage.json` 袁兴诚 0 → 1 请求 29/8 → 再 1 请求。
+- 顺带修按天口径：`day_stamp()` 用 `SPARK_DASH_TZ`（默认 `Asia/Shanghai`）切日，Spark 在 UTC 时 02:00 的请求不再被算到前一天；`usage_days` 同步。
+
 **下一步（阶段 3，可选）**
 
 - 服务端 `panelApi` 路由表化 + `/api/overview` 聚合接口（REQ-011）。
