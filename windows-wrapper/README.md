@@ -29,11 +29,16 @@
    NSISDIR=/tmp/nsis-compat makensis -V3 installer.nsi
    ```
 
+## 安装后自检
+
+安装脚本最后会把自己装出来的结果 POST 到授权网关的反馈接口，并打印
+`self-check uploaded: <id>`。每台新机器装完就自动被验证一次，不需要用户描述问题。
+
 ## 已发布的安装包
 
 ```
 https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新）
-https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.12.1.exe    （版本化）
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.17.2.exe    （版本化）
 ```
 
 ## 发给同事怎么用
