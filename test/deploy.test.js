@@ -11,6 +11,7 @@ import {
   planFromRecipeFiles,
   planFromStartScript,
   parseSmokeOutput,
+  RSRYNC_KEEP_ON_SPARK,
 } from "../lib/deploy.js";
 
 /**
@@ -191,4 +192,16 @@ test("a body that is not JSON fails instead of inventing a reply", () => {
   const parsed = parseSmokeOutput("200\n<\!DOCTYPE html>");
   assert.equal(parsed.ok, false);
   assert.match(parsed.error, /not JSON/);
+});
+
+/**
+ * `rsync --delete` keeps the Spark copy equal to the checkout, so every piece of
+ * state the Spark owns has to be excluded. Losing `.cache` costs tens of GB of
+ * re-download; losing `.env` silently changes the engine's port and context.
+ */
+test("a sync never deletes the Spark's weights cache or its .env", () => {
+  for (const required of [".cache", ".env", "*.log"]) {
+    assert.ok(RSRYNC_KEEP_ON_SPARK.includes(required), `missing exclude: ${required}`);
+  }
+  assert.ok(Object.isFrozen(RSRYNC_KEEP_ON_SPARK));
 });
