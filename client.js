@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.19';
+    const BUNDLE = '0.10.20';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -2133,6 +2133,11 @@ window.__ModuleLoader__.load({
           [t('pluginVersion'), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` → v${pluginInfo.latest}` : ''}`],
           [t('updateChannel'), 'ai.cangjiyuncang.cn/spark-dash-dist'],
         ]),
+        pluginInfo?.notes
+          ? h('div', { style: { marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(0,0,0,0.03)', fontSize: 12 } },
+              h('span', { style: S.dim }, '更新说明：'),
+              h('span', null, pluginInfo.notes))
+          : null,
         h(
           'div',
           { style: { display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' } },
