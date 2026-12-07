@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Spark dash">
+  <defs>
+    <linearGradient id="sd-chip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f6f5c"/>
+      <stop offset="1" stop-color="#123f4a"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sd-chip)"/>
+  <!-- chip pins -->
+  <g stroke="#7fe3c0" stroke-width="3" stroke-linecap="round" opacity="0.9">
+    <path d="M20 10h0M28 10h0M36 10h0M44 10h0"/>
+    <path d="M20 54h0M28 54h0M36 54h0M44 54h0"/>
+    <path d="M10 20h0M10 28h0M10 36h0M10 44h0"/>
+    <path d="M54 20h0M54 28h0M54 36h0M54 44h0"/>
+  </g>
+  <!-- die outline -->
+  <rect x="17" y="17" width="30" height="30" rx="8" fill="none" stroke="#7fe3c0" stroke-width="2.5" opacity="0.55"/>
+  <!-- spark -->
+  <path d="M35 21 24 35h7l-2 9 11-15h-7l2-8z" fill="#ffd479"/>
+</svg>

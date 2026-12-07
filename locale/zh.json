@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "title": "Spark 管理",
+    "description": "给一个 GitHub 配方链接就部署到 DGX Spark，把模型参数一键写进本机已装的 AI agent，并跑 128K 吞吐基准。",
+    "detail": "docs/DETAIL.md"
+  },
+  "panel": {
+    "title": "Spark 管理",
+    "refresh": "刷新",
+    "host": "主机",
+    "noHosts": "还没有配置 Spark 主机。",
+    "engines": "引擎",
+    "noEngines": "没有引擎容器在线。",
+    "endpoints": "接入点",
+    "noEndpoints": "没有模型接口在应答。",
+    "agents": "本机 agent",
+    "providerPresent": "已配置",
+    "providerAbsent": "未配置",
+    "bench": "128K 基准",
+    "benchIdle": "还没跑过。",
+    "benchRunning": "运行中…",
+    "deploy": "部署",
+    "deployHint": "粘贴 GitHub 配方链接即可部署到 Spark。",
+    "reachable": "可连",
+    "unreachable": "不可连",
+    "model": "模型",
+    "context": "上下文",
+    "port": "端口",
+    "decode": "解码",
+    "prefill": "预填",
+    "ttft": "首字",
+    "tokPerSec": "tok/s",
+    "sparkdash": "sparkDash",
+    "sparkdashLinked": "已接入",
+    "sparkdashOffline": "离线"
+  }
+}

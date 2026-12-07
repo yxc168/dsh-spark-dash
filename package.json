@@ -1,0 +1,44 @@
+{
+  "name": "dsh-spark-dash",
+  "version": "0.1.0",
+  "description": "Manage a DGX Spark from DeepSeek Harness: deploy a model from a GitHub recipe link, write its parameters into the local AI agents (DSH, ZCode, MiMo Desktop, Hermes), and benchmark 128K throughput.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "dgx-spark",
+    "nvidia",
+    "llm",
+    "vllm"
+  ],
+  "author": "yxc168",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

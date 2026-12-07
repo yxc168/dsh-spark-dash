@@ -1,0 +1,312 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { inspectAgents, stripJsonc, writeAgents } from "../lib/agents.js";
+
+/**
+ * One synthetic Mac HOME, four real agents.
+ *
+ * The rules under test are the ones a wrong implementation silently breaks:
+ * replacing (not appending) the local entry, leaving public providers alone,
+ * auditing residue, and never reporting success for a file it did not write.
+ */
+
+const DSH = `# patch layer
+- id: ui-settings
+  config:
+    enabled: true
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      qwen38-spark:
+        displayName: 旧的本机 provider
+        apiKeyEnv: QWEN_API_KEY
+        api: openai-completions
+        baseURL: http://139.196.44.160:8081/v1
+        models:
+          - id: old-local-model
+            name: Old
+      remote:
+        displayName: 远端
+        apiKeyEnv: REMOTE_KEY
+        api: openai-completions
+        baseURL: https://api.example.com/v1
+        models:
+          - id: remote-model
+            name: Remote
+`;
+
+const HERMES = `model:
+  default: old-local-model
+  provider: custom:spark
+  base_url: http://139.196.44.160:8081/v1
+providers:
+  spark:
+    base_url: http://139.196.44.160:8081/v1
+    model: old-local-model
+    api_key: local-noauth
+    context_length: 262144
+    max_output_tokens: 8192
+  remote:
+    base_url: https://api.example.com/v1
+    model: remote-model
+    api_key: sk-remote
+model_aliases:
+  old:
+    model: old-local-model
+    provider: spark
+  remote:
+    model: remote-model
+    provider: remote
+agent:
+  reasoning_effort: low
+  reasoning_overrides:
+    old-local-model: low
+terminal:
+  backend: local
+`;
+
+const ZCODE = {
+  provider: {
+    "builtin:mimo": { name: "MiMo", kind: "builtin" },
+    "tpl-1": {
+      name: "cnbita",
+      kind: "openai-compatible",
+      options: { baseURL: "http://139.196.44.160:8081/v1", apiKey: "local-noauth" },
+      models: { "old-local-model": { name: "Old", limit: { context: 8000, output: 4096 } } },
+    },
+    "remote-1": {
+      name: "remote",
+      kind: "openai-compatible",
+      options: { baseURL: "https://api.example.com/v1", apiKey: "sk-remote" },
+      models: { "remote-model": { name: "Remote" } },
+    },
+  },
+};
+
+const ZCODE_RULES = {
+  schemaVersion: 1,
+  config: {
+    providerOrder: ["p-local", "p-remote"],
+    providerConfigRules: {
+      providerRules: [
+        {
+          providerId: "p-local",
+          providerName: "旧的本机",
+          config: {
+            access: { type: "api-key", apiKey: "local-noauth" },
+            api: { type: "openai-chat-completions", baseUrl: "http://139.196.44.160:8081/v1" },
+            personalModelIds: ["old-local-model"],
+            modelOrder: ["old-local-model"],
+          },
+        },
+        {
+          providerId: "p-remote",
+          providerName: "remote",
+          config: {
+            access: { type: "api-key", apiKey: "sk-remote" },
+            api: { type: "openai-chat-completions", baseUrl: "https://api.example.com/v1" },
+            personalModelIds: ["remote-model"],
+            modelOrder: ["remote-model"],
+          },
+        },
+      ],
+    },
+    modelConfigRules: {
+      providerModelRules: [
+        { modelId: "old-local-model", providerId: "p-local", config: { properties: { contextWindow: 8000 } } },
+        { modelId: "remote-model", providerId: "p-remote", config: { properties: { contextWindow: 128000 } } },
+      ],
+      manualProviderModelRules: [],
+    },
+  },
+};
+
+const MIMO = `{
+  "$schema": "https://mimo.xiaomi.com/mimocode/config.json",
+  "provider": {
+    "mimo": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "小米 MiMo",
+      "options": { "baseURL": "https://token-plan-cn.xiaomimimo.com/v1", "apiKey": "sk-mimo" },
+      "models": { "mimo-v2.6-pro": { "name": "MiMo Pro", "limit": { "context": 1048576, "output": 131072 } } }
+    },
+    "qwen3-8": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "旧的本机",
+      "options": { "baseURL": "http://139.196.44.160:8081/v1", "apiKey": "local-noauth" },
+      "models": { "old-local-model": { "name": "Old", "limit": { "context": 8000 } } }
+    }
+  },
+  "mcp": {}
+}
+`;
+
+const PAYLOAD = {
+  baseURL: "http://192.168.31.150:8090/v1",
+  modelId: "Qwen4-35B-FP8",
+  alias: "Qwen4-35B-FP8（本机）",
+  context: 262_144,
+  agents: ["dsh", "hermes", "zcode", "mimo"],
+};
+
+function buildHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "spark-agents-"));
+  const put = (rel, text) => {
+    const file = path.join(home, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  return {
+    home,
+    dsh: put(".dsh/profiles/desktop/cordis.patch.yml", DSH),
+    hermes: put(".hermes/config.yaml", HERMES),
+    zcode: put(".zcode/v2/config.json", `${JSON.stringify(ZCODE, null, 2)}\n`),
+    zcodeRules: put(".zcode/v2/provider_config.json", `${JSON.stringify(ZCODE_RULES, null, 2)}\n`),
+    mimo: put(".config/mimocode/mimocode.jsonc", MIMO),
+  };
+}
+
+function yamlOk(file) {
+  try {
+    execFileSync("/usr/bin/ruby", ["-ryaml", "-e", "YAML.load_file(ARGV[0]); puts 'ok'", file], { stdio: "pipe" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const read = (file) => fs.readFileSync(file, "utf8");
+
+test("write replaces the local entry in all four agents", () => {
+  const fx = buildHome();
+  try {
+    const out = writeAgents({ ...PAYLOAD, home: fx.home });
+    assert.equal(out.ok, true, JSON.stringify(out, null, 2));
+    for (const row of out.results) {
+      assert.equal(row.status, "written", `${row.agent}: ${JSON.stringify(row)}`);
+      assert.equal(row.localEntries, 1, `${row.agent} local entries`);
+      assert.equal(row.residue, 0, `${row.agent} residue`);
+      assert.equal(row.syntaxOk, true, `${row.agent} syntax`);
+    }
+
+    const dsh = read(fx.dsh);
+    assert.doesNotMatch(dsh, /old-local-model/);
+    assert.equal(dsh.split("dgx-spark-local:").length - 1, 1);
+    assert.match(dsh, /remote-model/, "public provider must survive");
+    assert.ok(yamlOk(fx.dsh), "dsh stays valid YAML");
+
+    const hermes = read(fx.hermes);
+    assert.doesNotMatch(hermes, /old-local-model/);
+    assert.match(hermes, /https:\/\/api\.example\.com/, "public provider must survive");
+    assert.ok(yamlOk(fx.hermes), "hermes stays valid YAML");
+    assert.match(hermes, /default: Qwen4-35B-FP8/);
+    assert.match(hermes, /terminal:/, "unrelated sections survive");
+
+    const zcode = JSON.parse(read(fx.zcode));
+    const names = Object.values(zcode.provider).map((p) => p.name);
+    assert.ok(names.includes("dgx spark (local)"));
+    assert.ok(names.includes("remote"));
+    assert.ok(!names.includes("旧的本机"));
+
+    const rules = JSON.parse(read(fx.zcodeRules));
+    const ruleNames = rules.config.providerConfigRules.providerRules.map((r) => r.providerName);
+    assert.ok(ruleNames.includes("dgx spark (local)"));
+    assert.ok(ruleNames.includes("remote"));
+    assert.ok(!ruleNames.includes("旧的本机"));
+
+    const mimo = JSON.parse(read(fx.mimo));
+    assert.ok(mimo.provider["dgx-spark-local"], "mimo got the provider");
+    assert.equal(mimo.provider["dgx-spark-local"].options.baseURL, PAYLOAD.baseURL);
+    assert.equal(mimo.provider["dgx-spark-local"].models[PAYLOAD.modelId].limit.context, PAYLOAD.context);
+    assert.ok(mimo.provider.mimo, "built-in MiMo provider survives");
+    assert.ok(!mimo.provider["qwen3-8"], "old local provider is gone");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("remove leaves no local entry and no orphan alias", () => {
+  const fx = buildHome();
+  try {
+    writeAgents({ ...PAYLOAD, home: fx.home });
+    const out = writeAgents({ mode: "remove", agents: ["dsh", "hermes", "zcode", "mimo"], home: fx.home });
+    assert.equal(out.ok, true, JSON.stringify(out, null, 2));
+    for (const row of out.results) assert.equal(row.localEntries, 0, `${row.agent}: ${JSON.stringify(row)}`);
+    const mimo = JSON.parse(read(fx.mimo));
+    assert.ok(!mimo.provider["dgx-spark-local"]);
+    assert.ok(mimo.provider.mimo);
+    assert.match(read(fx.hermes), /remote/, "public provider survives a remove");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("a missing agent is skipped, not failed", () => {
+  const fx = buildHome();
+  try {
+    fs.rmSync(path.join(fx.home, ".dsh"), { recursive: true, force: true });
+    const out = writeAgents({ ...PAYLOAD, home: fx.home });
+    assert.equal(out.ok, true);
+    const dsh = out.results.find((r) => r.agent === "dsh");
+    assert.equal(dsh.status, "skipped");
+    assert.equal(out.results.find((r) => r.agent === "zcode").status, "written");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("every edited file leaves a backup", () => {
+  const fx = buildHome();
+  try {
+    writeAgents({ ...PAYLOAD, home: fx.home });
+    for (const file of [fx.dsh, fx.hermes, fx.zcode, fx.mimo]) {
+      const siblings = fs.readdirSync(path.dirname(file));
+      assert.ok(
+        siblings.some((name) => name.includes(".bak-sparkdash-")),
+        `no backup next to ${file}`
+      );
+    }
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("dry run touches nothing and still reports the truth", () => {
+  const fx = buildHome();
+  try {
+    const before = read(fx.dsh);
+    const out = writeAgents({ ...PAYLOAD, dryRun: true, home: fx.home });
+    assert.equal(out.ok, true);
+    assert.equal(read(fx.dsh), before, "dry run must not write");
+    // A local provider exists but it is not ours yet, so a write would replace it.
+    assert.equal(out.results.find((r) => r.agent === "dsh").status, "stale");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("inspect lists what each agent currently points at", () => {
+  const fx = buildHome();
+  try {
+    writeAgents({ ...PAYLOAD, home: fx.home });
+    const rows = inspectAgents({ home: fx.home });
+    const byAgent = Object.fromEntries(rows.map((r) => [r.agent, r]));
+    assert.equal(byAgent.dsh.configured, true);
+    assert.equal(byAgent.dsh.providerPresent, true);
+    assert.deepEqual(byAgent.zcode.models, [PAYLOAD.modelId]);
+    assert.equal(byAgent.mimo.providerPresent, true);
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("jsonc comments are stripped without touching strings", () => {
+  const text = '{\n  // a comment\n  "url": "http://x//y", /* inline */\n  "n": 1\n}';
+  assert.deepEqual(JSON.parse(stripJsonc(text)), { url: "http://x//y", n: 1 });
+});

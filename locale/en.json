@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "title": "Spark dash",
+    "description": "Deploy a model to your DGX Spark from a GitHub recipe link, write its parameters into the AI agents installed on this Mac, and benchmark 128K throughput.",
+    "detail": "docs/DETAIL.md"
+  },
+  "panel": {
+    "title": "Spark dash",
+    "refresh": "Refresh",
+    "host": "Host",
+    "noHosts": "No Spark host configured yet.",
+    "engines": "Engines",
+    "noEngines": "No engine container reported.",
+    "endpoints": "Endpoints",
+    "noEndpoints": "No model endpoint is answering.",
+    "agents": "Local agents",
+    "providerPresent": "configured",
+    "providerAbsent": "not configured",
+    "bench": "128K benchmark",
+    "benchIdle": "Not run yet.",
+    "benchRunning": "Running…",
+    "deploy": "Deploy",
+    "deployHint": "Paste a GitHub recipe link to deploy it on the Spark.",
+    "reachable": "reachable",
+    "unreachable": "unreachable",
+    "model": "Model",
+    "context": "Context",
+    "port": "Port",
+    "decode": "Decode",
+    "prefill": "Prefill",
+    "ttft": "TTFT",
+    "tokPerSec": "tok/s",
+    "sparkdash": "sparkDash",
+    "sparkdashLinked": "linked",
+    "sparkdashOffline": "offline"
+  }
+}

@@ -1,0 +1,25 @@
+- insert:
+    - id: spark-dash
+      name: 'dsh-spark-dash'
+      config:
+        # Every field is optional; the defaults below are the ones this Mac's
+        # DGX Spark was set up with. Change them in the profile's patch layer.
+        defaultHost: spark
+        deployRoot: /home/yxc168/spark-deploy
+        proxy: http://127.0.0.1:7897
+        agents:
+          - dsh
+          - zcode
+          - hermes
+          - mimo
+        llmPorts: [8888, 8090]
+        benchContextTokens: 131072
+        # When SSH only reaches the Spark through the frp jump host, the LAN
+        # address is not where the model listens. Put the reachable endpoint here
+        # (or in `endpoints: [{baseURL, label}]`) and it is probed first.
+        publicBaseURL: ''
+        endpoints: []
+        # Optional: a running sparkDash reads the same recipes and keeps bench
+        # history. Leave empty to stay fully direct.
+        sparkdashUrl: ''
+        sparkdashToken: ''

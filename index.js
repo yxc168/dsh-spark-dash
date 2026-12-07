@@ -1,0 +1,420 @@
+/**
+ * dsh-spark-dash — manage a DGX Spark from DeepSeek Harness.
+ *
+ * Four tools, one story:
+ *   spark_deploy        GitHub recipe link → a model running on the Spark
+ *   spark_write_agents  that model → the agent configs on this Mac
+ *   spark_bench_128k    how fast is it with a 128K prompt
+ *   spark_status        what is running, what is wired, what is reachable
+ *
+ * The Spark is reached over SSH (`~/.dsh/dsh-ssh.json`), the model over its
+ * OpenAI-compatible API, and the agent configs are edited in place on this Mac
+ * with a backup each. No daemon, no extra service.
+ */
+import os from "node:os";
+import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
+import { deployFromGithub } from "./lib/deploy.js";
+import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
+import { candidateEndpoints, probeModels, resolveHost, sshExec } from "./lib/spark.js";
+
+export const name = "spark-dash";
+export const inject = ["tools"];
+
+const DEFAULTS = {
+  defaultHost: "spark",
+  deployRoot: "/home/yxc168/spark-deploy",
+  proxy: "http://127.0.0.1:7897",
+  agents: AGENT_NAMES,
+  llmPorts: [8888, 8090],
+  benchContextTokens: DEFAULT_CONTEXT_TOKENS,
+};
+
+const text = (value) => [{ type: "text", text: String(value) }];
+/** Output schemas declare concrete types, so a missing reading is omitted, not null. */
+const dropNulls = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && value !== undefined));
+const f1 = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—");
+
+/** Container + endpoint picture of one Spark, in one round trip each. */
+async function readSpark(host) {
+  const [docker, ports] = await Promise.all([
+    sshExec(host, "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}' 2>/dev/null | head -20", { timeoutMs: 25_000 }),
+    sshExec(host, "ss -tlnp 2>/dev/null | awk '{print $4}' | grep -oE ':(8[0-9]{3}|[0-9]{4})$' | sort -u | head -20", {
+      timeoutMs: 20_000,
+    }),
+  ]);
+  const engines = docker.ok
+    ? docker.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [containerName, image, ...rest] = line.split("\t");
+          return { containerName, image, status: rest.join(" ") };
+        })
+    : [];
+  return {
+    reachable: docker.ok,
+    error: docker.ok ? null : docker.stderr?.trim().slice(0, 200) || "ssh failed",
+    engines,
+    listening: ports.ok
+      ? ports.stdout
+          .split("\n")
+          .map((line) => Number(String(line).replace(":", "")))
+          .filter((port) => Number.isInteger(port))
+      : [],
+  };
+}
+
+/**
+ * Find the model endpoint that answers: the plugin's own entries first, then
+ * the conventional ports on the Spark's LAN address.
+ */
+async function discoverEndpoint({ host, config, prefer }) {
+  const endpoints = candidateEndpoints({ ...host, lanIp: config.publicHost || host.host }, config);
+  for (const endpoint of endpoints) {
+    const probe = await probeModels(endpoint.baseURL, { apiKey: endpoint.apiKey });
+    if (probe.ok && probe.models.length > 0) {
+      const model = prefer && probe.models.some((m) => m.id === prefer) ? prefer : probe.models[0].id;
+      return {
+        ok: true,
+        baseURL: endpoint.baseURL,
+        model,
+        contextLength: probe.models.find((m) => m.id === model)?.contextLength ?? null,
+        models: probe.models.map((m) => m.id),
+      };
+    }
+  }
+  return { ok: false, error: `no model endpoint answered (tried ${endpoints.map((e) => e.baseURL).join(", ") || "none"})` };
+}
+
+function settings(config) {
+  return { ...DEFAULTS, ...(config ?? {}) };
+}
+
+export function apply(ctx, config = {}) {
+  const cfg = settings(config);
+
+  // ── spark_status ──────────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_status",
+    description:
+      "Report the state of the DGX Spark: which engine containers run on it, which OpenAI-compatible endpoints answer and with which model id, and which local AI agents (dsh, zcode, hermes, mimo) already point at a Spark model. Call this before deploying or benchmarking, and after writing agent configs.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        host: { type: "string", description: "SSH alias from ~/.dsh/dsh-ssh.json. Omit for the configured default host." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          host: { type: "string" },
+          reachable: { type: "boolean" },
+          engines: { type: "array", items: { type: "object", properties: { containerName: { type: "string" }, image: { type: "string" }, status: { type: "string" } } } },
+          listening: { type: "array", items: { type: "integer" } },
+          endpoint: { type: "object", properties: { baseURL: { type: "string" }, model: { type: "string" }, contextLength: { type: "integer" } } },
+          agents: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                agent: { type: "string" },
+                configured: { type: "boolean" },
+                providerPresent: { type: "boolean" },
+                models: { type: "array", items: { type: "string" } },
+                localEndpoints: {
+                  type: "array",
+                  items: { type: "object", properties: { baseURL: { type: "string" }, provider: { type: "string" } } },
+                },
+              },
+            },
+          },
+          error: { type: "string" },
+        },
+      },
+      render: (_args, value) => {
+        if (!value.reachable) return text(`Spark ${value.host} is unreachable: ${value.error ?? "ssh failed"}`);
+        const lines = [`Spark ${value.host} — ${value.engines.length} container(s)`];
+        for (const engine of value.engines) lines.push(`  ${engine.containerName}  ${engine.image}  ${engine.status}`);
+        if (value.endpoint?.baseURL) {
+          lines.push(`Endpoint ${value.endpoint.baseURL} → ${value.endpoint.model ?? "?"}${value.endpoint.contextLength ? ` (${value.endpoint.contextLength} ctx)` : ""}`);
+        } else {
+          lines.push("No model endpoint is answering.");
+        }
+        const rows = (value.agents ?? []).filter((a) => a.configured);
+        if (rows.length === 0) {
+          lines.push("No AI agent config found on this Mac.");
+        } else {
+          lines.push("Agents on this Mac:");
+          for (const row of rows) {
+            const endpoints = row.localEndpoints ?? [];
+            if (endpoints.length === 0) {
+              lines.push(`  ${row.agent.padEnd(7)} no local endpoint configured`);
+              continue;
+            }
+            for (const endpoint of endpoints) {
+              const ours = row.providerPresent && row.models.length > 0 ? ` [ours: ${row.models.join("/")}]` : "";
+              lines.push(`  ${row.agent.padEnd(7)} ${endpoint.provider} → ${endpoint.baseURL}${ours}`);
+            }
+          }
+        }
+        return text(lines.join("\n"));
+      },
+    },
+    timeoutMs: 60_000,
+    async execute(args) {
+      const host = resolveHost(args?.host, cfg);
+      if (!host) return { ok: false, host: String(args?.host ?? cfg.defaultHost ?? ""), reachable: false, engines: [], listening: [], endpoint: null, agents: [], error: "no such SSH host; check ~/.dsh/dsh-ssh.json" };
+      const spark = await readSpark(host);
+      const endpoint = spark.reachable ? await discoverEndpoint({ host, config: cfg }) : { ok: false };
+      return {
+        ok: spark.reachable,
+        host: host.alias,
+        reachable: spark.reachable,
+        engines: spark.engines,
+        listening: spark.listening,
+        endpoint: endpoint.ok
+          ? { baseURL: endpoint.baseURL, model: endpoint.model, ...(endpoint.contextLength ? { contextLength: endpoint.contextLength } : {}) }
+          : {},
+        agents: inspectAgents({ home: cfg.home || os.homedir() }),
+        error: spark.error ?? "",
+      };
+    },
+  });
+
+  // ── spark_deploy ──────────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_deploy",
+    description:
+      "Deploy a model onto the DGX Spark from a GitHub deployment-recipe link. Clones the recipe on this Mac (the Spark cannot reach GitHub), syncs it to the Spark, runs its start.sh, then waits for the engine to answer /v1/models and sends one real completion. Takes minutes: the first start may download tens of GB of weights.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["url"],
+      properties: {
+        url: { type: "string", description: "https://github.com/<owner>/<repo> — the recipe repository." },
+        host: { type: "string", description: "SSH alias. Omit for the configured default host." },
+        readyTimeoutMinutes: { type: "integer", description: "How long to wait for the engine to answer. Defaults to 20." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          slug: { type: "string" },
+          endpoint: { type: "object", properties: { baseURL: { type: "string" }, model: { type: "string" }, port: { type: "integer" } } },
+          plan: { type: "object" },
+          stages: { type: "array", items: { type: "object", properties: { name: { type: "string" }, ok: { type: "boolean" }, detail: { type: "string" } } } },
+          error: { type: "string" },
+        },
+      },
+      render: (_args, value) => {
+        const lines = [`${value.ok ? "Deployed" : "Deploy failed"}: ${value.slug ?? ""}`];
+        for (const stage of value.stages ?? []) lines.push(`  ${stage.ok ? "ok  " : "FAIL"} ${stage.name}: ${stage.detail.slice(0, 200)}`);
+        if (value.endpoint?.baseURL) lines.push(`Endpoint: ${value.endpoint.baseURL} (model ${value.endpoint.model ?? "unknown"})`);
+        if (value.error) lines.push(`Error: ${value.error}`);
+        return text(lines.join("\n"));
+      },
+    },
+    timeoutMs: 2_400_000,
+    async execute(args, exec) {
+      const host = resolveHost(args?.host, cfg);
+      if (!host) return { ok: false, slug: null, endpoint: null, plan: {}, stages: [], error: "no such SSH host" };
+      const minutes = Number(args?.readyTimeoutMinutes);
+      const result = await deployFromGithub(
+        {
+          url: String(args?.url ?? "").trim(),
+          host,
+          config: { ...cfg, readyTimeoutMs: Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 20 * 60_000 },
+        },
+        { signal: exec?.signal }
+      );
+      return {
+        ok: Boolean(result.ok),
+        slug: result.slug ?? "",
+        endpoint: result.endpoint
+          ? {
+              baseURL: result.endpoint.baseURL,
+              ...(result.endpoint.model ? { model: result.endpoint.model } : {}),
+              ...(result.endpoint.port ? { port: result.endpoint.port } : {}),
+            }
+          : {},
+        plan: result.plan ?? {},
+        stages: result.stages ?? [],
+        error: result.error ?? "",
+      };
+    },
+  });
+
+  // ── spark_write_agents ────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_write_agents",
+    description:
+      "Point the local AI agents (dsh, zcode, hermes, mimo) at a Spark model by replacing their local provider entry. Each editing agent keeps exactly one entry for the Spark: old ones are removed, every touched file is backed up, and the result is audited for leftovers and syntax. Use dryRun to see the current state without writing.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        baseURL: { type: "string", description: "OpenAI-compatible base URL, e.g. http://192.168.31.150:8888/v1. Omit to use the endpoint that answers." },
+        modelId: { type: "string", description: "The engine's served model id. Omit to take the one the endpoint reports." },
+        alias: { type: "string", description: "Display name inside the agents. Defaults to the model id." },
+        context: { type: "integer", description: "Context window to declare, in tokens. Defaults to 262144." },
+        agents: { type: "array", items: { type: "string", enum: ["dsh", "zcode", "hermes", "mimo"] }, description: "Which agents to write. Defaults to all four." },
+        mode: { type: "string", enum: ["write", "remove"], description: "remove drops the Spark entries this plugin-style writer added." },
+        dryRun: { type: "boolean", description: "Report the current state without touching any file." },
+        host: { type: "string", description: "SSH alias used only when the endpoint has to be discovered." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          baseURL: { type: "string" },
+          modelId: { type: "string" },
+          results: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                agent: { type: "string" },
+                status: { type: "string" },
+                localEntries: { type: "integer" },
+                residue: { type: "integer" },
+                syntaxOk: { type: "boolean" },
+                reason: { type: "string" },
+                error: { type: "string" },
+              },
+            },
+          },
+        },
+      },
+      render: (_args, value) => {
+        const target = [value.baseURL, value.modelId].filter(Boolean).join(" · ");
+        const lines = [`${value.ok ? "ok" : "FAILED"}${target ? ` · ${target}` : " · (current state only)"}`];
+        for (const row of value.results ?? []) {
+          lines.push(`  ${row.agent}: ${row.status}${row.reason ? ` (${row.reason})` : ""}${row.error ? ` — ${row.error}` : ""} · entries ${row.localEntries} · residue ${row.residue}`);
+        }
+        return text(lines.join("\n"));
+      },
+    },
+    timeoutMs: 120_000,
+    async execute(args) {
+      const home = cfg.home || os.homedir();
+      let baseURL = args?.baseURL;
+      let modelId = args?.modelId;
+      if (!args?.dryRun && (!baseURL || !modelId)) {
+        const host = resolveHost(args?.host, cfg);
+        if (!host) return { ok: false, baseURL: baseURL ?? "", modelId: modelId ?? "", results: [{ agent: "-", status: "error", localEntries: 0, residue: 0, syntaxOk: false, error: "no host to discover the endpoint from" }] };
+        const found = await discoverEndpoint({ host, config: cfg, prefer: modelId });
+        if (!found.ok) return { ok: false, baseURL: baseURL ?? "", modelId: modelId ?? "", results: [{ agent: "-", status: "error", localEntries: 0, residue: 0, syntaxOk: false, error: found.error }] };
+        baseURL = baseURL || found.baseURL;
+        modelId = modelId || found.model;
+      }
+      const agents = Array.isArray(args?.agents) && args.agents.length > 0 ? args.agents : cfg.agents;
+      const out = writeAgents({
+        baseURL: baseURL || "http://127.0.0.1:1/v1",
+        modelId: modelId || "unknown",
+        alias: args?.alias,
+        context: args?.context,
+        agents,
+        mode: args?.mode === "remove" ? "remove" : "write",
+        dryRun: Boolean(args?.dryRun),
+        home,
+      });
+      return {
+        ok: out.ok,
+        baseURL: baseURL ?? "",
+        modelId: modelId ?? "",
+        results: out.results.map((row) => ({
+          agent: row.agent,
+          status: row.status,
+          localEntries: row.localEntries ?? 0,
+          residue: row.residue ?? 0,
+          syntaxOk: row.syntaxOk !== false,
+          ...(row.reason ? { reason: row.reason } : {}),
+          ...(row.error ? { error: row.error } : {}),
+        })),
+      };
+    },
+  });
+
+  // ── spark_bench_128k ──────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_bench_128k",
+    description:
+      "Benchmark a Spark model at 128K context: prefill throughput (prompt tokens per second to first token) and decode throughput (generated tokens per second after the first token), each measured on a fresh 128K prompt so a prefix cache cannot flatter the result.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        baseURL: { type: "string", description: "OpenAI-compatible base URL. Omit to use the endpoint that answers." },
+        model: { type: "string", description: "Served model id. Omit to use the one the endpoint reports." },
+        contextTokens: { type: "integer", description: "Prompt size to measure at. Defaults to 131072 (128K)." },
+        maxTokens: { type: "integer", description: "Reply budget for the decode pass. Defaults to 400." },
+        concurrency: { type: "integer", description: "Parallel streams for the decode pass, 1-4. Defaults to 1." },
+        host: { type: "string", description: "SSH alias used only when the endpoint has to be discovered." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          endpoint: { type: "string" },
+          model: { type: "string" },
+          targetContextTokens: { type: "integer" },
+          prefill: { type: "object", properties: { promptTokens: { type: "integer" }, ttftMs: { type: "number" }, tokensPerSecond: { type: "number" } } },
+          decode: { type: "object", properties: { concurrency: { type: "integer" }, ttftMs: { type: "number" }, tokensPerSecond: { type: "number" } } },
+          error: { type: "string" },
+        },
+      },
+      render: (_args, value) => {
+        const label = value.targetContextTokens ? `${Math.round(value.targetContextTokens / 1024)}K benchmark` : "Benchmark";
+        if (!value.ok) return text(`${label} failed on ${value.endpoint ?? "?"} · ${value.error ?? "unknown error"}`);
+        return text(
+          [
+            `${label} · ${value.model} @ ${value.endpoint}`,
+            `  prefill ${f1(value.prefill?.tokensPerSecond)} tok/s (${value.prefill?.promptTokens ?? "?"} prompt tokens of ${value.targetContextTokens ?? "?"} requested, TTFT ${f1((value.prefill?.ttftMs ?? 0) / 1000)}s)`,
+            `  decode  ${f1(value.decode?.tokensPerSecond)} tok/s (concurrency ${value.decode?.concurrency ?? 1})`,
+          ].join("\n")
+        );
+      },
+    },
+    timeoutMs: 1_800_000,
+    async execute(args, exec) {
+      let baseURL = args?.baseURL;
+      let model = args?.model;
+      if (!baseURL || !model) {
+        const host = resolveHost(args?.host, cfg);
+        const found = host ? await discoverEndpoint({ host, config: cfg, prefer: model }) : { ok: false, error: "no SSH host" };
+        if (!found.ok) return { ok: false, endpoint: baseURL ?? "", model: model ?? "", targetContextTokens: 0, prefill: {}, decode: {}, error: found.error };
+        baseURL = baseURL || found.baseURL;
+        model = model || found.model;
+      }
+      const contextTokens = Number.isInteger(args?.contextTokens) && args.contextTokens > 0 ? args.contextTokens : cfg.benchContextTokens;
+      const out = await bench128k({
+        baseURL,
+        model,
+        contextTokens,
+        maxTokens: Number.isInteger(args?.maxTokens) && args.maxTokens > 0 ? args.maxTokens : 400,
+        concurrency: Number.isInteger(args?.concurrency) && args.concurrency > 0 ? args.concurrency : 1,
+        signal: exec?.signal,
+      });
+      return {
+        ok: Boolean(out.ok),
+        endpoint: out.endpoint ?? baseURL,
+        model: out.model ?? model,
+        targetContextTokens: out.targetContextTokens ?? contextTokens,
+        prefill: dropNulls(out.prefill ?? {}),
+        decode: dropNulls(out.decode ?? {}),
+        error: out.error ?? "",
+      };
+    },
+  });
+
+}

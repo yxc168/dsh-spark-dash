@@ -1,0 +1,87 @@
+# Spark dash — how it works
+
+This plugin turns a DGX Spark into something you can drive from a conversation:
+a model deployed from a GitHub recipe link, the local coding agents pointed at
+it, and a 128K benchmark that tells you whether it was worth it.
+
+It adds four tools and no background service. Nothing runs when you are not
+using it.
+
+## The four tools
+
+### `spark_deploy` — recipe link to a running engine
+
+1. **Clone on the Mac.** The Spark cannot reach GitHub on a typical home
+   network, so the recipe is cloned here: direct first, through the configured
+   proxy, then through GitHub mirrors (`gh-proxy.com`, `ghfast.top`,
+   `ghproxy.net`). An existing checkout is pulled instead of re-cloned.
+2. **Read the plan.** `.env.example` supplies the model repository, image,
+   served model name, context length and port; `start.sh` fills the gaps when a
+   recipe has no env template. A missing `.env` is created from `.env.example`.
+3. **Sync.** `rsync -a --delete` (excluding `.git`) to
+   `<deployRoot>/<slug>/recipe` on the Spark.
+4. **Start.** `LC_ALL=C SKIP_PULL=1 HF_ENDPOINT=… nohup ./start.sh`, then poll
+   `/v1/models` until it answers or the wait budget runs out. On failure the
+   recipe's own log tail is returned instead of a guess.
+5. **Prove it.** One real chat completion; the tool only reports success when a
+   token comes back.
+
+### `spark_write_agents` — the model, in your agents
+
+One write, four files, one rule: exactly one entry for the Spark afterwards.
+
+| Agent | File | Edit |
+|---|---|---|
+| DSH | `~/.dsh/profiles/desktop/cordis.patch.yml` | inserts the `dgx-spark-local` provider under `llm-pi-ai`, line-edited so comments survive |
+| Hermes | `~/.hermes/config.yaml` | provider + `model_aliases` entry + `model.default/provider/base_url` + a reasoning override |
+| ZCode | `~/.zcode/v2/config.json` and `provider_config.json` | both files, kept mirrored, provider cloned from an existing custom provider |
+| MiMo Desktop | `~/.config/mimocode/mimocode.jsonc` | provider entry `dgx-spark-local`, JSONC comments dropped when rewritten (reported) |
+
+Any provider whose `baseURL` points at a local machine (loopback, RFC1918, or
+the frp relay) is removed first. Public providers are never touched. Each file
+gets a `.bak-sparkdash-<timestamp>` copy, and the tool returns per agent:
+status, how many local entries remain (must be 1), residue of the old model id
+(must be 0), and whether the file still parses.
+
+`mode: "remove"` reverses it and restores Hermes' fallback model. `dryRun: true`
+reports `present` / `stale` / `absent` per agent and writes nothing.
+
+### `spark_bench_128k` — what 128K context actually costs
+
+Two passes, both streamed, both on a freshly generated 128K prompt:
+
+- **prefill** — one prompt, measured to the first token; the rate is
+  `prompt_tokens / time-to-first-token` using the server's own token count.
+- **decode** — a second fresh prompt, then the reply; the rate excludes the
+  first token, so it is generation speed rather than startup cost.
+
+Fresh filler text on every pass is what makes the number meaningful: repeated
+text would be served from the prefix cache and the model would look faster than
+it is. `concurrency` runs 1–4 parallel streams; the reported decode rate is the
+mean of their individual rates.
+
+The tool reports the prompt size the server counted, not the size requested, so
+a tokenizer that disagrees is visible in the result.
+
+### `spark_status` — before and after
+
+Engine containers, listening ports, which endpoint answers with which model id
+and context length, and which of the four agents already carry a Spark provider.
+
+## What it deliberately does not do
+
+- It does not stop the engine that is already running. A Spark runs one engine
+  at a time; stop it yourself before deploying a model that needs the port.
+- It does not download weights itself; the recipe's `start.sh` does, with the
+  mirror environment set for it.
+- It does not invent a benchmark rate for a request the server rejected, and it
+  does not claim a syntax check it could not perform (no ruby → `unchecked`).
+- It does not write a bench history database. Each call returns its own result.
+
+## Security notes
+
+- The plugin speaks to the Spark over the SSH alias you already configured, with
+  `BatchMode=yes` (no password prompts, no interactive agents).
+- Every agent config edit is preceded by a backup file next to the original.
+- Only repository URLs of the form `https://github.com/<owner>/<repo>` are
+  cloned, and only local-provider entries are removed from agent configs.
