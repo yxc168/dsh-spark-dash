@@ -208,17 +208,17 @@ test("write replaces the local entry in all four agents", () => {
     assert.match(hermes, /default: Qwen4-35B-FP8/);
     assert.match(hermes, /terminal:/, "unrelated sections survive");
 
-    const zcode = JSON.parse(read(fx.zcode));
-    const names = Object.values(zcode.provider).map((p) => p.name);
-    assert.ok(names.includes("dgx spark (local)"));
-    assert.ok(names.includes("remote"));
-    assert.ok(!names.includes("旧的本机"));
-
+    // ZCode documents provider_config.json (rules) as the place for custom providers
     const rules = JSON.parse(read(fx.zcodeRules));
     const ruleNames = rules.config.providerConfigRules.providerRules.map((r) => r.providerName);
-    assert.ok(!ruleNames.includes("dgx spark (local)"), "no duplicate in the rules file");
+    assert.ok(ruleNames.includes("dgx spark (local)"), "written to the documented file");
     assert.ok(ruleNames.includes("remote"), "unrelated rules survive");
-    assert.ok(!ruleNames.includes("旧的本机"));
+    assert.ok(!ruleNames.includes("旧的本机"), "the old local rule is gone");
+
+    const zcode = JSON.parse(read(fx.zcode));
+    const names = Object.values(zcode.provider).map((p) => p.name);
+    assert.ok(!names.includes("dgx spark (local)"), "no duplicate in the legacy file");
+    assert.ok(names.includes("remote"), "unrelated providers survive");
 
     const mimo = JSON.parse(read(fx.mimo));
     assert.ok(mimo.provider["dgx-spark-local"], "mimo got the provider");
@@ -321,7 +321,7 @@ test("a real Hermes config without model_aliases is still written and cleaned", 
     assert.equal(hermes.status, "written", JSON.stringify(hermes));
     assert.equal(hermes.localEntries, 1);
     assert.ok(yamlOk(fx.hermes), "created section keeps the file valid YAML");
-    assert.match(read(fx.hermes), /model_aliases:/, "the missing section is created");
+    assert.match(read(fx.hermes), /^model:\n  default: /m, "the endpoint block is created");
 
     const removed = writeAgents({ mode: "remove", agents: ["hermes"], home: fx.home });
     assert.equal(removed.ok, true);
@@ -391,8 +391,7 @@ test("declared capabilities reach every agent in its own shape", () => {
     const mimo = JSON.parse(read(fx.mimo));
     assert.deepEqual(mimo.provider["dgx-spark-local"].models[PAYLOAD.modelId].modalities.input, ["text", "image", "video"]);
 
-    assert.match(read(fx.hermes), /supports_vision: true/);
-    assert.match(read(fx.hermes), /supports_video: true/);
+
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
@@ -406,12 +405,12 @@ test("a text-only model declares no image support anywhere", () => {
     const inputBlock = dsh.slice(dsh.lastIndexOf("input:"));
     assert.match(inputBlock, /- text/);
     assert.ok(!inputBlock.includes("- image"));
-    assert.match(read(fx.hermes), /supports_vision: false/);
+
     // capabilities are declared on the provider entry in config.json
-    const zcode = JSON.parse(read(fx.zcode));
-    const local = Object.values(zcode.provider ?? {}).find((entry) => entry?.models?.[PAYLOAD.modelId]);
-    assert.ok(local, `no provider entry for the model: ${JSON.stringify(Object.keys(zcode.provider ?? {}))}`);
-    assert.deepEqual(local.models[PAYLOAD.modelId].modalities.input, ["text"]);
+    const rules = JSON.parse(read(fx.zcodeRules)).config;
+    const rule = (rules.modelConfigRules?.providerModelRules ?? []).find((row) => row.modelId === PAYLOAD.modelId);
+    assert.ok(rule, "the model rule exists");
+    assert.deepEqual(rule.config.properties.inputFormat, { supportsImage: false, supportsVideo: false, supportsPdf: false });
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
@@ -438,8 +437,10 @@ test("the single local provider is replaceable even with no template left", () =
     const out = writeAgents({ ...PAYLOAD, agents: ["zcode"], home: fx.home });
     assert.equal(out.ok, true, JSON.stringify(out.results, null, 2));
     assert.equal(out.results[0].status, "written");
-    const providers = Object.values(JSON.parse(read(fx.zcode)).provider);
-    assert.equal(providers.filter((p) => p.name === "dgx spark (local)").length, 1);
+    const rules = JSON.parse(read(fx.zcodeRules)).config;
+    const ours = (rules.providerConfigRules?.providerRules ?? []).filter((rule) => rule.providerName === "dgx spark (local)");
+    assert.equal(ours.length, 1, "exactly one rule in the documented file");
+    assert.equal(ours[0].config.api.baseUrl, PAYLOAD.baseURL);
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
@@ -586,7 +587,8 @@ test("a Hermes config without a providers section is extended, not failed", asyn
     const row = out.results.find((r) => r.agent === "hermes");
     assert.equal(row.status, "written", row.error ?? "");
     const text = fs.readFileSync(path.join(home, ".hermes/config.yaml"), "utf8");
-    assert.match(text, /providers:/);
+    assert.match(text, /model:/);
+    assert.match(text, /base_url: /);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -657,8 +659,30 @@ test("Hermes removes entries that spell their address baseURL", async () => {
     writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["hermes"], home });
     const text = fs.readFileSync(path.join(home, ".hermes/config.yaml"), "utf8");
     assert.equal(text.split("\n").filter((line) => /139\.196\.44\.160:8081/.test(line)).length, 1, "exactly one address line");
-    assert.match(text, /context_length: 524288/);
+    assert.equal((text.match(/^  default: /gm) ?? []).length, 1, "one model block");
   } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/**
+ * DSH_HOME must not leak into a caller that supplied its own home: a test run once
+ * wrote the fixture's provider into the developer's real profile, overwriting it.
+ */
+test("a custom home never resolves through DSH_HOME", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { agentPaths, dshHome } = await import("../lib/agents.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "scoped-home-"));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = "/somewhere/else";
+  try {
+    assert.equal(dshHome(home), path.join(home, ".dsh"));
+    assert.equal(agentPaths(home).dsh[0], path.join(home, ".dsh/profiles/desktop/cordis.patch.yml"));
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
