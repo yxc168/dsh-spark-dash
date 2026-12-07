@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.22';
+    const BUNDLE = '0.11.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -80,6 +80,30 @@ window.__ModuleLoader__.load({
         quitHintMac: 'press ⌘Q to quit completely',
         quitHintWin: 'right-click the DeepSeek Harness icon in the notification area and choose Quit',
         badgeUpdate: 'update',
+        signIn: 'Sign in',
+        signUp: 'Register with an invite',
+        username: 'Username',
+        password: 'Password',
+        inviteCode: 'Invite code',
+        signedInAs: 'signed in as',
+        signOut: 'Sign out',
+        loginFailed: 'Sign-in failed',
+        account: 'Account',
+        accounts: 'Accounts',
+        invites: 'Invite codes',
+        newInvite: 'Create an invite',
+        inviteHint: 'Send the code to a colleague; it works once, for 24 hours.',
+        noInvites: 'no invite code yet',
+        role: 'role',
+        status: 'status',
+        disable: 'Disable',
+        enable: 'Enable',
+        resetPassword: 'Reset password',
+        deleteAccount: 'Delete',
+        changePassword: 'Change password',
+        currentPassword: 'Current password',
+        newPassword: 'New password',
+        passwordChanged: 'password changed',
         badgeRestart: 'restart',
         rollbackDone: 'rolled back — restart DSH to take effect',
         sourceTree: 'running from a source checkout: self-update is disabled',
@@ -266,6 +290,30 @@ window.__ModuleLoader__.load({
         quitHintMac: '按 ⌘Q 完全退出',
         quitHintWin: '在右下角通知区域右键 DeepSeek Harness 图标 → 退出（Quit）',
         badgeUpdate: '可升级',
+        signIn: '登录',
+        signUp: '用邀请码注册',
+        username: '用户名',
+        password: '密码',
+        inviteCode: '邀请码',
+        signedInAs: '当前账号',
+        signOut: '退出登录',
+        loginFailed: '登录失败',
+        account: '账号',
+        accounts: '账号列表',
+        invites: '邀请码',
+        newInvite: '生成邀请码',
+        inviteHint: '把邀请码发给同事；24 小时内有效，只能使用一次。',
+        noInvites: '还没有生成邀请码',
+        role: '角色',
+        status: '状态',
+        disable: '禁用',
+        enable: '启用',
+        resetPassword: '重置密码',
+        deleteAccount: '删除',
+        changePassword: '修改密码',
+        currentPassword: '当前密码',
+        newPassword: '新密码',
+        passwordChanged: '密码已修改',
         badgeRestart: '待重启',
         rollbackDone: '已回滚 —— 重启 DSH 生效',
         sourceTree: '当前从源码目录运行，自更新已禁用',
@@ -984,6 +1032,14 @@ window.__ModuleLoader__.load({
       const [deviceBusy, setDeviceBusy] = useState(null);
       const [deviceError, setDeviceError] = useState(null);
       const [pluginInfo, setPluginInfo] = useState(null);
+      const [auth, setAuth] = useState(null);
+      const [authMode, setAuthMode] = useState('login');
+      const [authForm, setAuthForm] = useState({ username: '', password: '', invite: '' });
+      const [authBusy, setAuthBusy] = useState(false);
+      const [authError, setAuthError] = useState(null);
+      const [accounts, setAccounts] = useState([]);
+      const [invites, setInvites] = useState([]);
+      const [accountNote, setAccountNote] = useState(null);
       const [pluginBusy, setPluginBusy] = useState(false);
       const [pluginNote, setPluginNote] = useState(null);
       const [caps, setCaps] = useState(null);
@@ -1143,6 +1199,75 @@ window.__ModuleLoader__.load({
           if (alive.current) setGw({ ok: false, mode: 'unpaired', error: e?.message ?? String(e) });
         }
       }, []);
+
+      const loadAuth = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/auth');
+          if (alive.current) setAuth(res.ok ? res : null);
+        } catch {
+          if (alive.current) setAuth(null);
+        }
+      }, []);
+
+      const submitAuth = async () => {
+        setAuthBusy(true);
+        setAuthError(null);
+        try {
+          const res = await api('/spark-dash/api/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: authMode,
+              username: authForm.username,
+              password: authForm.password,
+              invite: authForm.invite,
+            }),
+          });
+          if (!res.ok) {
+            setAuthError(res.error ?? t('loginFailed'));
+            return;
+          }
+          setAuthForm({ username: '', password: '', invite: '' });
+          await loadAuth();
+          await load();
+          await checkPlugin();
+        } catch (e) {
+          setAuthError(e?.message ?? String(e));
+        } finally {
+          setAuthBusy(false);
+        }
+      };
+
+      const signOut = async () => {
+        await api('/spark-dash/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }).catch(() => null);
+        await loadAuth();
+      };
+
+      const loadAccounts = useCallback(async () => {
+        const call = async (op, args = {}) =>
+          api('/spark-dash/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, args }) });
+        const [acc, inv] = await Promise.all([call('accounts', { action: 'list' }), call('invites', { action: 'list' })]);
+        if (!alive.current) return;
+        setAccounts(acc.accounts ?? []);
+        setInvites(inv.invites ?? []);
+        if (!acc.ok && acc.error) setAccountNote({ tone: 'bad', text: acc.error });
+      }, []);
+
+      const accountAct = async (op, args) => {
+        setAccountNote(null);
+        try {
+          const res = await api('/spark-dash/api/admin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ op, args }),
+          });
+          if (!res.ok) setAccountNote({ tone: 'bad', text: res.error ?? 'failed' });
+          else if (args.action === 'create') setAccountNote({ tone: 'ok', text: `邀请码 ${res.code}（${res.expiresInHours} 小时内有效）` });
+          await loadAccounts();
+        } catch (e) {
+          setAccountNote({ tone: 'bad', text: e?.message ?? String(e) });
+        }
+      };
 
       const checkPlugin = useCallback(async () => {
         try {
@@ -1346,6 +1471,7 @@ window.__ModuleLoader__.load({
         // Every open re-checks the channel: a release published while the panel was
         // closed must lock the panel on the next look, without anyone pressing refresh.
         void checkPlugin();
+        void loadAuth();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
@@ -2131,6 +2257,122 @@ window.__ModuleLoader__.load({
       const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
       const restartNeeded = Boolean(pluginInfo?.pendingRestart);
       const locked = upgradeNeeded || restartNeeded;
+      // Login / register screen: shown when this machine is neither signed in, nor
+      // carrying the owner's admin token, nor approved as a device.
+      const authGate = h(
+        'div',
+        { style: { maxWidth: 460, padding: '12px 4px' } },
+        h('div', { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, authMode === 'login' ? t('signIn') : t('signUp')),
+        h('div', { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t('updateChannel')}：${auth?.config ?? gw?.baseURL ?? 'ai.cangjiyuncang.cn/spark-dash-gateway'}`),
+        authMode === 'login'
+          ? null
+          : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
+        field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
+        field(t('password'), authForm.password, (value) => setAuthForm({ ...authForm, password: value }), 'password'),
+        authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
+        h(
+          'div',
+          { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+          h('button', { type: 'button', style: S.primary, disabled: authBusy, onClick: () => void submitAuth() }, authBusy ? t('loading') : authMode === 'login' ? t('signIn') : t('signUp')),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: S.btn,
+              onClick: () => {
+                setAuthMode(authMode === 'login' ? 'register' : 'login');
+                setAuthError(null);
+              },
+            },
+            authMode === 'login' ? t('signUp') : t('signIn')
+          )
+        )
+      );
+
+      // Account administration (admin only): invite codes and the account list.
+      const accountsTab = h(
+        'div',
+        null,
+        section(
+          t('invites'),
+          h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('inviteHint')),
+          h('button', { type: 'button', style: S.primary, onClick: () => void accountAct('invites', { action: 'create' }) }, t('newInvite')),
+          accountNote ? h('div', { style: { marginTop: 8, color: accountNote.tone === 'ok' ? C.okc : C.bad } }, accountNote.text) : null,
+          (invites ?? []).length === 0
+            ? h('div', { style: { ...S.dim, marginTop: 8 } }, t('noInvites'))
+            : h(
+                'table',
+                { style: { ...S.table, marginTop: 8 } },
+                h('thead', null, h('tr', null, [t('inviteCode'), t('status'), t('expires'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  invites.map((row) =>
+                    h(
+                      'tr',
+                      { key: row.code },
+                      h('td', { style: S.td }, h('span', { style: { ...S.mono, letterSpacing: 1 } }, row.code)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, row.usedBy ? `${t('signedInAs')} ${row.usedBy}` : t('noPending') === '' ? '' : '可用')),
+                      h('td', { style: S.td }, h('span', { style: S.mono }, new Date((row.expiresAt ?? 0) * 1000).toLocaleString())),
+                      h(
+                        'td',
+                        { style: S.td },
+                        h('button', { type: 'button', style: S.btn, onClick: () => void accountAct('invites', { action: 'revoke', code: row.code }) }, '×')
+                      )
+                    )
+                  )
+                )
+              )
+        ),
+        section(
+          t('accounts'),
+          h(
+            'table',
+            { style: S.table },
+            h('thead', null, h('tr', null, [t('username'), t('role'), t('status'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+            h(
+              'tbody',
+              null,
+              (accounts ?? []).map((row) =>
+                h(
+                  'tr',
+                  { key: row.username },
+                  h('td', { style: S.td }, h('span', { style: S.mono }, row.username)),
+                  h('td', { style: S.td }, h('span', { style: S.dim }, row.role)),
+                  h('td', { style: S.td }, h('span', { style: { ...S.dim, color: row.status === 'active' ? C.okc : C.bad } }, row.status)),
+                  h(
+                    'td',
+                    { style: { ...S.td, whiteSpace: 'nowrap' } },
+                    row.role === 'admin'
+                      ? h('span', { style: S.dim }, '—')
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            style: { ...S.btn, marginRight: 6 },
+                            onClick: () => void accountAct('accounts', { action: row.status === 'active' ? 'disable' : 'enable', username: row.username }),
+                          },
+                          row.status === 'active' ? t('disable') : t('enable')
+                        ),
+                    row.role === 'admin'
+                      ? null
+                      : h(
+                          'button',
+                          {
+                            type: 'button',
+                            style: { ...S.btn },
+                            onClick: () => void accountAct('accounts', { action: 'delete', username: row.username }),
+                          },
+                          t('deleteAccount')
+                        )
+                  )
+                )
+              )
+            )
+          )
+        )
+      );
+
       const upgradeGate = h(
         'div',
         { style: { padding: '18px 4px', textAlign: 'left' } },
@@ -2184,12 +2426,18 @@ window.__ModuleLoader__.load({
         pluginNote ? h('div', { style: { marginTop: 10, color: pluginNote.tone === 'ok' ? C.okc : C.bad } }, pluginNote.text) : null
       );
 
+      // Nobody is known here: no account session, no owner token, no device approval.
+      const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
       const body =
         locked
           ? upgradeGate
+          : needsAuth
+          ? authGate
           : gw?.mode === 'unpaired'
           ? gateTab
-          : tab === 'devices'
+          : tab === 'accounts'
+            ? accountsTab
+            : tab === 'devices'
             ? devicesTab
             : tab === 'overview'
           ? overview
@@ -2265,7 +2513,9 @@ window.__ModuleLoader__.load({
             : h(
             'div',
             { style: S.tabs },
-            (gw?.mode === 'guest'
+            (needsAuth
+              ? []
+              : gw?.mode === 'guest'
               ? [['models', t('tabModels')]]
               : gw?.mode === 'unpaired'
                 ? [['overview', t('tabOverview')]]
@@ -2276,6 +2526,7 @@ window.__ModuleLoader__.load({
                     ['agents', t('tabAgents')],
                     ['bench', t('tabBench')],
                     ...(gw?.mode === 'admin' ? [['devices', t('tabDevices')]] : []),
+                    ...(auth?.ok && auth?.session?.role === 'admin' ? [['accounts', t('account')]] : []),
                   ]
             ).map(([id, label]) =>
               h(
@@ -2293,6 +2544,7 @@ window.__ModuleLoader__.load({
                     if (id === 'overview') void loadDashboard();
                     if (id === 'agents') void loadCapabilities();
                     if (id === 'devices') void loadDevices();
+                    if (id === 'accounts') void loadAccounts();
                     if (id === 'overview') void load();
                   },
                 },

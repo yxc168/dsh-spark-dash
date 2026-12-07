@@ -47,6 +47,9 @@ ADMIN_TOKEN_FILE = STATE / "admin.token"
 DEVICES = STATE / "devices.json"
 REQUESTS = STATE / "requests.json"
 AUDIT = STATE / "audit.log"
+USERS = STATE / "users.json"
+INVITES = STATE / "invites.json"
+SESSIONS = STATE / "sessions.json"
 PORT = int(os.environ.get("SPARK_DASH_GATEWAY_PORT", "8011"))
 BIND = os.environ.get("SPARK_DASH_GATEWAY_BIND", "127.0.0.1")
 DEFAULT_TTL_DAYS = int(os.environ.get("SPARK_DASH_GATEWAY_TTL_DAYS", "30"))
@@ -334,6 +337,98 @@ OPS = {
 }
 
 
+
+# ── accounts ───────────────────────────────────────────────────────────────
+SESSION_TTL_DAYS = int(os.environ.get("SPARK_DASH_SESSION_DAYS", "30"))
+INVITE_TTL_HOURS = int(os.environ.get("SPARK_DASH_INVITE_HOURS", "24"))
+LOCK_AFTER_FAILURES = 5
+LOCK_MINUTES = 15
+
+
+def hash_password(password: str, salt: bytes | None = None) -> tuple[str, str]:
+    """scrypt with a per-user salt. The plaintext is never written anywhere."""
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return salt.hex(), digest.hex()
+
+
+def verify_password(password: str, salt_hex: str, hash_hex: str) -> bool:
+    try:
+        _, expected = hash_password(password, bytes.fromhex(salt_hex))
+    except Exception:
+        return False
+    return hmac.compare_digest(expected, hash_hex)
+
+
+def load_users() -> dict:
+    return _read_json(USERS, {})
+
+
+def save_users(users: dict) -> None:
+    _write_json(USERS, users)
+
+
+def load_invites() -> dict:
+    return _read_json(INVITES, {})
+
+
+def load_sessions() -> dict:
+    return _read_json(SESSIONS, {})
+
+
+def prune_sessions(sessions: dict) -> dict:
+    now = time.time()
+    return {k: v for k, v in sessions.items() if v.get("expiresAt", 0) > now}
+
+
+def user_public(name: str, row: dict) -> dict:
+    return {
+        "username": name,
+        "role": row.get("role", "member"),
+        "status": row.get("status", "active"),
+        "createdAt": row.get("createdAt"),
+        "lastLoginAt": row.get("lastLoginAt"),
+        "devices": row.get("devices", []),
+    }
+
+
+def issue_session(username: str, device_id: str) -> dict:
+    token = secrets.token_hex(32)
+    sessions = prune_sessions(load_sessions())
+    sessions[token_hash(token)] = {
+        "username": username,
+        "deviceId": device_id,
+        "createdAt": int(time.time()),
+        "expiresAt": int(time.time()) + SESSION_TTL_DAYS * 86400,
+    }
+    _write_json(SESSIONS, sessions)
+    return {"token": token, "expiresAt": sessions[token_hash(token)]["expiresAt"]}
+
+
+def reset_lock_if_expired(name: str, user: dict) -> dict:
+    locked_until = user.get("lockedUntil")
+    if locked_until and locked_until <= time.time():
+        user.pop("lockedUntil", None)
+        user["failures"] = 0
+    return user
+
+
+def register_failure(name: str, user: dict) -> None:
+    user["failures"] = int(user.get("failures", 0)) + 1
+    if user["failures"] >= LOCK_AFTER_FAILURES:
+        user["lockedUntil"] = int(time.time()) + LOCK_MINUTES * 60
+        user["failures"] = 0
+
+
+def register_device(user: dict, device_id: str, device_name: str, max_devices: int = 2):
+    devices = [d for d in user.get("devices", []) if d.get("deviceId") != device_id]
+    if len(devices) >= max_devices:
+        devices = devices[-max_devices + 1 :]
+    devices.append({"deviceId": device_id, "name": device_name, "at": int(time.time())})
+    user["devices"] = devices
+    return user
+
+
 # ── http layer ─────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "spark-dash-gateway/1.0"
@@ -370,9 +465,26 @@ class Handler(BaseHTTPRequestHandler):
                 return device_id, row
         return None
 
+    def _session(self):
+        token = (self.headers.get("x-spark-dash-session") or "").strip()
+        if not token:
+            return None
+        sessions = prune_sessions(load_sessions())
+        row = sessions.get(token_hash(token))
+        if not row:
+            return None
+        users = load_users()
+        user = users.get(row["username"])
+        if not user or user.get("status") != "active":
+            return None
+        return row["username"], user, row
+
     def _is_admin(self) -> bool:
         supplied = (self.headers.get("x-spark-dash-admin") or "").strip()
-        return bool(supplied) and hmac.compare_digest(supplied, load_admin_token())
+        if supplied and hmac.compare_digest(supplied, load_admin_token()):
+            return True
+        who = self._session()
+        return bool(who and who[1].get("role") == "admin")
 
     def do_GET(self):  # noqa: N802 - http.server API
         path = self.path.split("?")[0]
@@ -404,6 +516,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._pair_request(body)
             if path == "/v1/pair/status":
                 return self._pair_status(body)
+            if path.startswith("/v1/auth/"):
+                return self._auth(path[len("/v1/auth/"):], body)
             if path.startswith("/v1/admin/"):
                 if not self._is_admin():
                     audit({"kind": "admin", "op": path, "result": "denied", "ip": self.client_address[0]})
@@ -414,23 +528,128 @@ class Handler(BaseHTTPRequestHandler):
                 if op not in OPS:
                     return self._send(404, {"ok": False, "error": f"unknown operation {op}"})
                 who = self._device()
-                if not who:
+                session = self._session()
+                if not who and not session:
                     audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
-                    return self._send(401, {"ok": False, "error": "device token required"})
-                device_id, row = who
-                if "read" not in (row.get("scope") or ""):
-                    return self._send(403, {"ok": False, "error": "this device may not read"})
-                with _lock:
-                    row["lastSeen"] = int(time.time())
-                    devices = load_devices()
-                    devices[device_id] = row
-                    _write_json(DEVICES, devices)
-                audit({"kind": "read", "op": op, "device": device_id, "result": "ok"})
+                    return self._send(401, {"ok": False, "error": "sign in first"})
+                label = session[0] if session else who[0]
+                if who:
+                    with _lock:
+                        row = who[1]
+                        row["lastSeen"] = int(time.time())
+                        devices = load_devices()
+                        devices[who[0]] = row
+                        _write_json(DEVICES, devices)
+                audit({"kind": "read", "op": op, "account": label, "result": "ok"})
                 return self._send(200, OPS[op]())
             return self._send(404, {"ok": False, "error": "not found"})
         except Exception as error:  # noqa: BLE001
             audit({"kind": "error", "path": path, "error": str(error)})
             return self._send(500, {"ok": False, "error": str(error)})
+
+
+    # ── accounts ───────────────────────────────────────────────────────────
+    def _auth(self, action, body):
+        if action == "register":
+            return self._register(body)
+        if action == "login":
+            return self._login(body)
+        if action == "logout":
+            token = (self.headers.get("x-spark-dash-session") or "").strip()
+            if token:
+                sessions = prune_sessions(load_sessions())
+                sessions.pop(token_hash(token), None)
+                _write_json(SESSIONS, sessions)
+            return self._send(200, {"ok": True})
+        if action == "me":
+            who = self._session()
+            if not who:
+                return self._send(401, {"ok": False, "error": "not signed in"})
+            name, user, session = who
+            return self._send(200, {"ok": True, **user_public(name, user), "expiresAt": session.get("expiresAt")})
+        if action == "password":
+            who = self._session()
+            if not who:
+                return self._send(401, {"ok": False, "error": "not signed in"})
+            name, user, _ = who
+            current = str(body.get("current") or "")
+            fresh = str(body.get("next") or "")
+            if not verify_password(current, user.get("salt", ""), user.get("hash", "")):
+                return self._send(403, {"ok": False, "error": "current password is wrong"})
+            if len(fresh) < 8:
+                return self._send(400, {"ok": False, "error": "the new password needs at least 8 characters"})
+            users = load_users()
+            salt, digest = hash_password(fresh)
+            users[name]["salt"] = salt
+            users[name]["hash"] = digest
+            save_users(users)
+            audit({"kind": "auth", "op": "password-changed", "account": name})
+            return self._send(200, {"ok": True})
+        return self._send(404, {"ok": False, "error": f"unknown auth action {action}"})
+
+    def _register(self, body):
+        code = str(body.get("invite") or "").strip().upper()
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        device_id = str(body.get("deviceId") or "").strip()[:64]
+        if not re.fullmatch(r"[\w\u4e00-\u9fa5.-]{2,32}", username):
+            return self._send(400, {"ok": False, "error": "username must be 2-32 letters, digits, dots or dashes"})
+        if len(password) < 8:
+            return self._send(400, {"ok": False, "error": "password needs at least 8 characters"})
+        invites = load_invites()
+        row = invites.get(code)
+        if not row:
+            return self._send(403, {"ok": False, "error": "invite code is not valid"})
+        if row.get("usedBy"):
+            return self._send(403, {"ok": False, "error": "invite code was already used"})
+        if row.get("expiresAt", 0) < time.time():
+            return self._send(403, {"ok": False, "error": "invite code expired"})
+        users = load_users()
+        if username in users:
+            return self._send(409, {"ok": False, "error": "that username is taken"})
+        salt, digest = hash_password(password)
+        user = {"salt": salt, "hash": digest, "role": "member", "status": "active", "createdAt": int(time.time())}
+        user = register_device(user, device_id or "unknown", str(body.get("deviceName") or "")[:60])
+        users[username] = user
+        save_users(users)
+        row["usedBy"] = username
+        row["usedAt"] = int(time.time())
+        invites[code] = row
+        _write_json(INVITES, invites)
+        session = issue_session(username, device_id or "unknown")
+        audit({"kind": "auth", "op": "register", "account": username, "invite": code})
+        return self._send(200, {"ok": True, "username": username, "role": "member", **session})
+
+    def _login(self, body):
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        device_id = str(body.get("deviceId") or "unknown").strip()[:64]
+        users = load_users()
+        user = users.get(username)
+        # a wrong username costs the same as a wrong password: no account probing
+        if not user:
+            time.sleep(0.4)
+            return self._send(403, {"ok": False, "error": "wrong username or password"})
+        user = reset_lock_if_expired(username, user)
+        if user.get("lockedUntil", 0) > time.time():
+            return self._send(429, {"ok": False, "error": "too many attempts; try again later"})
+        if user.get("status") != "active":
+            return self._send(403, {"ok": False, "error": "this account is disabled"})
+        if not verify_password(password, user.get("salt", ""), user.get("hash", "")):
+            register_failure(username, user)
+            users[username] = user
+            save_users(users)
+            audit({"kind": "auth", "op": "login-failed", "account": username, "ip": self.client_address[0]})
+            return self._send(403, {"ok": False, "error": "wrong username or password"})
+        user.pop("failures", None)
+        user.pop("lockedUntil", None)
+        user["lastLoginAt"] = int(time.time())
+        user = register_device(user, device_id, str(body.get("deviceName") or "")[:60])
+        users[username] = user
+        save_users(users)
+        session = issue_session(username, device_id)
+        audit({"kind": "auth", "op": "login", "account": username, "ip": self.client_address[0]})
+        return self._send(200, {"ok": True, "username": username, "role": user.get("role", "member"), **session})
 
     # ── pairing ────────────────────────────────────────────────────────────
     def _pair_request(self, body):
@@ -527,6 +746,69 @@ class Handler(BaseHTTPRequestHandler):
             _write_json(DEVICES, devices)
             audit({"kind": "admin", "op": "revoke", "device": device_id})
             return self._send(200, {"ok": True})
+        if op == "invites":
+            invites = load_invites()
+            action = str(body.get("action") or "list")
+            if action == "create":
+                code = secrets.token_hex(3).upper()
+                invites[code] = {"createdAt": int(time.time()), "expiresAt": int(time.time()) + INVITE_TTL_HOURS * 3600, "note": str(body.get("note") or "")[:60]}
+                _write_json(INVITES, invites)
+                audit({"kind": "admin", "op": "invite-created", "code": code})
+                return self._send(200, {"ok": True, "code": code, "expiresInHours": INVITE_TTL_HOURS})
+            if action == "revoke":
+                invites.pop(str(body.get("code") or "").upper(), None)
+                _write_json(INVITES, invites)
+                return self._send(200, {"ok": True})
+            rows = [{"code": k, **v} for k, v in sorted(invites.items(), key=lambda kv: kv[1].get("createdAt", 0), reverse=True)]
+            return self._send(200, {"ok": True, "invites": rows})
+        if op == "accounts":
+            users = load_users()
+            action = str(body.get("action") or "list")
+            target = str(body.get("username") or "").strip()
+            if action in ("disable", "enable"):
+                if target not in users:
+                    return self._send(404, {"ok": False, "error": "unknown account"})
+                if target == self._session()[0] if self._session() else False:
+                    return self._send(400, {"ok": False, "error": "you cannot disable your own account"})
+                users[target]["status"] = "active" if action == "enable" else "disabled"
+                save_users(users)
+                audit({"kind": "admin", "op": action, "account": target})
+                return self._send(200, {"ok": True})
+            if action == "reset-password":
+                if target not in users:
+                    return self._send(404, {"ok": False, "error": "unknown account"})
+                fresh = str(body.get("password") or "")
+                if len(fresh) < 8:
+                    return self._send(400, {"ok": False, "error": "password needs at least 8 characters"})
+                salt, digest = hash_password(fresh)
+                users[target]["salt"] = salt
+                users[target]["hash"] = digest
+                users[target].pop("failures", None)
+                users[target].pop("lockedUntil", None)
+                save_users(users)
+                audit({"kind": "admin", "op": "password-reset", "account": target})
+                return self._send(200, {"ok": True})
+            if action == "delete":
+                if target in users:
+                    users.pop(target)
+                    save_users(users)
+                    sessions = prune_sessions(load_sessions())
+                    sessions = {k: v for k, v in sessions.items() if v.get("username") != target}
+                    _write_json(SESSIONS, sessions)
+                    audit({"kind": "admin", "op": "account-deleted", "account": target})
+                return self._send(200, {"ok": True})
+            return self._send(200, {"ok": True, "accounts": [user_public(name, row) for name, row in sorted(users.items())]})
+        if op == "sessions":
+            sessions = prune_sessions(load_sessions())
+            if str(body.get("action")) == "revoke":
+                target = str(body.get("token") or "")
+                if target:
+                    sessions = {k: v for k, v in sessions.items() if k != token_hash(target)}
+                elif body.get("username"):
+                    sessions = {k: v for k, v in sessions.items() if v.get("username") != body["username"]}
+                _write_json(SESSIONS, sessions)
+                return self._send(200, {"ok": True})
+            return self._send(200, {"ok": True, "sessions": [{"account": v.get("username"), "deviceId": v.get("deviceId"), "expiresAt": v.get("expiresAt"), "lastSeen": v.get("lastSeen")} for v in sessions.values()]})
         if op == "audit":
             limit = int(body.get("limit") or 100)
             lines = []
@@ -556,7 +838,21 @@ def fingerprint() -> str:
     return out.split("=", 1)[1].strip() if "=" in out else ""
 
 
+def bootstrap_admin(username: str, password: str) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    users = load_users()
+    salt, digest = hash_password(password)
+    users[username] = {**users.get(username, {}), "salt": salt, "hash": digest, "role": "admin", "status": "active", "createdAt": int(time.time())}
+    save_users(users)
+    print(json.dumps({"ok": True, "admin": username}))
+
+
 def main() -> None:
+    if len(sys.argv) >= 3 and sys.argv[1] == "--bootstrap-admin":
+        # The password is read from stdin so it never shows up in the process list.
+        password = sys.argv[3] if len(sys.argv) >= 4 and sys.argv[3] != "-" else sys.stdin.readline().rstrip("\n")
+        bootstrap_admin(sys.argv[2], password)
+        return
     STATE.mkdir(parents=True, exist_ok=True)
     os.chmod(STATE, 0o700)
     ensure_cert()

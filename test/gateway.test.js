@@ -75,13 +75,13 @@ test("the device identity is generated once and then reused", async () => {
   }
 });
 
-test("a guest without a device token may not read", async () => {
+test("a machine with neither a session nor a device token may not read", async () => {
   const home = withTempHome();
   try {
     const gw = await freshGatewayModule();
     const out = await gw.readOp("models");
     assert.equal(out.ok, false);
-    assert.match(out.error, /not approved/);
+    assert.match(out.error, /sign in first/);
   } finally {
     home.restore();
   }
