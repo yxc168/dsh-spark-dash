@@ -125,7 +125,7 @@ test("both write entry points probe before they write", () => {
   const index = fs.readFileSync(path.join(root, "index.js"), "utf8");
   const panel = fs.readFileSync(path.join(root, "lib", "panelApi.js"), "utf8");
   for (const [name, source] of [["index.js", index], ["panelApi.js", panel]]) {
-    assert.match(source, /import \{ probeChatEndpoint \} from "\.\/lib\/manage\.js";|import \{[^}]*probeChatEndpoint[^}]*\} from "\.\/manage\.js";/, `${name} imports the probe`);
+    assert.match(source, /import \{[^}]*probeChatEndpoint[^}]*\} from "\.\/(lib\/)?manage\.js";/, `${name} imports the probe`);
     const probeAt = source.indexOf("probeChatEndpoint(");
     const writeAt = source.indexOf("writeAgents({");
     assert.ok(probeAt >= 0 && writeAt >= 0 && probeAt < writeAt, `${name} probes before writeAgents`);
