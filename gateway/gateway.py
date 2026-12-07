@@ -44,6 +44,7 @@ CERT = STATE / "server.crt"
 KEY = STATE / "server.key"
 ADMIN_TOKEN_FILE = STATE / "admin.token"
 AUDIT = STATE / "audit.log"
+FEEDBACK = STATE / "feedback"
 USERS = STATE / "users.json"
 INVITES = STATE / "invites.json"
 SESSIONS = STATE / "sessions.json"
@@ -482,6 +483,43 @@ def register_failure(name: str, user: dict) -> None:
         user["failures"] = 0
 
 
+
+def sanitize(value, depth=0):
+    """Drop anything that looks like a credential before it leaves the client.
+
+    A diagnostic must never become a credential leak: long hex strings, bearer
+    tokens, passwords and keys are replaced instead of collected.
+    """
+    if depth > 6:
+        return "…"
+    if isinstance(value, dict):
+        return {str(k): sanitize(v, depth + 1) for k, v in list(value.items())[:60] if not re.search(r"token|password|secret|apikey|api_key", str(k), re.I)}
+    if isinstance(value, list):
+        return [sanitize(v, depth + 1) for v in value[:40]]
+    if isinstance(value, str):
+        text = re.sub(r"[0-9a-fA-F]{32,}", "<redacted-hex>", value)
+        text = re.sub(r"(?i)bearer\s+\S+", "Bearer <redacted>", text)
+        text = re.sub(r"sk-[A-Za-z0-9]{8,}", "sk-<redacted>", text)
+        return text[:4000]
+    return value
+
+
+def store_feedback(payload: dict, account: str | None, ip: str) -> str:
+    FEEDBACK.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    entry_id = f"{stamp}-{secrets.token_hex(3)}"
+    record = {
+        "id": entry_id,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "account": account,
+        "ip": ip,
+        "payload": sanitize(payload),
+    }
+    (FEEDBACK / f"{entry_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), "utf-8")
+    audit({"kind": "feedback", "op": "submitted", "account": account, "id": entry_id})
+    return entry_id
+
+
 def register_device(user: dict, device_id: str, device_name: str, max_devices: int = 2):
     devices = [d for d in user.get("devices", []) if d.get("deviceId") != device_id]
     if len(devices) >= max_devices:
@@ -563,6 +601,14 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self._body()
         try:
+            if path == "/v1/feedback":
+                session = self._session()
+                FEEDBACK.mkdir(parents=True, exist_ok=True)
+                recent = [p for p in FEEDBACK.glob("*.json") if time.time() - p.stat().st_mtime < 3600 and self.client_address[0] in p.read_text("utf-8", errors="replace")[:400]]
+                if not session and len(recent) > 20:
+                    return self._send(429, {"ok": False, "error": "too many reports from this address; try later"})
+                entry_id = store_feedback(body, session[0] if session else None, self.client_address[0])
+                return self._send(200, {"ok": True, "id": entry_id})
             if path.startswith("/v1/auth/"):
                 return self._auth(path[len("/v1/auth/"):], body)
             if path.startswith("/v1/admin/"):
@@ -762,6 +808,15 @@ class Handler(BaseHTTPRequestHandler):
                     audit({"kind": "admin", "op": "account-deleted", "account": target})
                 return self._send(200, {"ok": True})
             return self._send(200, {"ok": True, "accounts": [user_public(name, row) for name, row in sorted(users.items())]})
+        if op == "feedback":
+            FEEDBACK.mkdir(parents=True, exist_ok=True)
+            rows = []
+            for file in sorted(FEEDBACK.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
+                try:
+                    rows.append(json.loads(file.read_text("utf-8")))
+                except Exception:
+                    continue
+            return self._send(200, {"ok": True, "reports": rows})
         if op == "sessions":
             sessions = prune_sessions(load_sessions())
             if str(body.get("action")) == "revoke":

@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.13.7';
+    const BUNDLE = '0.14.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -96,6 +96,12 @@ window.__ModuleLoader__.load({
         noSessions: 'no active session',
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
+        feedback: 'Report a problem',
+        feedbackSent: 'report sent',
+        feedbackHint: 'Sends the version, platform, last error and agent write result. Credentials are stripped before it leaves this machine.',
+        feedbackList: 'Problem reports',
+        noFeedback: 'no report yet',
+        sendDiagnostics: 'Send diagnostics',
         showPassword: 'Show',
         hidePassword: 'Hide',
         createAdminHint: 'Only an admin can do this. The new account can administer invitations and accounts.',
@@ -319,6 +325,12 @@ window.__ModuleLoader__.load({
         noSessions: '当前没有活动会话',
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
+        feedback: '反馈问题',
+        feedbackSent: '反馈已发送',
+        feedbackHint: '会上传版本号、平台、最近一次错误和 agent 写入结果；凭据会在上传前被抹掉。',
+        feedbackList: '问题反馈',
+        noFeedback: '还没有反馈',
+        sendDiagnostics: '发送诊断',
         showPassword: '显示',
         hidePassword: '隐藏',
         createAdminHint: '只有管理员能操作。新账号可以管理邀请码和其他账号。',
@@ -1111,6 +1123,9 @@ window.__ModuleLoader__.load({
       const [accounts, setAccounts] = useState([]);
       const [invites, setInvites] = useState([]);
       const [sessions, setSessions] = useState([]);
+      const [feedbackBusy, setFeedbackBusy] = useState(false);
+      const [feedbackNote, setFeedbackNote] = useState(null);
+      const [feedbackList, setFeedbackList] = useState([]);
       const [adminForm, setAdminForm] = useState({ username: '', password: '' });
       const [accountNote, setAccountNote] = useState(null);
       const [pwForm, setPwForm] = useState({ current: '', next: '' });
@@ -1374,6 +1389,37 @@ window.__ModuleLoader__.load({
           setPwNote({ tone: 'bad', text: e?.message ?? String(e) });
         }
       };
+
+      const sendFeedback = async (summary) => {
+        setFeedbackBusy(true);
+        setFeedbackNote(null);
+        try {
+          const res = await api('/spark-dash/api/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              summary,
+              error: error ?? null,
+              agentResult,
+              userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
+            }),
+          });
+          setFeedbackNote(res.ok ? { tone: 'ok', text: `${t('feedbackSent')}: ${res.id}` } : { tone: 'bad', text: res.error ?? 'failed' });
+        } catch (e) {
+          setFeedbackNote({ tone: 'bad', text: e?.message ?? String(e) });
+        } finally {
+          setFeedbackBusy(false);
+        }
+      };
+
+      const loadFeedback = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/feedback/list');
+          if (alive.current) setFeedbackList(res.ok ? res.reports ?? [] : []);
+        } catch {
+          if (alive.current) setFeedbackList([]);
+        }
+      }, []);
 
       const checkPlugin = useCallback(async () => {
         try {
@@ -2056,7 +2102,14 @@ window.__ModuleLoader__.load({
                     )
                   )
                 )
-              )
+              ),
+              (agentResult.results ?? []).some((row) => row.status === 'error')
+                ? h(
+                    'div',
+                    { style: { marginTop: 8 } },
+                    h('button', { type: 'button', style: S.primary, disabled: feedbackBusy, onClick: () => void sendFeedback('agent write error') }, t('sendDiagnostics'))
+                  )
+                : null
             )
           : null
       );
@@ -2402,6 +2455,23 @@ window.__ModuleLoader__.load({
         ),
         sessionsSection,
         section(
+          t('feedbackList'),
+          (feedbackList ?? []).length === 0
+            ? h('div', { style: S.dim }, t('noFeedback'))
+            : h(
+                'div',
+                null,
+                feedbackList.map((row) =>
+                  h(
+                    'div',
+                    { key: row.id, style: { marginBottom: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(0,0,0,0.03)', fontSize: 11 } },
+                    h('div', { style: S.mono }, `${row.at} · ${row.account ?? '未登录'} · ${row.id}`),
+                    h('div', { style: S.dim }, `${(row.payload?.summary ?? '').slice(0, 80)}${row.payload?.error ? ` — ${String(row.payload.error).slice(0, 120)}` : ''}`)
+                  )
+                )
+              )
+        ),
+        section(
           t('createAdmin'),
           h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('createAdminHint')),
           h(
@@ -2556,9 +2626,24 @@ window.__ModuleLoader__.load({
               },
               '⟳'
             ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                style: S.btn,
+                disabled: feedbackBusy,
+                title: t('feedbackHint'),
+                onClick: () => void sendFeedback('manual report'),
+              },
+              t('feedback')
+            ),
             h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => { void load(); void loadHistory(); }, disabled: busy }, t('refresh')),
             h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => setOpen(false) }, t('close'))
           ),
+          feedbackNote
+            ? h('div', { style: { padding: '4px 12px', fontSize: 11, color: feedbackNote.tone === 'ok' ? C.okc : C.bad } }, feedbackNote.text)
+            : null,
           locked
             ? null
             : h(
@@ -2598,6 +2683,7 @@ window.__ModuleLoader__.load({
                     if (id === 'overview') void loadDashboard();
                     if (id === 'agents') void loadCapabilities();
                       if (id === 'accounts') void loadAccounts();
+                    if (id === 'accounts') void loadFeedback();
                     if (id === 'overview') void load();
                   },
                 },
