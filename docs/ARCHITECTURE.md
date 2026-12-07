@@ -1,0 +1,107 @@
+# 插件架构梳理（2026-12-08）
+
+> 目的：回答「要不要做一次整体架构梳理」，并为「账号分组 → 卡片权限」预留位置。
+> 结论先说：**要梳理，但不要一次性重写**。按下面三个阶段做，每一步都能单独发版、单独回退。
+
+## 一、现在的样子
+
+| 层 | 文件 | 规模 | 评价 |
+|---|---|---:|---|
+| 面板客户端 | `client.js` | 3,066 行 | 单文件：组件、状态、请求、i18n 全在一起；`SparkPage` 一个组件约 1,300 行，持有全部 tab 的状态 |
+| 面板服务端 | `lib/panelApi.js` | 1,077 行 | 所有路由写在一个 `registerRoutes` 里；依赖的 `lib/*.js`（agents / catalog / deploy / manage …）本身分层清楚 |
+| 授权网关 | `gateway/gateway.py` | 约 1,000 行 | 单文件部署在 Spark 上，合理，不建议拆 |
+| 测试 | `test/*.test.js` | 23 个文件 | 服务端有真实单测；**客户端以源码正则断言为主**，UI 语义没有覆盖 |
+
+## 二、已经暴露出来的问题（有证据）
+
+1. **卡片样式曾经三份**：概览 KPI、公司网站、Agent 模型卡各写一套边框/圆角/内边距，视觉上已经出现不一致（本轮已统一为 `Card` / `CardGrid`）。
+2. **角色判断散落**：`gw?.mode === 'member'` 原来出现 4 处，分散在渲染、标签栏、空状态里。本轮收成一个 `viewer` 对象；但这只是接缝，**真正的权限表还没建**。
+3. **数据加载分散**：`load / loadModels / loadUsage / loadAccounts / loadCapabilities` 各自由 tab 触发，打开面板会打一串请求；`usage` 在概览和账号页各存一份状态。
+4. **一个组件管所有 tab**：改 Agent 页可能影响概览，因为状态都在 `SparkPage` 里；也没法按 tab 写渲染测试。
+5. **客户端没有构建步骤**：`client.js` 就是发布物，所以「拆模块」必须先引入一次打包（esbuild 即可，几十行脚本）。
+
+## 三、目标结构（三阶段）
+
+### 阶段 1：共享 UI + 权限表（半天）
+
+- `Card` / `CardGrid` 已经是唯一的卡片实现（0.22.0 完成），后续所有页面只准用它。
+- 建一张**能力表**，而不是到处写 if：
+
+```js
+// 客户端和服务端共用同一份语义；服务端必须再校验一次
+const PERMISSIONS = {
+  'card.overview.tokens': ['member', 'admin'],
+  'card.overview.metrics': ['admin'],
+  'card.models.switch': ['admin'],
+  'card.agents.write': ['member', 'admin'],
+  'card.sites': ['member', 'admin'],
+  'admin.accounts': ['admin'],
+};
+```
+
+- 每个 tab / 卡片声明 `needs: 'card.agents.write'`；渲染前问一次 `can(needs)`。
+- 现在的 `viewer = { member, admin }` 就是这套机制的雏形，扩展时只改 `can()`。
+
+### 阶段 2：客户端拆模块 + 打包（1–1.5 天）
+
+```
+src/client/
+├── index.js        注册 slots、装配
+├── ui.js           Card / CardGrid / Kpi / section / 样式 token
+├── state.js        status / models / usage / auth 的取数与缓存
+├── tabs/
+│   ├── overview.js
+│   ├── models.js
+│   ├── agents.js
+│   ├── sites.js
+│   └── account.js
+└── i18n.js
+```
+
+- `scripts/build-client.mjs` 用 esbuild 产出一个 `client.js`；`publish.mjs` 打包前先 build。
+- 每个 tab 导出 `{ id, title, needs, render(ctx) }`，标签栏由注册表生成——分组权限天然落在 `needs` 上。
+- 收益：改一个 tab 不用在 3,000 行里找锚点；也能按 tab 写渲染测试。
+
+### 阶段 3：服务端路由表（1 天，可选）
+
+- `panelApi.js` 拆成 `routes/{status,models,agents,usage,admin}.js`，注册表一行一个。
+- 可选：加一个 `/spark-dash/api/overview` 聚合接口，把面板打开时的 5 个请求压成 1 个。
+- 网关保持单文件不动。
+
+## 四、分组权限（为第 2 条需求预留）
+
+数据模型（网关侧 `users.json` / 新 `groups.json`）：
+
+```json
+{
+  "groups": {
+    "warehouse": { "name": "云仓同事", "cards": ["card.overview.tokens", "card.agents.write", "card.sites"] },
+    "ops": { "name": "运维", "cards": ["*"] }
+  },
+  "accounts": { "茹艳红": { "groups": ["warehouse"] } }
+}
+```
+
+- 登录后网关返回 `capabilities: [...]`（按组展开），面板只认这份清单。
+- **服务端同样校验**：面板隐藏只是体验，接口必须按能力拒绝（否则改前端就能越权）。
+- 迁移：现有 `role: member` 默认进「基础组」，`role: admin` 保持全量；组管理页沿用账号页的位置。
+
+## 五、更合理的交互（建议）
+
+1. **成员首页只留两块**：「我的 token」＋「写入 Agent」。公司网站每天点一次，放首页卡片比单独 tab 更顺手，tab 数从 3 降到 2。
+2. **网站卡片由管理员在面板里维护**（名称 + URL），不写死在代码里；新增一个仓就多一张卡。
+3. **模型卡片只显示「运行中」+「最近用过」两张**，成员不需要看到一堆未运行的配方。
+4. **账号页并成一张「我的」卡**：token 用量、改密、退出；管理员页独立。
+5. **token 卡点开看 7 天**：`usage.json` 已经有 `days` 字段，画一条小折线就够，不用新表。
+
+## 六、是否现在重构
+
+- **不建议**一次性重写：同事正在用，重写等于把「能用」换成「要重测」。
+- **建议**按阶段 1 → 2 → 3 走，每阶段单独发一版；阶段 1 半天，阶段 2 约 1–1.5 天，阶段 3 可选。
+- 触发器：当一次需求要改 5 个以上锚点、或同一处 bug 修第二遍时，就是阶段 2 该动手的信号。
+
+## 七、0.22.0 已做
+
+- 统一 `Card` / `CardGrid`，概览、公司网站、Agent 三处共用。
+- 管理员概览新增「我的 token」卡片（与成员同一张卡；未登录时提示先登录）。
+- 角色判断收口成 `viewer`，为能力表留接口。

@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.21.0';
+    const BUNDLE = '0.22.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -102,6 +102,7 @@ window.__ModuleLoader__.load({
         approve: 'Approve',
         reject: 'Reject',
         tokensMine: 'My tokens',
+        tokensNeedLogin: 'Sign in with your account to count requests; only calls through the gateway are counted.',
         requests: 'requests',
         sites: 'Company sites',
         sitesHint: 'Opens in your default browser.',
@@ -360,6 +361,7 @@ window.__ModuleLoader__.load({
         approve: '通过',
         reject: '拒绝',
         tokensMine: '我的 token',
+        tokensNeedLogin: '登录账号后统计；只统计经过网关的请求。',
         requests: '请求',
         sites: '公司网站',
         sitesHint: '点击用系统默认浏览器打开。',
@@ -797,30 +799,63 @@ window.__ModuleLoader__.load({
       return h(Boundary, null, children);
     }
 
+    /**
+     * The one card chrome every page uses: label, value (or children), context,
+     * and an action. Overview tiles, company sites and model cards all render
+     * through this, so identical-looking things cannot drift apart again.
+     */
+    const CARD_STYLE = {
+      border: `1px solid ${C.line2}`,
+      borderRadius: 10,
+      padding: '10px 12px',
+      background: C.layer1,
+      minWidth: 0,
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 6,
+    };
+
+    function Card({ label, value, unit, sub, tone, large, accent, onClick, footer, children }) {
+      const body = [];
+      if (label) body.push(h('div', { key: 'l', style: { color: C.dim, fontSize: 11 } }, label));
+      if (value !== undefined && value !== null) {
+        body.push(
+          h(
+            'div',
+            { key: 'v', style: { fontSize: large ? 20 : 14, fontWeight: 600, lineHeight: 1.3, color: tone ?? C.text, wordBreak: 'break-all' } },
+            String(value),
+            unit ? h('span', { style: { fontSize: 11, fontWeight: 400, color: C.dim, marginLeft: 4 } }, unit) : null
+          )
+        );
+      }
+      if (children) body.push(h('div', { key: 'c', style: { display: 'flex', flexDirection: 'column', gap: 6 } }, children));
+      if (sub) body.push(h('div', { key: 's', style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere', marginTop: 'auto' } }, sub));
+      if (footer) body.push(h('div', { key: 'f', style: { marginTop: 'auto' } }, footer));
+      const style = {
+        ...CARD_STYLE,
+        ...(accent ? { borderColor: accent } : null),
+        ...(onClick ? { cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit' } : null),
+      };
+      return onClick ? h('button', { type: 'button', style, onClick }, body) : h('div', { style }, body);
+    }
+
+    const CARD_GRID = { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 };
+    const CardGrid = ({ children }) => h('div', { style: CARD_GRID }, children);
+
     /** One dashboard tile: a big number, a unit, and a line of context. */
     function Kpi({ label, value, unit, sub, percentage, tone }) {
-      return h(
-        'div',
-        {
-          style: {
-            border: `1px solid ${C.line2}`,
-            borderRadius: 10,
-            padding: '8px 10px',
-            background: C.layer1,
-            minWidth: 0,
-          },
-        },
-        h('div', { style: { color: C.dim, fontSize: 11 } }, label),
-        h(
-          'div',
-          { style: { fontSize: 20, fontWeight: 600, lineHeight: 1.25, color: tone ?? C.text } },
-          String(value ?? '—'),
-          unit ? h('span', { style: { fontSize: 11, fontWeight: 400, color: C.dim, marginLeft: 4 } }, unit) : null
-        ),
-        percentage != null && Number.isFinite(Number(percentage))
+      const hasBar = percentage != null && Number.isFinite(Number(percentage));
+      return h(Card, {
+        label,
+        value,
+        unit,
+        sub,
+        tone,
+        large: true,
+        children: hasBar
           ? h(
               'div',
-              { style: { height: 4, borderRadius: 99, background: C.layer2, margin: '5px 0 3px', overflow: 'hidden' } },
+              { style: { height: 4, borderRadius: 99, background: C.layer2, margin: '2px 0', overflow: 'hidden' } },
               h('div', {
                 style: {
                   width: `${Math.max(0, Math.min(100, Number(percentage)))}%`,
@@ -830,8 +865,7 @@ window.__ModuleLoader__.load({
               })
             )
           : null,
-        sub ? h('div', { style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere' } }, sub) : null
-      );
+      });
     }
 
     /** The overview dashboard: eight live tiles, the serving detail, and the disks. */
@@ -1188,6 +1222,9 @@ window.__ModuleLoader__.load({
       const [servicesNote, setServicesNote] = useState(null);
       const [serviceAsk, setServiceAsk] = useState(null);
       const [gw, setGw] = useState(null);
+      // The single place that answers "what is this viewer". Group permissions
+      // will be added here, so a card asks this object instead of the raw mode.
+      const viewer = { member: gw?.mode === 'member', admin: gw?.mode !== 'member' };
       const [usage, setUsage] = useState(null);
       const [usageError, setUsageError] = useState(null);
       const [pairName, setPairName] = useState('');
@@ -1931,12 +1968,6 @@ window.__ModuleLoader__.load({
                 ],
                 [t('inFlight'), `${usage.engine?.running ?? '—'} · ${t('panelReads')} ${usage.account?.panelReads ?? '—'}`],
                 [
-                  t('tokensMine'),
-                  usage.account?.usage
-                    ? `prompt ${bigNumber(usage.account.usage.prompt)} · ${t('genTokens')} ${bigNumber(usage.account.usage.completion)} · ${t('requests')} ${usage.account.usage.requests ?? 0}`
-                    : '—',
-                ],
-                [
                   t('usageMine'),
                   usage.account
                     ? `${usage.account.name} · ${t('logins')} ${usage.account.logins ?? 0} · ${t('panelReads')} ${usage.account.panelReads ?? 0}`
@@ -1952,11 +1983,11 @@ window.__ModuleLoader__.load({
       const endpoint = status?.endpoint;
 
       const memberOverview = h(
-        'div',
-        { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+        CardGrid,
+        null,
         h(Kpi, {
           label: t('tokensMine'),
-          value: bigNumber((usage?.account?.usage?.prompt ?? 0) + (usage?.account?.usage?.completion ?? 0)),
+          value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : '—',
           unit: 'tokens',
           sub: `prompt ${bigNumber(usage?.account?.usage?.prompt)} · completion ${bigNumber(usage?.account?.usage?.completion)} · ${usage?.account?.usage?.requests ?? 0} ${t('requests')}`,
         })
@@ -1965,6 +1996,21 @@ window.__ModuleLoader__.load({
       const overview = h(
         'div',
         null,
+        section(
+          t('tokensMine'),
+          h(
+            CardGrid,
+            null,
+            h(Kpi, {
+              label: t('tokensMine'),
+              value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : '—',
+              unit: 'tokens',
+              sub: usage?.account
+                ? `prompt ${bigNumber(usage.account.usage.prompt)} · completion ${bigNumber(usage.account.usage.completion)} · ${usage.account.usage.requests ?? 0} ${t('requests')}`
+                : t('tokensNeedLogin'),
+            })
+          )
+        ),
         section(
           t('host'),
           h(
@@ -2232,47 +2278,41 @@ window.__ModuleLoader__.load({
                 )
               )
             : h(
-                'div',
-                { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+                CardGrid,
+                null,
                 llmModels.map((model) => {
                   const name = model.servedModelName ?? model.id;
                   const usable = Boolean(model.running) && Boolean(status?.endpoint?.baseURL ?? agentForm.baseURL);
-                  return h(
-                    'div',
-                    {
-                      key: model.id ?? name,
-                      style: {
-                        border: `1px solid ${usable ? C.brand : C.line2}`,
-                        borderRadius: 10,
-                        padding: '10px 12px',
-                        background: C.layer1,
-                        minWidth: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                      },
-                    },
-                    h('div', { style: { fontSize: 14, fontWeight: 600, wordBreak: 'break-all' } }, name),
-                    h('div', { style: { color: model.running ? C.okc : C.dim, fontSize: 11 } }, model.running ? t('runningNow') : t('notRunning')),
-                    h(
+                  return h(Card, {
+                    key: model.id ?? name,
+                    label: name,
+                    accent: usable ? C.brand : null,
+                    sub: h('span', { style: { color: model.running ? C.okc : C.dim } }, model.running ? t('runningNow') : t('notRunning')),
+                    footer: h(
                       'button',
                       {
                         type: 'button',
                         className: 'sd-btn sd-btn-primary',
-                        style: { ...S.primary, marginTop: 'auto' },
+                        style: S.primary,
                         disabled: !usable || agentBusy != null,
                         title: usable ? t('writeToAgent') : t('switchFirst'),
                         onClick: () => void writeModel(model),
                       },
                       agentBusy === 'write' ? t('writing') : t('writeToAgent')
-                    )
-                  );
+                    ),
+                  });
                 })
               ),
           agentResult
             ? h(
                 'div',
-                { style: { marginTop: 10, fontSize: 12, color: (agentResult.results ?? []).some((row) => row.status === 'error') ? C.bad : C.okc } },
+                {
+                  style: {
+                    marginTop: 10,
+                    fontSize: 12,
+                    color: (agentResult.results ?? []).some((row) => row.status === 'error') ? C.bad : C.okc,
+                  },
+                },
                 (agentResult.results ?? [])
                   .map((row) => `${row.agent} ${row.status === 'error' ? '✗' : row.status === 'noop' ? '·' : '✓'}`)
                   .join('   '),
@@ -2281,7 +2321,7 @@ window.__ModuleLoader__.load({
                   : null
               )
             : null,
-          gw?.mode === 'member'
+          viewer.member
             ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('agentsAutoNote'))
             : null
         ),
@@ -2545,32 +2585,16 @@ window.__ModuleLoader__.load({
             null,
             h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('sitesHint')),
             h(
-              'div',
-              { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+              CardGrid,
+              null,
               SITES.map((site) =>
-                h(
-                  'button',
-                  {
-                    key: site.key,
-                    type: 'button',
-                    title: site.url,
-                    onClick: () => window.open(site.url, '_blank', 'noopener,noreferrer'),
-                    style: {
-                      border: `1px solid ${C.line2}`,
-                      borderRadius: 10,
-                      padding: '10px 12px',
-                      background: C.layer1,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      font: 'inherit',
-                      color: 'inherit',
-                      minWidth: 0,
-                    },
-                  },
-                  h('div', { style: { color: C.dim, fontSize: 11 } }, site.name),
-                  h('div', { style: { fontSize: 15, fontWeight: 600, marginTop: 4, wordBreak: 'break-all' } }, site.url.replace(/^https?:\/\//, '')),
-                  h('div', { style: { color: C.dim, fontSize: 11, marginTop: 4 } }, '↗')
-                )
+                h(Card, {
+                  key: site.key,
+                  label: site.name,
+                  value: site.url.replace(/^https?:\/\//, ''),
+                  sub: '↗',
+                  onClick: () => window.open(site.url, '_blank', 'noopener,noreferrer'),
+                })
               )
             )
           )
@@ -2871,7 +2895,7 @@ window.__ModuleLoader__.load({
           : tab === 'accounts'
             ? accountsTab
             : tab === 'overview'
-          ? gw?.mode === 'member'
+          ? viewer.member
             ? memberOverview
             : overview
           : tab === 'models'
@@ -2970,7 +2994,7 @@ window.__ModuleLoader__.load({
             { style: S.tabs },
             (needsAuth
               ? []
-              : gw?.mode === 'member'
+              : viewer.member
               ? [
                   ['overview', t('tabOverview')],
                   ['agents', t('tabAgents')],

@@ -149,7 +149,7 @@ test("members get overview, agents and company sites — no models, no account t
   const fs = await import("node:fs");
   const path = await import("node:path");
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
-  const memberBlock = source.slice(source.indexOf("gw?.mode === 'member'"), source.indexOf("gw?.mode === 'unpaired'"));
+  const memberBlock = source.slice(source.indexOf("viewer.member"), source.indexOf("gw?.mode === 'unpaired'"));
   assert.match(memberBlock, /\['agents', t\('tabAgents'\)\]/, "a member can still write their agents");
   assert.match(memberBlock, /\['sites', t\('sites'\)\]/, "the company sites tab is there");
   assert.doesNotMatch(memberBlock, /\['models'/, "model switching is the owner's job");
