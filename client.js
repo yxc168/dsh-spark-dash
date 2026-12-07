@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.0';
+    const BUNDLE = '0.10.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -59,6 +59,14 @@ window.__ModuleLoader__.load({
         expires: 'expires',
         lastSeen: 'last seen',
         adminOnly: 'only the admin machine can do this',
+        pluginVersion: 'Plugin',
+        updateAvailable: 'update available',
+        updateNow: 'Update now',
+        updating: 'Updating…',
+        upToDate: 'up to date',
+        updateDone: 'installed — restart DSH to take effect',
+        checkUpdate: 'Check for updates',
+        updateChannel: 'channel',
         tabDeploy: 'Deploy',
         host: 'Host',
         unreachable: 'unreachable',
@@ -224,6 +232,14 @@ window.__ModuleLoader__.load({
         expires: '到期',
         lastSeen: '最近活跃',
         adminOnly: '只有管理员电脑能做这个操作',
+        pluginVersion: '插件版本',
+        updateAvailable: '有新版本',
+        updateNow: '立即更新',
+        updating: '更新中…',
+        upToDate: '已是最新',
+        updateDone: '已安装 —— 重启 DSH 生效',
+        checkUpdate: '检查更新',
+        updateChannel: '分发通道',
         tabDeploy: '部署',
         host: '主机',
         unreachable: '连不上',
@@ -878,6 +894,9 @@ window.__ModuleLoader__.load({
       const [deviceRows, setDeviceRows] = useState({ requests: [], devices: [], audit: [] });
       const [deviceBusy, setDeviceBusy] = useState(null);
       const [deviceError, setDeviceError] = useState(null);
+      const [pluginInfo, setPluginInfo] = useState(null);
+      const [pluginBusy, setPluginBusy] = useState(false);
+      const [pluginNote, setPluginNote] = useState(null);
       const [caps, setCaps] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [dashError, setDashError] = useState(null);
@@ -1035,6 +1054,38 @@ window.__ModuleLoader__.load({
           if (alive.current) setGw({ ok: false, mode: 'unpaired', error: e?.message ?? String(e) });
         }
       }, []);
+
+      const checkPlugin = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/plugin');
+          if (alive.current) setPluginInfo(res);
+        } catch (e) {
+          if (alive.current) setPluginInfo({ ok: false, error: e?.message ?? String(e) });
+        }
+      }, []);
+
+      const applyPluginUpdate = async () => {
+        setPluginBusy(true);
+        setPluginNote(null);
+        try {
+          const res = await api('/spark-dash/api/plugin/apply', { method: 'POST' });
+          if (res.ok) {
+            setPluginNote({
+              tone: 'ok',
+              text: `${t('updateDone')} · ${res.from} → ${res.to}`,
+              message:
+                '插件已更新到 ' + res.to + '。请重启 DSH（Cmd+Q 后重新打开）让新版本生效；重启前请确认没有正在运行的任务。旧版本备份在 ' + (res.backup ?? '未知路径') + '。',
+            });
+            await checkPlugin();
+          } else {
+            setPluginNote({ tone: 'bad', text: `${t('error')}: ${res.error}` });
+          }
+        } catch (e) {
+          setPluginNote({ tone: 'bad', text: e?.message ?? String(e) });
+        } finally {
+          setPluginBusy(false);
+        }
+      };
 
       const loadDevices = useCallback(async () => {
         setDeviceError(null);

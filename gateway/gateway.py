@@ -375,9 +375,26 @@ class Handler(BaseHTTPRequestHandler):
         return bool(supplied) and hmac.compare_digest(supplied, load_admin_token())
 
     def do_GET(self):  # noqa: N802 - http.server API
-        if self.path == "/healthz":
+        path = self.path.split("?")[0]
+        if path == "/healthz":
             return self._send(200, {"ok": True, "service": "spark-dash-gateway"})
-        self._send(404, {"ok": False, "error": "not found"})
+        if path in ("/", "/index.html"):
+            body = (
+                "<!doctype html><meta charset=\"utf-8\"><title>spark-dash 授权网关</title>"
+                "<style>body{font:15px/1.7 -apple-system,system-ui,sans-serif;max-width:640px;margin:60px auto;padding:0 20px;color:#222}"
+                "code{background:#f2f2f2;padding:2px 6px;border-radius:4px}h1{font-size:20px}</style>"
+                "<h1>spark-dash 授权网关</h1>"
+                "<p>这是 Spark 管理插件的授权入口，不是网页应用。它在 Spark 上校验访问令牌，只放行只读操作：状态、模型、能力、资源、仪表盘。</p>"
+                "<p>同事在自己的电脑上安装插件后，用这个地址向管理员申请访问；管理员在自己电脑上放行之后，对方才连得上。</p>"
+                "<p>健康检查：<code>GET /healthz</code></p>"
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self._send(404, {"ok": False, "error": "not found; POST /v1/... for the API"})
 
     def do_POST(self):  # noqa: N802 - http.server API
         path = self.path.split("?")[0]

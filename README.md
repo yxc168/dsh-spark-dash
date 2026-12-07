@@ -91,6 +91,26 @@ prevents.
 → spark_bench_128k     (prefill + decode at 131072 tokens)
 ```
 
+## Distribution and updates (no GitHub on the client)
+
+The colleagues' machines cannot reach GitHub, so neither the bundled installer nor
+the in-app update goes through it. `node scripts/dist.mjs "notes"` packs the
+plugin, hashes it and publishes it to our own host:
+
+    https://ai.cangjiyuncang.cn/spark-dash-dist/packages/dsh-spark-dash-<version>.tgz
+    https://ai.cangjiyuncang.cn/spark-dash-dist/latest.json
+
+The script verifies the upload by fetching it back through the public URL and
+comparing the sha256, so a silent upload failure is not mistaken for a release.
+
+In the panel, **插件版本** checks that manifest and offers one click to install a
+newer version: the tarball is hash-checked, the installed directory is swapped
+with the old one kept as a rollback point, and DSH is never restarted
+automatically — the panel says to restart once nothing is running.
+
+Install into a profile without the channel (a normal profile, not the Electron
+one): `dsh plugin --profile <name> add <local tgz path>`.
+
 ## One recipe, one folder
 
 Every recipe owns one directory:
