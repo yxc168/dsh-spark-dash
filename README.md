@@ -91,6 +91,25 @@ prevents.
 → spark_bench_128k     (prefill + decode at 131072 tokens)
 ```
 
+## One recipe, one set of files
+
+Every recipe owns its own directory (`<deployRoot>/<slug>/recipe`) and its own
+weights cache, and it gets **its own image tag**:
+
+- a deploy tags the upstream image as `spark-recipe/<slug>:<image>` and records it
+  in the recipe directory;
+- deleting the recipe removes *that tag*, never another recipe's, and never the
+  upstream tag someone else pulled;
+- Docker dedupes image layers by content, so two recipes never hold two physical
+  copies of one image — what they hold is one tag each, which is what makes a
+  delete its own.
+
+Weights are never downloaded twice. Before a start, an existing cache holding the
+same model is copied into the recipe's own cache — a hardlink copy when the
+filesystem allows it (instant, no extra space, and unlinking one side leaves the
+other intact), falling back to a real byte copy. Deleting a recipe therefore
+deletes exactly its own tree.
+
 ## How it stays honest
 
 - **No invented numbers.** A benchmark that the server rejects is reported as an

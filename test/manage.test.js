@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { capabilitiesFromModels, isSmallService, sameImage } from "../lib/manage.js";
+import { capabilitiesFromModels, isSmallService, recipeImageAlias } from "../lib/manage.js";
 
 /**
  * Capabilities are read from the engine, in whatever shape it publishes them.
@@ -76,14 +76,15 @@ test("small services are recognised by name or image", () => {
   assert.equal(isSmallService("qwen4-35b-a3b-fp8", "tensorfold:source"), false);
 });
 
+
 /**
- * A mirror pull leaves the same image under two references. Deleting by ID takes
- * every alias with it, so "another recipe names it" has to count as shared — a
- * busybox image only survived one test because it was tagged twice.
+ * One recipe, one owned image tag. Docker dedupes layers by content, so the tag is
+ * what makes a delete its own: it removes that tag and never another recipe's.
  */
-test("mirror aliases of one image are recognised as the same image", () => {
-  assert.equal(sameImage("vllm/vllm-openai:qwen4-arm64-cu132", "docker.m.daocloud.io/vllm/vllm-openai:qwen4-arm64-cu132"), true);
-  assert.equal(sameImage("tensorfold:source", "tensorfold:source"), true);
-  assert.equal(sameImage("tensorfold:source", "vllm/vllm-openai:latest"), false);
-  assert.equal(sameImage("", ""), false);
+test("the owned tag is derived from the recipe folder and the upstream image", () => {
+  const tag = recipeImageAlias("/home/u/spark-deploy/Qwen4-35B-FP8-DGX-Spark/recipe", "tensorfold:source");
+  assert.equal(tag, "spark-recipe/qwen4-35b-fp8-dgx-spark:tensorfold-source");
+  const other = recipeImageAlias("/home/u/recipes/Qwen4-35B-Single-DGX-Spark", "vllm/vllm-openai:qwen4-arm64-cu132");
+  assert.equal(other, "spark-recipe/qwen4-35b-single-dgx-spark:vllm-openai-qwen4-arm64-cu132");
+  assert.notEqual(tag, other, "two recipes never share a tag");
 });

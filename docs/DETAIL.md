@@ -102,12 +102,25 @@ Three implementation facts worth keeping:
   `start.sh`. A recipe that does not implement `DRY_RUN` treats it as "go", and a
   second engine on the same box competes for the memory the first one needs.
 
+## One recipe, one set of files
+
+Each recipe is its own directory with its own weights cache, plus one image tag
+(`spark-recipe/<slug>:<image>`) recorded in that directory. A delete removes the
+recipe's own tag — never another recipe's, never the upstream tag — and the layers
+are freed when the last tag that points at them goes. Two recipes can therefore
+name the same upstream image without either being blocked or broken.
+
+Weights are copied, not downloaded again: before a start, a cache that already
+holds the model is copied into the recipe's own cache, hardlinked when possible
+(instant, no extra space, unlink-safe) and byte-copied otherwise.
+
 ## What it deliberately does not do
 
 - It does not stop the engine that is already running. A Spark runs one engine
   at a time; stop it yourself before deploying a model that needs the port.
-- It does not download weights itself; the recipe's `start.sh` does, with the
-  mirror environment set for it.
+- It does not invent weights: it seeds the recipe's cache from an existing one when
+  the model is already on the box, and otherwise leaves the download to the
+  recipe's `start.sh` with the mirror environment set for it.
 - It does not invent a benchmark rate for a request the server rejected, and it
   does not claim a syntax check it could not perform (no ruby → `unchecked`).
 - It does not write a bench history database. Each call returns its own result.
