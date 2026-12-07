@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.5.4';
+    const BUNDLE = '0.5.5';
     const DICT = {
       en: {
         title: 'Spark dash',
@@ -295,6 +295,58 @@ window.__ModuleLoader__.load({
       return json;
     }
 
+
+    /** The model table. Its own component so a test can render it with fixtures. */
+    function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch }) {
+      return h(
+        'table',
+        { style: S.table },
+        h('thead', null, h('tr', null, [t('model'), t('portHint'), t('context'), t('weights'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+        h(
+          'tbody',
+          null,
+          models.map((model) => {
+            const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
+            const label = model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
+            return h(
+              'tr',
+              { key: model.id },
+              h(
+                'td',
+                { style: S.td },
+                h('div', { style: S.mono }, model.servedModelName || model.id),
+                h(
+                  'div',
+                  { style: { ...S.dim, fontSize: 11 } },
+                  `${model.containerName || '—'} · ${model.image || '—'}${model.blocker ? ` · ${model.blocker}` : ''}`
+                )
+              ),
+              h('td', { style: S.td }, h('span', { style: S.mono }, String(model.port ?? '—'))),
+              h('td', { style: S.td }, h('span', { style: S.mono }, model.contextLength ? kb(model.contextLength) : '—')),
+              h('td', { style: S.td }, h('span', { style: S.mono }, model.weightsSize || '—')),
+              h(
+                'td',
+                { style: { ...S.td, whiteSpace: 'nowrap' } },
+                h('span', { style: { ...S.pill(tone), marginRight: 8 } }, label),
+                model.ready && !model.running
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: S.btn,
+                        disabled: busy,
+                        onClick: () => (switchAsk === model.id ? void onSwitch(model) : setSwitchAsk(model.id)),
+                      },
+                      switchAsk === model.id ? t('switchAsk') : t('switch')
+                    )
+                  : null
+              )
+            );
+          })
+        )
+      );
+    }
+
     // ── sidebar trigger ─────────────────────────────────────────────────────
     function SparkButton(props) {
       const t = props?.t ?? ((key) => key);
@@ -399,7 +451,15 @@ window.__ModuleLoader__.load({
           // worth knowing is what the request actually returned.
           const raw = await fetch(url, { headers: { Accept: 'application/json' } });
           const text = await raw.text();
-          if (alive.current) setModelsDebug(`${url} → HTTP ${raw.status} · ${text.slice(0, 160)}`);
+          if (alive.current) {
+            let rows = 0;
+            try {
+              rows = (JSON.parse(text)?.models ?? []).length;
+            } catch {
+              rows = -1;
+            }
+            setModelsDebug(`${url} → HTTP ${raw.status} · rows: ${rows} · ${text.slice(0, 160)}`);
+          }
           let res = null;
           try {
             res = JSON.parse(text);
@@ -700,51 +760,17 @@ window.__ModuleLoader__.load({
           modelsBusy && models.length === 0
             ? h('div', { style: S.dim }, t('loading'))
             : models.length === 0
-              ? h('div', { style: S.dim }, t('modelsEmpty'))
-              : h(
-                  'table',
-                  { style: S.table },
-                  h('thead', null, h('tr', null, [t('model'), t('portHint'), t('context'), t('weights'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+              ? h(
+                  'div',
+                  null,
+                  h('div', { style: S.dim }, `${t('modelsEmpty')}${status?.host?.alias ? ` (${t('host')}: ${status.host.alias})` : ''}`),
                   h(
-                    'tbody',
-                    null,
-                    models.map((model) => {
-                      const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
-                      const label = model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
-                      const busy = switchJob?.state === 'running';
-                      return h(
-                        'tr',
-                        { key: model.id },
-                        h(
-                          'td',
-                          { style: S.td },
-                          h('div', { style: S.mono }, model.servedModelName || model.id),
-                          h('div', { style: { ...S.dim, fontSize: 11 } }, `${model.containerName || '—'} · ${model.image || '—'}${model.blocker ? ` · ${model.blocker}` : ''}`)
-                        ),
-                        h('td', { style: S.td }, h('span', { style: S.mono }, String(model.port ?? '—'))),
-                        h('td', { style: S.td }, h('span', { style: S.mono }, model.contextLength ? kb(model.contextLength) : '—')),
-                        h('td', { style: S.td }, h('span', { style: S.mono }, model.weightsSize || '—')),
-                        h(
-                          'td',
-                          { style: { ...S.td, whiteSpace: 'nowrap' } },
-                          h('span', { style: { ...S.pill(tone), marginRight: 8 } }, label),
-                          model.ready && !model.running
-                            ? h(
-                                'button',
-                                {
-                                  type: 'button',
-                                  style: S.btn,
-                                  disabled: busy,
-                                  onClick: () => (switchAsk === model.id ? void doSwitch(model) : setSwitchAsk(model.id)),
-                                },
-                                switchAsk === model.id ? t('switchAsk') : t('switch')
-                              )
-                            : null
-                        )
-                      );
-                    })
+                    'div',
+                    { style: { marginTop: 8 } },
+                    h('button', { type: 'button', style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t('refresh'))
                   )
                 )
+              : h(ModelRows, { models, t, switchAsk, setSwitchAsk, busy: switchJob?.state === 'running', onSwitch: doSwitch })
         ),
         modelsDebug
           ? h('div', { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: 'anywhere' } }, modelsDebug)
@@ -993,6 +1019,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
+      __internals: { ModelRows, DICT },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));

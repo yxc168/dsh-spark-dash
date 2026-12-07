@@ -138,3 +138,51 @@ test("the page renders nothing while closed and its tabs while open", async () =
     assert.ok(text.includes(key), `open page shows the ${key} tab`);
   }
 });
+
+/**
+ * The model table, rendered with the exact payload the live server returns.
+ * The page once showed an empty list while the response carried two models, so
+ * this pins the render path itself rather than the fetch.
+ */
+test("the model table renders one row per model with port, context and action", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const models = [
+    {
+      id: "Qwen4-35B-FP8-DGX-Spark:qwen4-35b-a3b-fp8",
+      dir: "/home/yxc168/spark-deploy/Qwen4-35B-FP8-DGX-Spark/recipe",
+      servedModelName: "Qwen4-35B-FP8",
+      port: 8888,
+      contextLength: 524288,
+      containerName: "qwen4-35b-a3b-fp8",
+      image: "tensorfold:source",
+      weightsSize: "57G",
+      ready: true,
+      running: true,
+      blocker: null,
+    },
+    {
+      id: "Qwen4-35B-Single-DGX-Spark:qwen4-35b-vllm",
+      dir: "/home/yxc168/recipes/Qwen4-35B-Single-DGX-Spark",
+      servedModelName: "Qwen4-35B-A3B",
+      port: 8888,
+      contextLength: 262144,
+      containerName: "qwen4-35b-vllm",
+      image: "vllm/vllm-openai:qwen4-arm64-cu132",
+      weightsSize: "45G",
+      ready: true,
+      running: false,
+      blocker: null,
+    },
+  ];
+  const tree = render(
+    mod.__internals.ModelRows({ models, t: (key) => key, switchAsk: null, setSwitchAsk: () => {}, busy: false, onSwitch: () => {} })
+  );
+  const text = JSON.stringify(tree);
+  assert.ok(text.includes("Qwen4-35B-FP8"), "the running model is listed");
+  assert.ok(text.includes("Qwen4-35B-A3B"), "the second model is listed");
+  assert.ok(text.includes("8888"), "the port is shown");
+  assert.ok(text.includes("524288") || text.includes("512K"), "the context is shown");
+  assert.ok(text.includes("modelRunning") && text.includes("modelReady"), "both states are labelled");
+  assert.ok(text.includes("switch"), "a ready, stopped model offers the switch action");
+});
