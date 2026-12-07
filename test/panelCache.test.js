@@ -131,3 +131,16 @@ test("a different host never reads the previous host's snapshot", async () => {
   assert.equal(await cache.get("a", 1500, async () => "a-snapshot"), "a-snapshot");
   assert.equal(await cache.get("b", 1500, async () => "b-snapshot"), "b-snapshot");
 });
+
+/**
+ * A route that runs an external helper must import it. `usageViaSsh` called
+ * sshExec without importing it, so the owner's usage view answered
+ * "sshExec is not defined" while the member path (a gateway call) worked.
+ */
+test("every helper the panel imports is actually imported", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
+  assert.match(source, /await sshExec\(/, "the ssh fallback is used");
+  assert.match(source, /import \{[^}]*sshExec[^}]*\} from "\.\/spark\.js"/, "and must be imported");
+});
