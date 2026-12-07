@@ -53,3 +53,25 @@ test("the install directory is found through a profile symlink", async () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+/**
+ * The upgrade button is gated on `installed`. That flag asked "is this inside a
+ * profile", so a portable install (plugin next to the workspace) reported false and
+ * the button was hidden — new versions were published and never offered.
+ */
+test("a workspace install reports itself as installable", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { isPluginCopy, isInstalledCopy } = await import("../lib/update-channel.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-install-"));
+  try {
+    const plugin = path.join(dir, "default-workspace", "dsh-spark-dash");
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "dsh-spark-dash", version: "1.0.0" }));
+    assert.equal(isInstalledCopy(plugin), false, "not a profile layout");
+    assert.equal(isPluginCopy(plugin), true, "but it is our package, so it can update");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
