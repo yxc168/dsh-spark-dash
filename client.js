@@ -19,9 +19,12 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.21';
+    const BUNDLE = '0.10.22';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
+    const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
+    const quitHint = (t) => (IS_WINDOWS ? t('quitHintWin') : t('quitHintMac'));
+
     const DICT = {
       en: {
         title: 'Spark dash',
@@ -69,11 +72,13 @@ window.__ModuleLoader__.load({
         updateChannel: 'channel',
         rollbackTo: 'Roll back',
         mustUpgrade: 'A newer version is required',
-        mustUpgradeHint: 'This panel stays locked until the update is installed and DeepSeek Harness is fully restarted (Cmd+Q, then open again — closing the window does not reload it). Running tasks are not interrupted; the new code takes effect on the next launch.',
+        mustUpgradeHint: 'This panel stays locked until the update is installed and DeepSeek Harness is fully restarted. Running tasks are not interrupted; the new code takes effect on the next launch.',
         upgradeNow: 'Update now',
-        upgradeInstalled: 'Update installed — press Cmd+Q to quit DeepSeek Harness completely, then open it again (closing the window does not reload it)',
-        upgradeLocked: 'Locked until you press Cmd+Q and reopen DeepSeek Harness',
+        upgradeInstalled: 'Update installed',
+        upgradeLocked: 'Locked until DeepSeek Harness is restarted',
         upgradeFailed: 'Update failed',
+        quitHintMac: 'press ⌘Q to quit completely',
+        quitHintWin: 'right-click the DeepSeek Harness icon in the notification area and choose Quit',
         badgeUpdate: 'update',
         badgeRestart: 'restart',
         rollbackDone: 'rolled back — restart DSH to take effect',
@@ -253,11 +258,13 @@ window.__ModuleLoader__.load({
         updateChannel: '分发通道',
         rollbackTo: '回滚',
         mustUpgrade: '必须升级到新版本',
-        mustUpgradeHint: '这个面板会一直锁住，直到更新安装完成并完全重启 DeepSeek Harness（Cmd+Q 退出后重新打开；仅关闭窗口不会加载新版本）。正在运行的任务不会被打断；新代码在下次启动生效。',
+        mustUpgradeHint: '这个面板会一直锁住，直到更新安装完成并完全重启 DeepSeek Harness。正在运行的任务不会被打断；新代码在下次启动生效。',
         upgradeNow: '立即升级',
-        upgradeInstalled: '已安装更新 —— 请按 Cmd+Q 完全退出 DeepSeek Harness 后再打开（仅关闭窗口不会加载新版本）',
-        upgradeLocked: '请按 Cmd+Q 完全退出后重新打开即可解锁',
+        upgradeInstalled: '已安装更新',
+        upgradeLocked: '重启 DeepSeek Harness 后解锁',
         upgradeFailed: '升级失败',
+        quitHintMac: '按 ⌘Q 完全退出',
+        quitHintWin: '在右下角通知区域右键 DeepSeek Harness 图标 → 退出（Quit）',
         badgeUpdate: '可升级',
         badgeRestart: '待重启',
         rollbackDone: '已回滚 —— 重启 DSH 生效',
@@ -389,7 +396,7 @@ window.__ModuleLoader__.load({
         stop: '停止',
         stopped: '已停止',
         runningState: '运行中',
-        hostStale: 'Host 模块是 {{host}}，本页是 {{page}} —— 完全退出（Cmd+Q）再打开 DeepSeek Harness 才会加载新逻辑。',
+        hostStale: 'Host 模块是 {{host}}，本页是 {{page}} —— 完全退出再打开 DeepSeek Harness 才会加载新逻辑。',
       },
     };
 
@@ -899,7 +906,7 @@ window.__ModuleLoader__.load({
           onClick: () => setOpen(true),
           title: needsUpdate
             ? needsUpdate.pending
-              ? `${label}：更新已装好，按 Cmd+Q 完全退出后重新打开即可生效`
+              ? `${label}：更新已装好，${quitHint(t)}后重新打开即可生效`
               : `${t('title')} — ${label}`
             : t('title'),
           'aria-label': needsUpdate ? `${t('title')} — ${label}` : t('title'),
@@ -1156,7 +1163,7 @@ window.__ModuleLoader__.load({
               tone: 'ok',
               text: `${t('updateDone')} · ${res.from} → ${res.to}`,
               message:
-                '插件已更新到 ' + res.to + '。请重启 DSH（Cmd+Q 后重新打开）让新版本生效；重启前请确认没有正在运行的任务。旧版本备份在 ' + (res.backup ?? '未知路径') + '。',
+                '插件已更新到 ' + res.to + '。' + quitHint(t) + '，然后重新打开即可生效；重启前请确认没有正在运行的任务。旧版本备份在 ' + (res.backup ?? '未知路径') + '。',
             });
             await checkPlugin();
           } else {
@@ -2130,9 +2137,15 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { fontSize: 18, fontWeight: 600, marginBottom: 8, color: upgradeNeeded ? C.bad : C.warn } },
-          upgradeNeeded ? `${t('mustUpgrade')} v${pluginInfo.latest}` : t('upgradeInstalled')
+          upgradeNeeded ? `${t('mustUpgrade')} v${pluginInfo.latest}` : `${t('upgradeInstalled')}`
         ),
-        h('div', { style: { ...S.dim, marginBottom: 10 } }, t('mustUpgradeHint')),
+        h(
+          'div',
+          { style: { ...S.dim, marginBottom: 10 } },
+          upgradeNeeded
+            ? `${t('mustUpgradeHint')}（${quitHint(t)}，然后重新打开；仅关闭窗口不会加载新版本）`
+            : `${quitHint(t)}，然后重新打开（仅关闭窗口不会加载新版本）`
+        ),
         kv([
           [t('pluginVersion'), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` → v${pluginInfo.latest}` : ''}`],
           [t('updateChannel'), 'ai.cangjiyuncang.cn/spark-dash-dist'],
@@ -2156,7 +2169,7 @@ window.__ModuleLoader__.load({
                 },
                 pluginBusy ? t('updating') : t('upgradeNow')
               )
-            : h('div', { style: { color: C.okc, fontWeight: 600 } }, t('upgradeLocked')),
+            : h('div', { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t)}，然后重新打开即可解锁`),
           pluginInfo?.backup ? h('button', { type: 'button', style: S.btn, onClick: async () => {
             setPluginBusy(true);
             try {
@@ -2230,7 +2243,7 @@ window.__ModuleLoader__.load({
                   pluginBusy ? t('updating') : `${t('upgradeNow')} v${pluginInfo.latest}`
                 )
               : pluginInfo?.pendingRestart
-                ? h('span', { style: { color: C.warn, fontSize: 12 } }, t('upgradeLocked'))
+                ? h('span', { style: { color: C.warn, fontSize: 12 } }, `${quitHint(t)}后重新打开`)
                 : null,
             h(
               'button',

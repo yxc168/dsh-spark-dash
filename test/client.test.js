@@ -402,3 +402,18 @@ test("opening the panel checks the channel without a manual refresh", async () =
   assert.match(openEffect[1], /void checkPlugin\(\);/, "the open effect must call checkPlugin");
   assert.match(source, /setInterval\(\(\) => \{[\s\S]{0,120}void checkPlugin\(\);[\s\S]{0,120}\}, 60_000\)/, "and poll while it stays open");
 });
+
+/**
+ * "Press Cmd+Q" is wrong on Windows, where closing the window only hides the app
+ * and the real quit is the tray menu. The instruction must be built from the
+ * platform at runtime, not baked into a translation string.
+ */
+test("the quit instruction is platform-aware, not hardcoded", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /const IS_WINDOWS = .*Windows/, "the client must detect Windows");
+  assert.match(source, /quitHintWin:/, "and carry a Windows instruction");
+  assert.match(source, /quitHintMac:/, "and a macOS one");
+  assert.doesNotMatch(source, /Cmd\+Q/, "no hardcoded shortcut in user-facing copy");
+});
