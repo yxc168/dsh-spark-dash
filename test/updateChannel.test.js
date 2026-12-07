@@ -46,7 +46,7 @@ test("the install directory is found through a profile symlink", async () => {
     const link = path.join(profileModules, "dsh-spark-dash");
     fs.symlinkSync(real, link, "dir");
 
-    const resolved = resolvePluginDir(path.join(real, "lib"), home);
+    const resolved = resolvePluginDir(real, home);
     assert.equal(resolved, link, "the profile link, not the tarball directory");
     assert.equal(isInstalledCopy(resolved), true);
   } finally {
@@ -71,6 +71,29 @@ test("a workspace install reports itself as installable", async () => {
     fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "dsh-spark-dash", version: "1.0.0" }));
     assert.equal(isInstalledCopy(plugin), false, "not a profile layout");
     assert.equal(isPluginCopy(plugin), true, "but it is our package, so it can update");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The resolver once stepped one level too far: it returned `node_modules` instead of
+ * the package directory, so `ownPackage()` read a package.json that does not exist
+ * and every update check failed with ENOENT — which the panel renders as "no update".
+ */
+test("the package root is the directory that holds package.json", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { resolvePluginDir } = await import("../lib/update-channel.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkgroot-"));
+  try {
+    const plugin = path.join(dir, "node_modules", "dsh-spark-dash");
+    fs.mkdirSync(path.join(plugin, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "dsh-spark-dash", version: "1.0.0" }));
+    const resolved = resolvePluginDir(path.join(plugin, "lib"), path.join(dir, "nohome"));
+    assert.equal(resolved, plugin, "the parent of lib/, never node_modules");
+    assert.ok(fs.existsSync(path.join(resolved, "package.json")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
