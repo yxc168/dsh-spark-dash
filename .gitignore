@@ -4,3 +4,6 @@ node_modules/
 
 # build inputs and outputs: hundreds of MB, published to our own host instead
 windows-wrapper/*.exe
+
+# archived installers (big, local only)
+windows-wrapper/archive/
