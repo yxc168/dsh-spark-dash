@@ -15,7 +15,7 @@ import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
-import { candidateEndpoints, probeModels, resolveHost, sshExec } from "./lib/spark.js";
+import { candidateEndpoints, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
 
 export const name = "spark-dash";
 export const inject = ["tools"];
@@ -70,9 +70,17 @@ async function readSpark(host) {
  * the conventional ports on the Spark's LAN address.
  */
 async function discoverEndpoint({ host, config, prefer }) {
-  const endpoints = candidateEndpoints({ ...host, lanIp: config.publicHost || host.host }, config);
-  for (const endpoint of endpoints) {
-    const probe = await probeModels(endpoint.baseURL, { apiKey: endpoint.apiKey });
+  const isLan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(host?.host ?? ""));
+  const lan = candidateEndpoints({ ...host, lanIp: host?.lanIp ?? host?.host }, config);
+  // Off the home LAN the LAN address is unreachable, so the box's own frp mapping
+  // is what will answer; on the LAN it is the other way round.
+  const frp = await publicFrpEndpoints(host, config.llmPorts ?? [8888]).catch(() => []);
+  const ordered = isLan ? [...lan, ...frp] : [...frp, ...lan];
+  const tried = [];
+  for (const endpoint of ordered) {
+    if (!endpoint?.baseURL || tried.some((t) => t.baseURL === endpoint.baseURL)) continue;
+    tried.push(endpoint);
+    const probe = await probeModels(endpoint.baseURL, { apiKey: endpoint.apiKey, timeoutMs: 5000 });
     if (probe.ok && probe.models.length > 0) {
       const model = prefer && probe.models.some((m) => m.id === prefer) ? prefer : probe.models[0].id;
       return {
@@ -81,10 +89,11 @@ async function discoverEndpoint({ host, config, prefer }) {
         model,
         contextLength: probe.models.find((m) => m.id === model)?.contextLength ?? null,
         models: probe.models.map((m) => m.id),
+        via: endpoint.label ?? "lan",
       };
     }
   }
-  return { ok: false, error: `no model endpoint answered (tried ${endpoints.map((e) => e.baseURL).join(", ") || "none"})` };
+  return { ok: false, error: `no model endpoint answered (tried ${tried.map((e) => e.baseURL).join(", ") || "none"})` };
 }
 
 function settings(config) {
