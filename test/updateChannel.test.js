@@ -44,7 +44,14 @@ test("the install directory is found through a profile symlink", async () => {
     const profileModules = path.join(home, ".dsh", "profiles", "desktop", "node_modules");
     fs.mkdirSync(profileModules, { recursive: true });
     const link = path.join(profileModules, "dsh-spark-dash");
-    fs.symlinkSync(real, link, "dir");
+    try {
+      fs.symlinkSync(real, link, "dir");
+    } catch (error) {
+      // Windows without developer mode cannot create symlinks; the case is still
+      // covered by the workspace-install test below.
+      if (["EPERM", "EACCES", "UNKNOWN"].includes(error?.code)) return;
+      throw error;
+    }
 
     const resolved = resolvePluginDir(real, home);
     assert.equal(resolved, link, "the profile link, not the tarball directory");
