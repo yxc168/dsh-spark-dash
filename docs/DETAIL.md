@@ -102,17 +102,21 @@ Three implementation facts worth keeping:
   `start.sh`. A recipe that does not implement `DRY_RUN` treats it as "go", and a
   second engine on the same box competes for the memory the first one needs.
 
-## One recipe, one set of files
+## One recipe, one folder
 
-Each recipe is its own directory with its own weights cache, plus one image tag
-(`spark-recipe/<slug>:<image>`) recorded in that directory. A delete removes the
-recipe's own tag — never another recipe's, never the upstream tag — and the layers
-are freed when the last tag that points at them goes. Two recipes can therefore
-name the same upstream image without either being blocked or broken.
+A recipe is one directory: `recipe/` (the git checkout a sync rewrites) and
+`weights/` (its own HuggingFace cache). A deploy sets `HF_CACHE` in the recipe's
+`.env` to that `weights/` path before starting, so weights never live in a shared
+home cache and no recipe points at another's directory. Deleting the recipe
+removes both halves and the empty slot directory.
 
-Weights are copied, not downloaded again: before a start, a cache that already
-holds the model is copied into the recipe's own cache, hardlinked when possible
-(instant, no extra space, unlink-safe) and byte-copied otherwise.
+The image gets a recipe-owned tag (`spark-recipe/<slug>:<image>`), and a delete
+removes that tag only. Layers are deduped by Docker itself, so the tag — not a
+second copy — is what gives each recipe its own delete.
+
+Weights already on the box are copied into the new recipe's cache instead of being
+downloaded again: hardlinked when possible (instant, no extra space, unlink-safe),
+byte-copied otherwise.
 
 ## What it deliberately does not do
 
