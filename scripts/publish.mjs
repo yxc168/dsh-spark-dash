@@ -31,6 +31,10 @@ const sh = (cmd, args, options = {}) =>
 
 const sha256 = (buffer) => createHash("sha256").update(buffer).digest("hex");
 
+// The client half is generated from src/client; publishing a stale bundle is the
+// one way "the release contains what the tests passed" can quietly stop being true.
+sh("node", [path.join(ROOT, "scripts", "build-client.mjs")]);
+
 const version = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "spark-dash-publish-"));
 

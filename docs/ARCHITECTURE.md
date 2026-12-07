@@ -114,8 +114,14 @@ src/client/
 - 标签栏改为注册表 `TABS`（id / label / needs），按能力过滤；正文由 `TAB_BODIES` 映射，删掉了嵌套三元。
 - 测试从「源码切片」改成「能力表断言」，为下一步拆模块让路。
 
-**下一步（阶段 2，需要单独一次会话）**
+**0.24.0（阶段 2 第一步：有了构建）**
 
-- 引入 esbuild：`src/client/*` → `client.js`（DSH 的客户端是 `new Function` 求值，不能直接 ESM，必须打包成单文件）。
-- 按 tab 拆组件、状态收到一个 store；测试改为对 `src/` 断言。
-- 原因：这一步要动整个渲染层，必须在能刷新面板、看到真实 UI 的环境里做，不能盲改。
+- `src/client/` 拆成 `core`（React 注入 + 共享 store）、`permissions`、`i18n`、`ui`（卡片/仪表盘/模型表）、`panel`（SparkPage 与按钮）、`index`（模块加载入口）。
+- `scripts/build-client.mjs` 用 esbuild 打成单文件 `client.js`；`publish.mjs` 打包前强制先构建。
+- 测试分两类：结构断言读 `src/`，运行断言仍加载构建产物；新增「client.js 与 src 构建一致」的守卫测试。
+- 未变：`panel.js` 仍是 1,956 行，SparkPage 仍持有全部 tab 状态——这是下一步。
+
+**下一步（阶段 2 第二步）**
+
+- 把 `panel.js` 里的 tab 拆成 `tabs/*.js`，SparkPage 的状态收进一个 store（`status / models / usage / auth / accounts`），每个 tab 只订阅自己要的切片。
+- 这一步要在能刷新面板、看到真实 UI 的环境里做，不能盲改。

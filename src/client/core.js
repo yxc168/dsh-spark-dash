@@ -1,0 +1,57 @@
+/**
+ * React access and the tiny shared store. The client half is evaluated with
+ * `new Function`, so the framework arrives through setReact() before any
+ * component renders; everything else imports the wrappers below.
+ */
+let React = null;
+export function setReact(value) { React = value; }
+export const getReact = () => React;
+export const h = (...args) => React.createElement(...args);
+export const useCallback = (...args) => React.useCallback(...args);
+export const useEffect = (...args) => React.useEffect(...args);
+export const useRef = (...args) => React.useRef(...args);
+export const useState = (...args) => React.useState(...args);
+export const useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
+
+
+export const BUNDLE = '0.24.0';
+
+export const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
+export const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
+export const quitHint = (t) => (IS_WINDOWS ? t('quitHintWin') : t('quitHintMac'));
+
+export let isOpen = false;
+export const listeners = new Set();
+export const notify = () => listeners.forEach((fn) => fn());
+export const setOpen = (value) => {
+  isOpen = value;
+  notify();
+};
+export const subscribe = (fn) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+export const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
+
+// ── style tokens ────────────────────────────────────────────────────────
+export const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
+
+export const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
+export const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
+export const gb = (mb) => (typeof mb === 'number' && Number.isFinite(mb) ? `${(mb / 1024).toFixed(1)} GB` : '—');
+export const kb = (n) => (typeof n === 'number' ? `${Math.round(n / 1024)}K` : '—');
+
+export async function api(path, options) {
+  const res = await fetch(path, { headers: { Accept: 'application/json' }, ...(options ?? {}) });
+  const json = await res.json().catch(() => null);
+  if (!json) throw new Error(`unexpected answer from ${path}`);
+  return json;
+}
+
+/**
+ * The host's own design tokens. These are the names dsh-context (the panel
+ * that looks native) uses: the mask for the scrim, shadow-lv3 for elevation,
+ * button-primary-fill + label-primary-foreground for a filled action, the
+ * mono family for numbers. Inventing colours is what made this panel look
+ * foreign; there is a token for nearly everything.
+ */
