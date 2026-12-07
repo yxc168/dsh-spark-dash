@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.16.1';
+    const BUNDLE = '0.17.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -97,6 +97,12 @@ window.__ModuleLoader__.load({
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
+        restartApp: 'Restart DSH',
+        restartTitle: 'Restart DeepSeek Harness?',
+        restartWarn: 'The app closes now and reopens by itself in a few seconds. Unsaved work in running tasks will be interrupted.',
+        restartRunning: 'tasks are still running. Restart anyway?',
+        restarting: 'restarting…',
+        restartConfirm: 'Restart now',
         structural: 'structure',
         checkFailed: 'update check failed',
         feedbackSent: 'report sent',
@@ -332,6 +338,12 @@ window.__ModuleLoader__.load({
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
+        restartApp: '重启 DSH',
+        restartTitle: '现在重启 DeepSeek Harness？',
+        restartWarn: '应用会立刻关闭，几秒后自动重新打开。正在运行的任务会被中断。',
+        restartRunning: '当前还有任务在跑，仍然重启吗？',
+        restarting: '正在重启…',
+        restartConfirm: '立即重启',
         structural: '结构',
         checkFailed: '检查更新失败',
         feedbackSent: '反馈已发送',
@@ -1139,6 +1151,9 @@ window.__ModuleLoader__.load({
       const [feedbackNote, setFeedbackNote] = useState(null);
       const [feedbackList, setFeedbackList] = useState([]);
       const [feedbackOpen, setFeedbackOpen] = useState(false);
+      const [restartOpen, setRestartOpen] = useState(false);
+      const [restartRunning, setRestartRunning] = useState(0);
+      const [restartNote, setRestartNote] = useState(null);
       const [feedbackText, setFeedbackText] = useState('');
       const [adminForm, setAdminForm] = useState({ username: '', password: '' });
       const [accountNote, setAccountNote] = useState(null);
@@ -1429,6 +1444,28 @@ window.__ModuleLoader__.load({
           setFeedbackNote({ tone: 'bad', text: e?.message ?? String(e) });
         } finally {
           setFeedbackBusy(false);
+        }
+      };
+
+      const doRestart = async (force) => {
+        setRestartNote(null);
+        try {
+          const res = await api('/spark-dash/api/restart', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ confirm: true, force: Boolean(force) }),
+          });
+          if (res.ok) {
+            setRestartOpen(false);
+            setRestartNote({ tone: 'ok', text: t('restarting') });
+          } else if (res.running) {
+            setRestartRunning(res.running);
+            setRestartNote({ tone: 'bad', text: `${res.running} ${t('restartRunning')}` });
+          } else {
+            setRestartNote({ tone: 'bad', text: res.error ?? 'failed' });
+          }
+        } catch (e) {
+          setRestartNote({ tone: 'bad', text: e?.message ?? String(e) });
         }
       };
 
@@ -2611,6 +2648,28 @@ window.__ModuleLoader__.load({
       // Nobody is known here: no account session, no owner token, no device approval.
       const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
 
+      const restartDialog = restartOpen
+        ? h(
+            'div',
+            {
+              style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 11 },
+            },
+            h(
+              'div',
+              { style: { ...S.card, width: 420, maxWidth: '90vw', display: 'flex', flexDirection: 'column', gap: 10 } },
+              h('div', { style: { fontWeight: 600 } }, t('restartTitle')),
+              h('div', { style: { ...S.dim, fontSize: 12, lineHeight: 1.5 } }, restartRunning > 0 ? `${restartRunning} ${t('restartRunning')}` : t('restartWarn')),
+              restartNote ? h('div', { style: { fontSize: 11, color: restartNote.tone === 'ok' ? C.okc : C.bad } }, restartNote.text) : null,
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+                h('button', { type: 'button', style: S.btn, onClick: () => setRestartOpen(false) }, t('cancel')),
+                h('button', { type: 'button', style: { ...S.primary, background: C.bad }, onClick: () => void doRestart(restartRunning > 0) }, restartRunning > 0 ? t('restartConfirm') : t('restartApp'))
+              )
+            )
+          )
+        : null;
+
       const feedbackDialog = feedbackOpen
         ? h(
             'div',
@@ -2684,6 +2743,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: S.card, role: 'dialog', 'aria-modal': true, 'aria-label': t('title') },
+          restartDialog,
           feedbackDialog,
           h(
             'div',
