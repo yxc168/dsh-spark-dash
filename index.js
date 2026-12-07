@@ -11,13 +11,23 @@
  * OpenAI-compatible API, and the agent configs are edited in place on this Mac
  * with a backup each. No daemon, no extra service.
  */
+import fs from "node:fs";
 import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
+import { createPanelApi } from "./lib/panelApi.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
 import { candidateEndpoints, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
 
 export const name = "spark-dash";
+
+/** Shown on the management page, so a stale in-memory module is visible. */
+let pluginVersion = null;
+try {
+  pluginVersion = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version ?? null;
+} catch {
+  pluginVersion = null;
+}
 export const inject = ["tools"];
 
 const DEFAULTS = {
@@ -360,83 +370,20 @@ export function apply(ctx, config = {}) {
     },
   });
 
-  // ── panel data routes ─────────────────────────────────────────────────────
-  // The management panel is a Client plugin, so the Host answers two small JSON
-  // routes for it. Both reuse the same code paths as the tools.
-  const web = typeof ctx.get === "function" ? ctx.get("webServer") : undefined;
-  if (web && typeof web.register === "function") {
-    const sendJson = (res, status, value) => {
-      const body = JSON.stringify(value);
-      res.writeHead(status, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Content-Length": Buffer.byteLength(body),
-        "Cache-Control": "no-store",
-      });
-      res.end(body);
+  // ── management page routes ────────────────────────────────────────────────
+  // The page is a Client plugin: it renders in the browser and asks these routes
+  // for everything. Registered through `ctx.inject` so a profile without a web
+  // server simply has no page instead of a plugin that fails to load.
+  ctx.inject(["webServer"], (webCtx) => {
+    const register = createPanelApi({
+      cfg,
+      deps: { resolveHost, readSpark, discoverEndpoint, version: pluginVersion },
+    });
+    const disposers = register(webCtx.webServer);
+    return () => {
+      for (const dispose of disposers) dispose();
     };
-
-    ctx.effect(() =>
-      web.register({
-        kind: "exact",
-        path: "/api/spark-dash/status",
-        async handler(req, res) {
-          try {
-            const url = new URL(req.url ?? "/", "http://local");
-            const host = resolveHost(url.searchParams.get("host") ?? undefined, cfg);
-            if (!host) return sendJson(res, 200, { ok: false, host: null, error: "no such SSH host" });
-            const spark = await readSpark(host);
-            const endpoint = spark.reachable ? await discoverEndpoint({ host, config: cfg }) : { ok: false };
-            sendJson(res, 200, {
-              ok: spark.reachable,
-              host: host.alias,
-              reachable: spark.reachable,
-              engines: spark.engines,
-              listening: spark.listening,
-              endpoint: endpoint.ok ? { baseURL: endpoint.baseURL, model: endpoint.model, contextLength: endpoint.contextLength ?? null } : null,
-              agents: inspectAgents({ home: cfg.home || os.homedir() }),
-              error: spark.error ?? null,
-            });
-          } catch (error) {
-            sendJson(res, 500, { ok: false, error: error?.message ?? String(error) });
-          }
-        },
-      })
-    );
-
-    ctx.effect(() =>
-      web.register({
-        kind: "exact",
-        path: "/api/spark-dash/bench",
-        async handler(req, res) {
-          if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "POST only" });
-          const chunks = [];
-          for await (const chunk of req) chunks.push(chunk);
-          let body = {};
-          try {
-            body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-          } catch {
-            return sendJson(res, 400, { ok: false, error: "body must be JSON" });
-          }
-          try {
-            let baseURL = body.baseURL;
-            let model = body.model;
-            if (!baseURL || !model) {
-              const host = resolveHost(body.host, cfg);
-              const found = host ? await discoverEndpoint({ host, config: cfg, prefer: model }) : { ok: false, error: "no SSH host" };
-              if (!found.ok) return sendJson(res, 200, { ok: false, error: found.error });
-              baseURL = baseURL || found.baseURL;
-              model = model || found.model;
-            }
-            const contextTokens = Number.isInteger(body.contextTokens) && body.contextTokens > 0 ? body.contextTokens : cfg.benchContextTokens;
-            const out = await bench128k({ baseURL, model, contextTokens, maxTokens: 400, concurrency: 1 });
-            sendJson(res, 200, out);
-          } catch (error) {
-            sendJson(res, 500, { ok: false, error: error?.message ?? String(error) });
-          }
-        },
-      })
-    );
-  }
+  });
 
   // ── spark_bench_128k ──────────────────────────────────────────────────────
   ctx.tools.register({

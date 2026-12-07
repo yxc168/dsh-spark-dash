@@ -1,78 +1,153 @@
 /**
- * The panel half of dsh-spark-dash.
+ * The management page for dsh-spark-dash.
  *
- * A sidebar-foot button opens one overlay card: what runs on the Spark, which
- * endpoint answers, what the local agents point at, and a 128K benchmark button.
- * Everything is read from the Host's own routes, which use the same code paths as
- * the tools — the panel never holds a second copy of the logic.
+ * A ⚡ button at the sidebar foot opens a full sheet with four tabs:
+ *   概览   what runs on the Spark, which endpoint answers, how it was found
+ *   Agent  what each local agent points at, then preview / write / roll back
+ *   基准   run the 128K measurement, see the numbers and the history
+ *   部署   check a GitHub recipe before touching the running engine, then deploy
+ *
+ * Everything is server truth: the page only renders what the Host routes return,
+ * so the page and the conversation tools can never disagree. A write is previewed
+ * (`dryRun`) before it happens, and every write can be rolled back from here.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-spark-dash',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useCallback, useEffect, useState, useSyncExternalStore } = React;
+    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     const DICT = {
       en: {
         title: 'Spark dash',
         open: 'Spark',
-        refresh: 'Refresh',
         close: 'Close',
+        refresh: 'Refresh',
         loading: 'Loading…',
+        error: 'Error',
+        tabOverview: 'Overview',
+        tabAgents: 'Agents',
+        tabBench: '128K bench',
+        tabDeploy: 'Deploy',
+        host: 'Host',
         unreachable: 'unreachable',
         reachable: 'reachable',
-        host: 'Host',
         engines: 'Engines',
         enginesEmpty: 'No engine container running.',
         endpoint: 'Endpoint',
         endpointEmpty: 'No model endpoint answered.',
-        agents: 'Local agents',
+        via: 'found via',
+        context: 'Context',
+        port: 'Port',
+        version: 'version',
+        agentsNow: 'Agents on this Mac',
         agentEmpty: 'none configured',
-        bench: '128K benchmark',
+        target: 'Target',
+        targetURL: 'Base URL the agents will call',
+        targetModel: 'Served model id',
+        targetContext: 'Context window to declare',
+        targetAlias: 'Display name (optional)',
+        preview: 'Preview',
+        write: 'Write',
+        rollback: 'Roll back',
+        writing: 'Writing…',
+        result: 'Result',
+        entries: 'entries',
+        residue: 'residue',
+        syntax: 'syntax',
+        ok: 'ok',
+        bad: 'invalid',
+        skipped: 'skipped',
         benchRun: 'Run 128K',
-        benchRunning: 'Running 128K… this takes about a minute',
-        benchIdle: 'Not measured yet.',
-        benchHint: 'Fresh 128K prompt each pass: prefill to first token, then decode.',
-        decode: 'decode',
+        benchRunning: 'Measuring… about a minute',
+        benchEmpty: 'No measurement yet.',
+        benchHint: 'A fresh 128K prompt per pass: prefill counts prompt tokens per second to the first token, decode counts generated tokens per second after it.',
         prefill: 'prefill',
-        tokPerSec: 'tok/s',
-        promptTokens: 'prompt tokens',
+        decode: 'decode',
         ttft: 'TTFT',
-        error: 'Error',
-        repo: 'Repository',
+        promptTokens: 'prompt tokens',
+        requested: 'requested',
+        history: 'History',
+        deployURL: 'GitHub recipe link',
+        deployCheck: 'Check only',
+        deployStart: 'Deploy',
+        deployChecking: 'Cloning and reading the recipe…',
+        deployPlan: 'Recipe plan',
+        deployStages: 'Stages',
+        deployHint: '“Check only” clones and syncs the recipe, then stops — it never touches the engine that is already running. A real deploy starts this recipe on the Spark and waits for it to answer.',
+        deployRunning: 'Deploying…',
+        noJob: 'No deploy started from here.',
+        model: 'Model',
+        image: 'Image',
+        portHint: 'port',
       },
       zh: {
         title: 'Spark 管理',
         open: 'Spark',
-        refresh: '刷新',
         close: '关闭',
+        refresh: '刷新',
         loading: '加载中…',
+        error: '错误',
+        tabOverview: '概览',
+        tabAgents: 'Agent',
+        tabBench: '128K 基准',
+        tabDeploy: '部署',
+        host: '主机',
         unreachable: '连不上',
         reachable: '可连',
-        host: '主机',
         engines: '引擎',
         enginesEmpty: '没有引擎容器在跑。',
         endpoint: '接入点',
         endpointEmpty: '没有模型接口在应答。',
-        agents: '本机 agent',
+        via: '发现途径',
+        context: '上下文',
+        port: '端口',
+        version: '版本',
+        agentsNow: '本机 agent 现状',
         agentEmpty: '未配置',
-        bench: '128K 基准',
+        target: '目标',
+        targetURL: 'agent 将调用的 base URL',
+        targetModel: '服务端模型 id',
+        targetContext: '声明的上下文窗口',
+        targetAlias: '显示名（可选）',
+        preview: '预演',
+        write: '写入',
+        rollback: '回滚',
+        writing: '写入中…',
+        result: '结果',
+        entries: '条目',
+        residue: '残留',
+        syntax: '语法',
+        ok: '正常',
+        bad: '异常',
+        skipped: '跳过',
         benchRun: '跑 128K',
-        benchRunning: '正在跑 128K… 大约一分钟',
-        benchIdle: '还没测过。',
-        benchHint: '每跑一次都用全新的 128K 提示：先测首字预填速度，再测解码速度。',
-        decode: '解码',
+        benchRunning: '测量中… 约一分钟',
+        benchEmpty: '还没测过。',
+        benchHint: '每次都用全新的 128K 提示：预填数「提示词 tokens / 首字耗时」，解码数「首字之后每秒生成的 tokens」。',
         prefill: '预填',
-        tokPerSec: 'tok/s',
-        promptTokens: '提示词 tokens',
+        decode: '解码',
         ttft: '首字',
-        error: '错误',
-        repo: '仓库',
+        promptTokens: '提示词 tokens',
+        requested: '目标',
+        history: '历史',
+        deployURL: 'GitHub 配方链接',
+        deployCheck: '只检查',
+        deployStart: '部署',
+        deployChecking: '正在克隆并读取配方…',
+        deployPlan: '配方计划',
+        deployStages: '阶段',
+        deployHint: '「只检查」只做克隆+同步，绝不碰正在跑的引擎；「部署」才会在 spark 上真正启动并等待它应答。',
+        deployRunning: '部署中…',
+        noJob: '还没有从这里发起过部署。',
+        model: '模型',
+        image: '镜像',
+        portHint: '端口',
       },
     };
 
-    // One piece of shared state: whether the panel is open.
+    // ── shared open state ───────────────────────────────────────────────────
     let isOpen = false;
     const listeners = new Set();
     const notify = () => listeners.forEach((fn) => fn());
@@ -86,45 +161,63 @@ window.__ModuleLoader__.load({
     };
     const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
 
+    // ── style tokens ────────────────────────────────────────────────────────
+    const C = {
+      text: 'var(--dsw-alias-label-primary)',
+      dim: 'var(--dsw-alias-label-secondary)',
+      line: 'var(--dsw-alias-border-l1)',
+      layer1: 'var(--dsw-alias-bg-layer-1)',
+      layer2: 'var(--dsw-alias-bg-layer-2)',
+      overlay: 'var(--dsw-alias-bg-overlay)',
+      brand: 'var(--dsw-alias-brand-primary)',
+      okc: 'var(--dsw-alias-state-success-primary)',
+      warn: 'var(--dsw-alias-state-warn-primary)',
+      bad: 'var(--dsw-alias-state-error-primary)',
+    };
     const S = {
-      surface: {
-        background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1))',
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: 14,
-        boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
-        color: 'var(--dsw-alias-label-primary)',
-        width: 'min(720px, calc(100vw - 48px))',
-        maxHeight: 'min(78vh, 760px)',
-        overflow: 'auto',
-        padding: '18px 20px 20px',
-        font: '13px/1.6 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif',
-      },
-      backdrop: {
+      sheet: {
         position: 'fixed',
         inset: 0,
-        // shell.overlay is click-through by design; an occupant opts back in.
-        pointerEvents: 'auto',
         zIndex: 60,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0,0,0,0.32)',
+        background: 'rgba(0,0,0,0.34)',
+        pointerEvents: 'auto',
       },
-      head: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 },
-      title: { fontSize: 15, fontWeight: 600, margin: 0 },
-      sub: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 },
-      section: { marginTop: 14 },
-      sectionTitle: { fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--dsw-alias-label-secondary)', marginBottom: 6 },
-      row: { display: 'flex', gap: 8, alignItems: 'baseline', padding: '2px 0' },
-      key: { width: 92, flex: 'none', color: 'var(--dsw-alias-label-secondary)' },
-      mono: { font: '12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' },
-      button: {
+      card: {
+        background: C.overlay,
+        color: C.text,
+        border: `1px solid ${C.line}`,
+        borderRadius: 16,
+        boxShadow: '0 30px 80px rgba(0,0,0,0.34)',
+        width: 'min(960px, calc(100vw - 40px))',
+        height: 'min(78vh, 760px)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        font: '13px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+      },
+      head: { display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: `1px solid ${C.line}` },
+      tabs: { display: 'flex', gap: 4, padding: '10px 14px 0', borderBottom: `1px solid ${C.line}` },
+      tab: (active) => ({
+        font: 'inherit',
+        padding: '6px 12px',
+        borderRadius: '8px 8px 0 0',
+        border: 'none',
+        borderBottom: active ? `2px solid ${C.brand}` : '2px solid transparent',
+        background: 'transparent',
+        color: active ? C.text : C.dim,
+        cursor: 'pointer',
+      }),
+      body: { padding: '16px 18px 22px', overflow: 'auto', flex: 1 },
+      btn: {
         font: 'inherit',
         padding: '4px 12px',
         borderRadius: 8,
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'var(--dsw-alias-bg-layer-2)',
-        color: 'var(--dsw-alias-label-primary)',
+        border: `1px solid ${C.line}`,
+        background: C.layer2,
+        color: C.text,
         cursor: 'pointer',
       },
       primary: {
@@ -132,21 +225,55 @@ window.__ModuleLoader__.load({
         padding: '5px 14px',
         borderRadius: 8,
         border: '1px solid transparent',
-        background: 'var(--dsw-alias-brand-primary)',
+        background: C.brand,
         color: '#fff',
         cursor: 'pointer',
       },
-      dot: (ok) => ({
-        width: 7,
-        height: 7,
-        borderRadius: 99,
+      section: { marginBottom: 18 },
+      h: { fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.dim, marginBottom: 8 },
+      row: { display: 'flex', gap: 10, alignItems: 'baseline', padding: '3px 0', borderBottom: `1px solid transparent` },
+      key: { width: 120, flex: 'none', color: C.dim },
+      mono: { font: '12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' },
+      input: {
+        font: 'inherit',
+        padding: '5px 9px',
+        borderRadius: 8,
+        border: `1px solid ${C.line}`,
+        background: C.layer1,
+        color: C.text,
+        width: '100%',
+        boxSizing: 'border-box',
+      },
+      field: { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 },
+      label: { color: C.dim, fontSize: 12 },
+      dot: (ok) => ({ width: 7, height: 7, borderRadius: 99, display: 'inline-block', background: ok ? C.okc : C.bad }),
+      pill: (tone) => ({
         display: 'inline-block',
-        background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)',
+        padding: '0 7px',
+        borderRadius: 99,
+        fontSize: 11,
+        border: `1px solid ${tone}`,
+        color: tone,
       }),
-      error: { color: 'var(--dsw-alias-state-error-primary)' },
+      err: { color: C.bad, whiteSpace: 'pre-wrap' },
+      dim: { color: C.dim },
+      table: { width: '100%', borderCollapse: 'collapse' },
+      th: { textAlign: 'left', color: C.dim, fontWeight: 500, fontSize: 12, padding: '4px 6px', borderBottom: `1px solid ${C.line}` },
+      td: { padding: '4px 6px', borderBottom: `1px solid ${C.line}`, verticalAlign: 'top' },
     };
 
-    /** Sidebar-foot trigger: icon only in the 56px rail, icon + label when wide. */
+    const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
+    const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
+    const kb = (n) => (typeof n === 'number' ? `${Math.round(n / 1024)}K` : '—');
+
+    async function api(path, options) {
+      const res = await fetch(path, { headers: { Accept: 'application/json' }, ...(options ?? {}) });
+      const json = await res.json().catch(() => null);
+      if (!json) throw new Error(`unexpected answer from ${path}`);
+      return json;
+    }
+
+    // ── sidebar trigger ─────────────────────────────────────────────────────
     function SparkButton(props) {
       const t = props?.t ?? ((key) => key);
       const wide = props?.wide !== false;
@@ -157,216 +284,511 @@ window.__ModuleLoader__.load({
           onClick: () => setOpen(true),
           title: t('title'),
           'aria-label': t('title'),
-          style: {
-            ...S.button,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            padding: wide ? '4px 10px' : '4px 6px',
-            minWidth: wide ? undefined : 28,
-          },
+          style: { ...S.btn, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: wide ? '4px 10px' : '4px 6px', minWidth: wide ? undefined : 28 },
         },
         h('span', { 'aria-hidden': true, style: { fontSize: 13 } }, '⚡'),
         wide ? h('span', null, t('open')) : null
       );
     }
 
-    /** The panel itself. */
-    function SparkPanel(props) {
+    // ── page ────────────────────────────────────────────────────────────────
+    function SparkPage(props) {
       const t = props?.t ?? ((key) => key);
       const open = useIsOpen();
-      const [data, setData] = useState(null);
+      const [tab, setTab] = useState('overview');
+      const [status, setStatus] = useState(null);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
+      const alive = useRef(true);
+
+      const [agentForm, setAgentForm] = useState({ baseURL: '', modelId: '', context: 262144, alias: '' });
+      const [agentResult, setAgentResult] = useState(null);
+      const [agentBusy, setAgentBusy] = useState(null);
+
       const [bench, setBench] = useState(null);
+      const [benchHistory, setBenchHistory] = useState([]);
       const [benchBusy, setBenchBusy] = useState(false);
       const [benchError, setBenchError] = useState(null);
+
+      const [deployUrl, setDeployUrl] = useState('');
+      const [plan, setPlan] = useState(null);
+      const [planBusy, setPlanBusy] = useState(false);
+      const [job, setJob] = useState(null);
+      const [jobBusy, setJobBusy] = useState(false);
+
+      const [hostChoice, setHostChoice] = useState(null);
+      const host = status?.host?.alias ?? hostChoice ?? undefined;
 
       const load = useCallback(async () => {
         setBusy(true);
         setError(null);
         try {
-          const res = await fetch('/api/spark-dash/status', { headers: { Accept: 'application/json' } });
-          const json = await res.json();
-          setData(json);
+          const q = hostChoice ? `?host=${encodeURIComponent(hostChoice)}` : '';
+          let next = await api(`/spark-dash/api/status${q}`);
+          // With no explicit choice, fall through the known hosts until one
+          // answers: the LAN alias is unreachable whenever this Mac is away
+          // from home, and an empty page would look like a broken plugin.
+          if (!hostChoice && !next.ok) {
+            for (const choice of (next.hosts ?? []).slice(0, 4)) {
+              if (choice.alias === next.host?.alias) continue;
+              const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
+              if (candidate?.ok || candidate?.reachable) {
+                next = candidate;
+                setHostChoice(choice.alias);
+                break;
+              }
+            }
+          }
+          if (!alive.current) return;
+          setStatus(next);
+          // Seed the write form with the endpoint that actually answers — the
+          // usual mistake is writing a LAN address that this Mac cannot reach.
+          if (next.endpoint) {
+            setAgentForm((form) => ({
+              ...form,
+              baseURL: form.baseURL || next.endpoint.baseURL,
+              modelId: form.modelId || next.endpoint.model,
+              context: next.endpoint.contextLength || form.context,
+            }));
+          }
         } catch (e) {
-          setError(e?.message ?? String(e));
+          if (alive.current) setError(e?.message ?? String(e));
         } finally {
-          setBusy(false);
+          if (alive.current) setBusy(false);
         }
+      }, [hostChoice]);
+
+      const loadHistory = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/bench');
+          if (alive.current) setBenchHistory(res.history ?? []);
+        } catch {
+          /* history is a nicety; a failure must not blank the page */
+        }
+      }, []);
+
+      useEffect(() => {
+        alive.current = true;
+        return () => {
+          alive.current = false;
+        };
       }, []);
 
       useEffect(() => {
         if (!open) return;
         void load();
+        void loadHistory();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, load]);
+      }, [open, load, loadHistory]);
 
-      const runBench = useCallback(async () => {
-        setBenchBusy(true);
-        setBenchError(null);
+      // Poll a running deploy until it settles.
+      useEffect(() => {
+        if (!job || job.state !== 'running') return;
+        const timer = window.setInterval(async () => {
+          try {
+            const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
+            if (alive.current) setJob(res.job);
+          } catch {
+            /* keep the last known stage list */
+          }
+        }, 2500);
+        return () => window.clearInterval(timer);
+      }, [job]);
+
+      const act = async (action) => {
+        setAgentBusy(action);
+        setError(null);
         try {
-          const endpoint = data?.endpoint;
-          const res = await fetch('/api/spark-dash/bench', {
+          const res = await api('/spark-dash/api/agents', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              baseURL: endpoint?.baseURL,
-              model: endpoint?.model,
-              contextTokens: 131072,
+              action,
+              host,
+              baseURL: agentForm.baseURL,
+              modelId: agentForm.modelId,
+              context: Number(agentForm.context) || undefined,
+              alias: agentForm.alias || undefined,
             }),
           });
-          const json = await res.json();
-          if (!json.ok) setBenchError(json.error ?? 'benchmark failed');
-          else setBench(null);
-          setBench(json);
+          setAgentResult(res);
+          if (!res.ok && res.error) setError(res.error);
+          await load();
+        } catch (e) {
+          setError(e?.message ?? String(e));
+        } finally {
+          setAgentBusy(null);
+        }
+      };
+
+      const runBench = async () => {
+        setBenchBusy(true);
+        setBenchError(null);
+        try {
+          const res = await api('/spark-dash/api/bench', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, contextTokens: 131072 }),
+          });
+          if (!res.ok) setBenchError(res.error ?? 'measurement failed');
+          else setBench(res.run);
+          if (res.history) setBenchHistory(res.history);
+          if (!res.history) await loadHistory();
         } catch (e) {
           setBenchError(e?.message ?? String(e));
         } finally {
           setBenchBusy(false);
         }
-      }, [data]);
+      };
+
+      const checkPlan = async () => {
+        setPlanBusy(true);
+        setError(null);
+        setPlan(null);
+        try {
+          const res = await api('/spark-dash/api/deploy/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, url: deployUrl }),
+          });
+          setPlan(res);
+          if (!res.ok && res.error) setError(res.error);
+        } catch (e) {
+          setError(e?.message ?? String(e));
+        } finally {
+          setPlanBusy(false);
+        }
+      };
+
+      const startDeploy = async () => {
+        setJobBusy(true);
+        setError(null);
+        try {
+          const res = await api('/spark-dash/api/deploy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, url: deployUrl }),
+          });
+          if (res.job) setJob({ ...res.job, stages: res.job.stages ?? [] });
+          if (!res.ok && res.error) setError(res.error);
+        } catch (e) {
+          setError(e?.message ?? String(e));
+        } finally {
+          setJobBusy(false);
+        }
+      };
 
       if (!open) return null;
-      const agents = (data?.agents ?? []).filter((row) => row.configured);
-      const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
+
+      const field = (label, value, onChange, type = 'text') =>
+        h(
+          'label',
+          { style: S.field },
+          h('span', { style: S.label }, label),
+          h('input', {
+            type,
+            value: value ?? '',
+            onChange: (event) => onChange(event.target.value),
+            style: S.input,
+            spellCheck: false,
+          })
+        );
 
       const section = (title, children) =>
-        h('div', { style: S.section }, h('div', { style: S.sectionTitle }, title), children);
+        h('div', { style: S.section }, h('div', { style: S.h }, title), children);
 
-      const rows = (pairs) =>
+      const kv = (pairs) =>
         h(
           'div',
           null,
-          pairs.map(([label, value]) =>
-            h('div', { key: label, style: S.row }, h('span', { style: S.key }, label), h('span', { style: S.mono }, value))
-          )
+          pairs
+            .filter(([, value]) => value !== null && value !== undefined && value !== '')
+            .map(([label, value]) => h('div', { key: label, style: S.row }, h('span', { style: S.key }, label), h('span', { style: S.mono }, String(value))))
         );
+
+      const agents = (status?.agents ?? []).filter((row) => row.configured);
+      const endpoint = status?.endpoint;
+
+      const overview = h(
+        'div',
+        null,
+        section(
+          t('host'),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            h('span', { style: S.dot(Boolean(status?.reachable)) }),
+            h('span', { style: S.mono }, status?.host ? `${status.host.alias} · ${status.host.host}:${status.host.port}` : '—'),
+            h('span', { style: S.dim }, status?.reachable ? t('reachable') : t('unreachable')),
+            status?.version ? h('span', { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t('version')} ${status.version}`) : null
+          )
+        ),
+        section(
+          t('engines'),
+          (status?.engines ?? []).length === 0
+            ? h('div', { style: S.dim }, t('enginesEmpty'))
+            : h(
+                'table',
+                { style: S.table },
+                h('tbody', null,
+                  (status.engines ?? []).slice(0, 8).map((engine) =>
+                    h(
+                      'tr',
+                      { key: engine.containerName },
+                      h('td', { style: S.td }, h('span', { style: S.mono }, engine.containerName)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, engine.image)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, engine.status))
+                    )
+                  )
+                )
+              )
+        ),
+        section(
+          t('endpoint'),
+          endpoint
+            ? kv([
+                ['URL', endpoint.baseURL],
+                [t('model'), endpoint.model],
+                [t('context'), endpoint.contextLength ? String(endpoint.contextLength) : null],
+                [t('via'), endpoint.via],
+              ])
+            : h('div', { style: S.err }, status?.endpointError ?? t('endpointEmpty'))
+        ),
+        section(
+          t('agentsNow'),
+          agents.length === 0
+            ? h('div', { style: S.dim }, t('agentEmpty'))
+            : h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, h('th', { style: S.th }, 'agent'), h('th', { style: S.th }, 'provider'), h('th', { style: S.th }, 'base URL'))),
+                h(
+                  'tbody',
+                  null,
+                  agents.flatMap((row) => {
+                    const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t('agentEmpty'), baseURL: '—' }];
+                    return list.map((endpointRow, index) =>
+                      h(
+                        'tr',
+                        { key: `${row.agent}-${index}` },
+                        h('td', { style: S.td }, index === 0 ? h('span', { style: S.mono }, row.agent) : ''),
+                        h('td', { style: S.td }, h('span', { style: S.dim }, endpointRow.provider)),
+                        h('td', { style: S.td }, h('span', { style: S.mono }, endpointRow.baseURL))
+                      )
+                    );
+                  })
+                )
+              )
+        )
+      );
+
+      const agentsTab = h(
+        'div',
+        null,
+        section(
+          t('target'),
+          h(
+            'div',
+            null,
+            field(t('targetURL'), agentForm.baseURL, (value) => setAgentForm((form) => ({ ...form, baseURL: value }))),
+            field(t('targetModel'), agentForm.modelId, (value) => setAgentForm((form) => ({ ...form, modelId: value }))),
+            field(t('targetContext'), agentForm.context, (value) => setAgentForm((form) => ({ ...form, context: value })), 'number'),
+            field(t('targetAlias'), agentForm.alias, (value) => setAgentForm((form) => ({ ...form, alias: value })))
+          )
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' } },
+          h('button', { type: 'button', style: S.btn, onClick: () => void act('dryRun'), disabled: agentBusy != null }, agentBusy === 'dryRun' ? t('writing') : t('preview')),
+          h('button', { type: 'button', style: S.primary, onClick: () => void act('write'), disabled: agentBusy != null }, agentBusy === 'write' ? t('writing') : t('write')),
+          h('button', { type: 'button', style: S.btn, onClick: () => void act('remove'), disabled: agentBusy != null }, agentBusy === 'remove' ? t('writing') : t('rollback'))
+        ),
+        agentResult
+          ? section(
+              t('result'),
+              h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, ['agent', 'status', t('entries'), t('residue'), t('syntax')].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  (agentResult.results ?? []).map((row) =>
+                    h(
+                      'tr',
+                      { key: row.agent },
+                      h('td', { style: S.td }, h('span', { style: S.mono }, row.agent)),
+                      h('td', { style: S.td }, h('span', { style: { ...S.pill(row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : row.status === 'error' ? C.bad : C.dim) } }, row.status)),
+                      h('td', { style: S.td }, String(row.localEntries ?? 0)),
+                      h('td', { style: S.td }, String(row.residue ?? 0)),
+                      h('td', { style: S.td }, row.syntaxOk === false ? h('span', { style: { color: C.bad } }, t('bad')) : t('ok')),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, row.reason ?? row.error ?? ''))
+                    )
+                  )
+                )
+              )
+            )
+          : null
+      );
+
+      const benchTab = h(
+        'div',
+        null,
+        section(
+          t('tabBench'),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: S.primary, onClick: () => void runBench(), disabled: benchBusy || !endpoint }, benchBusy ? t('benchRunning') : t('benchRun')),
+            h('span', { style: S.dim }, t('benchHint'))
+          ),
+          benchError ? h('div', { style: S.err }, `${t('error')}: ${benchError}`) : null,
+          bench
+            ? kv([
+                [`${t('prefill')}`, `${tps(bench.prefill?.tokensPerSecond)} tok/s · ${bench.prefill?.promptTokens ?? '?'} ${t('promptTokens')} (${t('requested')} ${bench.targetContextTokens}) · ${t('ttft')} ${secs(bench.prefill?.ttftMs)}`],
+                [`${t('decode')}`, `${tps(bench.decode?.tokensPerSecond)} tok/s · concurrency ${bench.decode?.concurrency ?? 1}`],
+                [t('model'), `${bench.model} @ ${bench.baseURL}`],
+              ])
+            : h('div', { style: S.dim }, t('benchEmpty'))
+        ),
+        benchHistory.length > 0
+          ? section(
+              t('history'),
+              h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, [t('prefill'), t('decode'), t('context'), t('model'), 'time'].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  benchHistory.slice(0, 8).map((run) =>
+                    h(
+                      'tr',
+                      { key: String(run.at) },
+                      h('td', { style: S.td }, `${tps(run.prefill?.tokensPerSecond)} tok/s`),
+                      h('td', { style: S.td }, `${tps(run.decode?.tokensPerSecond)} tok/s`),
+                      h('td', { style: S.td }, kb(run.targetContextTokens)),
+                      h('td', { style: S.td }, h('span', { style: S.mono }, run.model ?? '—')),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, new Date(run.at).toLocaleTimeString()))
+                    )
+                  )
+                )
+              )
+            )
+          : null
+      );
+
+      const deployTab = h(
+        'div',
+        null,
+        section(
+          t('tabDeploy'),
+          h(
+            'div',
+            null,
+            field(t('deployURL'), deployUrl, setDeployUrl),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+              h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('deployCheck')),
+              h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deployStart'))
+            ),
+            h('div', { style: S.dim }, t('deployHint'))
+          )
+        ),
+        plan
+          ? section(
+              t('deployPlan'),
+              plan.ok
+                ? kv([
+                    [t('model'), plan.plan?.model],
+                    [t('image'), plan.plan?.image],
+                    ['served', plan.plan?.servedModelName],
+                    [t('context'), plan.plan?.contextLength ? String(plan.plan.contextLength) : null],
+                    [t('portHint'), plan.plan?.port ? String(plan.plan.port) : null],
+                  ])
+                : h('div', { style: S.err }, plan.error ?? t('error')),
+              (plan.stages ?? []).length > 0
+                ? h(
+                    'div',
+                    { style: { marginTop: 8 } },
+                    (plan.stages ?? []).map((stage, index) =>
+                      h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+                    )
+                  )
+                : null
+            )
+          : null,
+        job
+          ? section(
+              t('deployStages'),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
+                h('span', { style: h_dot(job.state) }),
+                h('span', { style: S.mono }, `${job.state}${job.error ? ` · ${job.error}` : ''}`)
+              ),
+              (job.stages ?? []).map((stage, index) =>
+                h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+              )
+            )
+          : h('div', { style: S.dim }, t('noJob'))
+      );
+
+      function h_dot(state) {
+        return { ...S.dot(state !== 'failed'), background: state === 'running' ? C.warn : state === 'done' ? C.okc : C.bad };
+      }
+
+      const body = tab === 'overview' ? overview : tab === 'agents' ? agentsTab : tab === 'bench' ? benchTab : deployTab;
 
       return h(
         'div',
-        {
-          style: S.backdrop,
-          role: 'presentation',
-          onClick: (event) => {
-            if (event.target === event.currentTarget) setOpen(false);
-          },
-        },
+        { style: S.sheet, role: 'presentation', onClick: (event) => { if (event.target === event.currentTarget) setOpen(false); } },
         h(
           'div',
-          { style: S.surface, role: 'dialog', 'aria-modal': true, 'aria-label': t('title') },
+          { style: S.card, role: 'dialog', 'aria-modal': true, 'aria-label': t('title') },
           h(
             'div',
             { style: S.head },
-            h('h2', { style: S.title }, t('title')),
-            data?.host ? h('span', { style: S.sub }, `· ${data.host}`) : null,
-            data ? h('span', { style: S.dot(Boolean(data.reachable)) }) : null,
-            h('span', { style: { flex: 1 } }),
-            h('button', { type: 'button', style: S.button, onClick: () => void load(), disabled: busy }, t('refresh')),
-            h('button', { type: 'button', style: S.button, onClick: () => setOpen(false) }, t('close'))
-          ),
-          busy && !data ? h('div', { style: S.sub }, t('loading')) : null,
-          error ? h('div', { style: S.error }, `${t('error')}: ${error}`) : null,
-          data && !data.reachable ? h('div', { style: S.error }, `${t('unreachable')}${data.error ? `: ${data.error}` : ''}`) : null,
-
-          data
-            ? section(
-                t('engines'),
-                (data.engines ?? []).length === 0
-                  ? h('div', { style: S.sub }, t('enginesEmpty'))
-                  : h(
-                      'div',
-                      null,
-                      (data.engines ?? []).slice(0, 6).map((engine) =>
-                        h(
-                          'div',
-                          { key: engine.containerName, style: S.row },
-                          h('span', { style: S.mono }, engine.containerName),
-                          h('span', { style: S.sub }, `${engine.image} · ${engine.status}`)
-                        )
-                      )
-                    )
-              )
-            : null,
-
-          data
-            ? section(
-                t('endpoint'),
-                data.endpoint?.baseURL
-                  ? rows([
-                      ['URL', data.endpoint.baseURL],
-                      ['Model', data.endpoint.model ?? '?'],
-                      ['Context', data.endpoint.contextLength ? String(data.endpoint.contextLength) : '—'],
-                    ])
-                  : h('div', { style: S.sub }, t('endpointEmpty'))
-              )
-            : null,
-
-          data
-            ? section(
-                t('agents'),
-                agents.length === 0
-                  ? h('div', { style: S.sub }, t('agentEmpty'))
-                  : h(
-                      'div',
-                      null,
-                      agents.map((row) => {
-                        const endpoints = row.localEndpoints ?? [];
-                        return h(
-                          'div',
-                          { key: row.agent, style: S.row },
-                          h('span', { style: S.key }, row.agent),
-                          h(
-                            'span',
-                            { style: S.mono },
-                            endpoints.length === 0
-                              ? t('agentEmpty')
-                              : endpoints.map((endpoint) => `${endpoint.provider} → ${endpoint.baseURL}`).join('  ·  ')
-                          )
-                        );
-                      })
-                    )
-              )
-            : null,
-
-          data
-            ? section(
-                t('bench'),
-                h(
-                  'div',
-                  null,
-                  h(
-                    'div',
-                    { style: { display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8 } },
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        style: S.primary,
-                        onClick: () => void runBench(),
-                        disabled: benchBusy || !data.endpoint?.baseURL,
-                      },
-                      benchBusy ? t('benchRunning') : t('benchRun')
-                    ),
-                    h('span', { style: S.sub }, t('benchHint'))
-                  ),
-                  benchError ? h('div', { style: S.error }, `${t('error')}: ${benchError}`) : null,
-                  bench && bench.ok
-                    ? rows([
-                        [`${t('prefill')}`, `${tps(bench.prefill?.tokensPerSecond)} ${t('tokPerSec')} · ${bench.prefill?.promptTokens ?? '?'} ${t('promptTokens')} · ${t('ttft')} ${tps((bench.prefill?.ttftMs ?? 0) / 1000)}s`],
-                        [`${t('decode')}`, `${tps(bench.decode?.tokensPerSecond)} ${t('tokPerSec')}`],
-                      ])
-                    : benchBusy
-                      ? null
-                      : h('div', { style: S.sub }, t('benchIdle'))
+            h('h2', { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, t('title')),
+            status?.host?.alias
+              ? h(
+                  'select',
+                  {
+                    value: status.host.alias,
+                    onChange: (event) => {
+                      setHostChoice(event.target.value);
+                      setStatus(null);
+                    },
+                    style: { ...S.btn, paddingRight: 8 },
+                  },
+                  (status.hosts ?? []).map((choice) => h('option', { key: choice.alias, value: choice.alias }, `${choice.alias} (${choice.host})`))
                 )
-              )
-            : null
+              : null,
+            h('span', { style: { flex: 1 } }),
+            h('button', { type: 'button', style: S.btn, onClick: () => { void load(); void loadHistory(); }, disabled: busy }, t('refresh')),
+            h('button', { type: 'button', style: S.btn, onClick: () => setOpen(false) }, t('close'))
+          ),
+          h(
+            'div',
+            { style: S.tabs },
+            [
+              ['overview', t('tabOverview')],
+              ['agents', t('tabAgents')],
+              ['bench', t('tabBench')],
+              ['deploy', t('tabDeploy')],
+            ].map(([id, label]) => h('button', { key: id, type: 'button', style: S.tab(tab === id), onClick: () => setTab(id) }, label))
+          ),
+          h(
+            'div',
+            { style: S.body },
+            error ? h('div', { style: { ...S.err, marginBottom: 12 } }, `${t('error')}: ${error}`) : null,
+            busy && !status ? h('div', { style: S.dim }, t('loading')) : body
+          )
         )
       );
     }
@@ -374,20 +796,15 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        // Dictionaries ride the Client locale service; both baseline locales.
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));
         const t = ctx.locale.bind('sparkDash');
 
         ctx.slots.inject('sidebar.footer.action', () =>
-          ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) =>
-            h(SparkButton, { ...props, t })
-          )
+          ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) => h(SparkButton, { ...props, t }))
         );
         ctx.slots.inject('shell.overlay', () =>
-          ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) =>
-            h(SparkPanel, { ...props, t })
-          )
+          ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) => h(SparkPage, { ...props, t }))
         );
       },
     };

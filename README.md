@@ -46,13 +46,32 @@ The Spark host itself comes from `~/.dsh/dsh-ssh.json` — the same file the res
 of your SSH tooling uses — so a Spark you already configured is visible here
 without a second copy of the address or key.
 
-## The panel
+## The management page
 
 The sidebar footer gains a **⚡ Spark** button (icon only in the collapsed rail).
-It opens one overlay card: engine containers, the answering endpoint and its
-context, what each of the four agents currently points at, and a **Run 128K**
-button. The panel reads the same Host code as the tools — it never caches a
-second copy of the state, and its benchmark is the same 128K measurement.
+It opens a full sheet with four tabs, all fed by the Host through the same
+functions the tools use:
+
+| Tab | What it does |
+|---|---|
+| **Overview** | host picker (falls back to whichever host answers), engine containers, the endpoint that answers with its model id and context **and how it was found** (LAN or the Spark's own frp mapping), what each agent currently points at |
+| **Agents** | the target base URL / model id / context, then **preview → write → roll back**; the preview is a dry run and every write can be reverted from here |
+| **128K bench** | run the measurement, see prefill / decode / TTFT with the prompt size the server counted, and the last runs |
+| **Deploy** | paste a recipe link, **check only** (clone + sync, starts nothing) or deploy with live stage progress |
+
+The endpoint the page seeds into the write form is the one that actually
+answered — writing a LAN address that this Mac cannot reach is the fastest way
+to break all four agents at once, and that is exactly the mistake the form
+prevents.
+
+### Notes for maintainers
+
+- Panel routes live under `/spark-dash/api/…`, **not** `/api/…`: that prefix
+  belongs to the harness RPC connection and answers 401 to strangers.
+- Register web routes through `ctx.inject(['webServer'], …)`; a bare
+  `ctx.get('webServer')` is not guaranteed to resolve.
+- Reinstalling a linked checkout does not re-import changed modules when the
+  version is unchanged — bump `version` in `package.json` to force a reload.
 
 ## Use it
 

@@ -77,13 +77,25 @@ a tokenizer that disagrees is visible in the result.
 Engine containers, listening ports, which endpoint answers with which model id
 and context length, and which of the four agents already carry a Spark provider.
 
-## The panel
+## The management page
 
 A ⚡ Spark button sits at the sidebar foot (icon only when the rail is narrow).
-It opens an overlay card showing the engine containers, the endpoint that
-answers with its model id and context length, the endpoint each local agent
-currently carries, and a **Run 128K** button that runs the same two-pass
-benchmark as the tool and prints both rates. Refresh re-reads the Spark.
+It opens a sheet with four tabs: **Overview** (hosts, engine containers, the
+answering endpoint with its model, context and discovery path, and what each
+agent points at), **Agents** (target URL/model/context, then preview, write or
+roll back), **128K bench** (run it, read both rates plus the last runs) and
+**Deploy** (paste a recipe link, check it without touching the running engine,
+or deploy with live stage progress).
+
+Three implementation facts worth keeping:
+
+- The page's routes are `/spark-dash/api/…` because `/api/…` is the harness's
+  own RPC surface and swallows unknown paths with 401.
+- Web routes are registered through `ctx.inject(['webServer'], …)`, which keeps
+  the plugin loadable in a profile that has no web server.
+- The write form is seeded from the endpoint that actually answered. A LAN
+  address is the tempting default and the wrong one whenever this Mac is away
+  from home.
 
 ## What it deliberately does not do
 
