@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/**
+ * Build the Windows install package and publish it to our own host.
+ *
+ * The package is a ZIP holding the plugin tarball plus a one-click script. It is
+ * deliberately self-contained: the colleagues' machines cannot reach GitHub, so
+ * nothing here downloads anything at install time.
+ *
+ *   node scripts/dist-windows.mjs ["release notes"]
+ */
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const REMOTE = "/var/www/spark-dash-dist";
+const BASE = "https://ai.cangjiyuncang.cn/spark-dash-dist";
+const NOTES = process.argv.slice(2).join(" ") || "";
+
+const sh = (cmd, args, options = {}) =>
+  execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options });
+
+const version = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "spark-dash-win-"));
+
+try {
+  // 1. the plugin itself
+  const packed = sh("npm", ["pack", "--silent", "--pack-destination", work], { cwd: ROOT }).trim().split("\n").pop();
+  const tgz = path.join(work, `dsh-spark-dash-${version}.tgz`);
+  fs.renameSync(path.join(work, packed), tgz);
+
+  // 2. the one-click package
+  const stage = path.join(work, `SparkDSH-Windows-${version}`);
+  fs.mkdirSync(stage, { recursive: true });
+  for (const file of ["install-plugin.ps1", "装上插件.cmd", "README.txt"]) {
+    fs.copyFileSync(path.join(ROOT, "scripts", "windows", file), path.join(stage, file));
+  }
+  fs.copyFileSync(tgz, path.join(stage, `dsh-spark-dash-${version}.tgz`));
+
+  const zipName = `SparkDSH-Windows-${version}.zip`;
+  const zipPath = path.join(work, zipName);
+  sh("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", stage, zipPath]);
+
+  const bytes = fs.readFileSync(zipPath);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+  // 3. publish (the tgz as well, so the panel's updater can fetch it by URL)
+  sh("ssh", ["-o", "ConnectTimeout=10", "root@139.196.44.160", `mkdir -p ${REMOTE}/windows ${REMOTE}/packages`]);
+  sh("scp", ["-o", "ConnectTimeout=10", tgz, `root@139.196.44.160:${REMOTE}/packages/dsh-spark-dash-${version}.tgz`]);
+  sh("scp", ["-o", "ConnectTimeout=10", zipPath, `root@139.196.44.160:${REMOTE}/windows/${zipName}`]);
+
+  const manifest = {
+    name: "dsh-spark-dash",
+    version,
+    zip: `windows/${zipName}`,
+    sha256,
+    size: bytes.length,
+    publishedAt: new Date().toISOString(),
+    notes: NOTES,
+    install: "unzip, run 装上插件.cmd, restart DeepSeek Harness",
+  };
+  const manifestFile = path.join(work, "latest-windows.json");
+  fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+  sh("scp", ["-o", "ConnectTimeout=10", manifestFile, `root@139.196.44.160:${REMOTE}/latest-windows.json`]);
+
+  // 4. verify through the public URL
+  const fetched = JSON.parse(sh("curl", ["-fsS", "-m", "20", `${BASE}/latest-windows.json`]));
+  const downloaded = path.join(work, "remote.zip");
+  sh("curl", ["-fsS", "-m", "180", "-o", downloaded, `${BASE}/${manifest.zip}`]);
+  const remote = fs.readFileSync(downloaded);
+  const remoteSha = createHash("sha256").update(remote).digest("hex");
+  const ok = fetched.version === version && fetched.sha256 === sha256 && remoteSha === sha256;
+  console.log(
+    JSON.stringify(
+      { ok, version, size: bytes.length, sha256, remoteSha256: remoteSha, zip: `${BASE}/${manifest.zip}`, manifest: `${BASE}/latest-windows.json` },
+      null,
+      2
+    )
+  );
+  if (!ok) process.exitCode = 1;
+} finally {
+  fs.rmSync(work, { recursive: true, force: true });
+}
