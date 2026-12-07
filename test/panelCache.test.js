@@ -144,3 +144,17 @@ test("every helper the panel imports is actually imported", async () => {
   assert.match(source, /await sshExec\(/, "the ssh fallback is used");
   assert.match(source, /import \{[^}]*sshExec[^}]*\} from "\.\/spark\.js"/, "and must be imported");
 });
+
+/**
+ * The report's config excerpts were silently empty because `agentPaths` was used
+ * without being imported and a try/catch swallowed the ReferenceError. Assert the
+ * import next to every helper the panel calls.
+ */
+test("the panel imports every helper it calls from agents.js", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
+  for (const name of ["inspectAgents", "writeAgents", "agentPaths"]) {
+    assert.match(source, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./agents\\.js"`), `${name} must be imported`);
+  }
+});
