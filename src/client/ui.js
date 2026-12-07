@@ -173,6 +173,40 @@ export const kvRows = (pairs) =>
   );
 
 
+/** A labelled text input. One shape for every form in the panel. */
+export function Field({ label, value, onChange, type = 'text' }) {
+  return h(
+    'label',
+    { style: S.field },
+    h('span', { style: S.label }, label),
+    h('input', {
+      type,
+      value: value ?? '',
+      onChange: (event) => onChange(event.target.value),
+      className: 'sd-input',
+      style: S.input,
+      spellCheck: false,
+    })
+  );
+}
+
+/** A job's dot: amber while running, green when done, red when it failed. */
+export const jobDot = (state) => ({
+  ...S.dot(state !== 'failed'),
+  background: state === 'running' ? C.warn : state === 'done' ? C.okc : C.bad,
+});
+
+/** A job's stage list: ok/FAIL plus the line the script printed. */
+export const stages = (list, max = 160) =>
+  (list ?? []).map((stage, index) =>
+    h(
+      'div',
+      { key: `${stage.name}-${index}`, style: S.row },
+      h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`),
+      h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, max))
+    )
+  );
+
 /**
  * A crash inside the panel must not make the whole overlay disappear. Without
  * a boundary a thrown render removes the slot entry, and the user only sees

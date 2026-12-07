@@ -1,0 +1,223 @@
+/**
+ * Models: the recipe list, and the three jobs that act on one — switch to it,
+ * update it from its recipe, remove it. Also the deploy form: a GitHub link in,
+ * a plan and a running job out.
+ */
+import { h } from '../core.js';
+import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
+import { useSlice } from '../state.js';
+
+function ModelsBody({ ctx }) {
+  const { t, actions } = ctx;
+  const models = useSlice('models');
+  const deploy = useSlice('deploy');
+  const status = useSlice('status').row;
+  const section = sectionEl;
+  const kv = kvRows;
+  const setDeploy = (patch) => ctx.store.set('deploy', patch);
+
+  const llm = models.rows.filter((model) => model.kind !== 'small');
+
+  return h(
+    'div',
+    null,
+    section(
+      t('addRecipe'),
+      h('div', { style: { ...S.dim, marginBottom: 8 } }, t('addRecipeHint')),
+      h(Field, { label: t('deployURL'), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+      h(
+        'div',
+        { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        h(
+          'button',
+          { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.checkPlan(), disabled: deploy.planBusy || !deploy.url.trim() },
+          deploy.planBusy ? t('deployChecking') : t('check')
+        ),
+        h(
+          'button',
+          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void actions.startDeploy(), disabled: deploy.jobBusy || !deploy.url.trim() },
+          deploy.jobBusy ? t('deployRunning') : t('deploy')
+        )
+      ),
+      deploy.plan
+        ? h(
+            'div',
+            { style: { marginTop: 10 } },
+            deploy.plan.ok
+              ? kv([
+                  [t('model'), deploy.plan.plan?.model],
+                  [t('image'), deploy.plan.plan?.image],
+                  ['served', deploy.plan.plan?.servedModelName],
+                  [t('portHint'), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null],
+                ])
+              : h('div', { style: S.err }, deploy.plan.error ?? t('error'))
+          )
+        : null,
+      deploy.job
+        ? h(
+            'div',
+            { style: { marginTop: 10 } },
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 } },
+              h('span', { style: jobDot(deploy.job.state) }),
+              h('span', { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` · ${deploy.job.error}` : ''}`)
+            ),
+            stages(deploy.job.stages)
+          )
+        : null
+    ),
+    section(
+      t('tabModels'),
+      h('div', { style: { ...S.dim, marginBottom: 10 } }, t('modelsHint')),
+      models.error ? h('div', { style: S.err }, `${t('error')}: ${models.error}`) : null,
+      models.busy && models.rows.length === 0
+        ? h('div', { style: S.dim }, t('loading'))
+        : models.rows.length === 0
+          ? h(
+              'div',
+              null,
+              h('div', { style: S.dim }, `${t('modelsEmpty')}${status?.host?.alias ? ` (${t('host')}: ${status.host.alias})` : ''}`),
+              h(
+                'div',
+                { style: { marginTop: 8 } },
+                h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.loadModels(), disabled: models.busy }, t('refresh'))
+              )
+            )
+          : h(ModelRows, {
+              models: llm,
+              t,
+              switchAsk: models.switchAsk,
+              setSwitchAsk: (id) => ctx.store.set('models', { switchAsk: id }),
+              busy: models.switchJob?.state === 'running' || models.delJob?.state === 'running',
+              onSwitch: (model) => actions.switchModel(model),
+              delAsk: models.delAsk,
+              onDelete: (model) => actions.askDelete(model),
+              onUpdate: (model, restart) => actions.updateModel(model, restart),
+              updateBusy: models.updateJob?.state === 'running' ? models.updateJob.modelId : null,
+              capsOf: (model) =>
+                status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null,
+            })
+    ),
+    models.updateJob
+      ? section(
+          t('update'),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
+            h('span', { style: jobDot(models.updateJob.state) }),
+            h(
+              'span',
+              { style: S.mono },
+              models.updateJob.state === 'running' ? t('updateRunning') : `${models.updateJob.state}${models.updateJob.error ? ` · ${models.updateJob.error}` : ''}`
+            )
+          ),
+          stages(models.updateJob.stages, 200),
+          models.updateJob.result?.needsRestart && models.updateJob.state === 'done'
+            ? h(
+                'div',
+                { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 } },
+                h('span', { style: { color: C.warn } }, 'start.sh / compose changed — restart to take effect'),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: S.primary,
+                    onClick: () => {
+                      const model = models.rows.find((row) => row.id === models.updateJob.modelId);
+                      if (model) void actions.updateModel(model, true);
+                    },
+                  },
+                  t('updateRestart')
+                )
+              )
+            : null
+        )
+      : null,
+    models.delPlan && models.delPlan.ok
+      ? section(
+          t('removePlanTitle'),
+          h('div', { style: { ...S.dim, marginBottom: 6 } }, `${models.delPlan.model?.servedModelName ?? models.delPlan.model?.id ?? ''} · ${models.delPlan.model?.dir ?? ''}`),
+          h(
+            'table',
+            { style: S.table },
+            h('thead', null, h('tr', null, ['', 'target', t('result')].map((label) => h('th', { key: label, style: S.th }, label)))),
+            h(
+              'tbody',
+              null,
+              (models.delPlan.targets ?? []).map((target) =>
+                h(
+                  'tr',
+                  { key: target.kind },
+                  h('td', { style: S.td }, h('span', { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t('remove') : t('kept'))),
+                  h('td', { style: S.td }, h('div', { style: S.mono }, target.label), h('div', { style: { ...S.dim, fontSize: 11 } }, target.kind)),
+                  h('td', { style: S.td }, h('span', { style: S.dim }, target.detail))
+                )
+              )
+            )
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, marginTop: 10 } },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                style: S.danger,
+                disabled: models.delJob?.state === 'running',
+                onClick: () => void actions.deleteModel(models.rows.find((row) => row.id === models.delAsk) ?? {}),
+              },
+              models.delJob?.state === 'running' ? t('removing') : t('removeConfirm')
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                style: S.btn,
+                onClick: () => ctx.store.set('models', { delPlan: null, delAsk: null, delJob: null }),
+              },
+              t('close')
+            )
+          ),
+          models.delJob
+            ? h(
+                'div',
+                { style: { marginTop: 8 } },
+                h('div', { style: S.mono }, `${models.delJob.state}${models.delJob.error ? ` · ${models.delJob.error}` : ''}`),
+                stages(models.delJob.stages, 200)
+              )
+            : null
+        )
+      : null,
+    models.debug
+      ? h('div', { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: 'anywhere' } }, models.debug)
+      : null,
+    models.switchJob
+      ? section(
+          t('result'),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
+            h('span', { style: S.dot(models.switchJob.state !== 'failed') }),
+            h(
+              'span',
+              { style: S.mono },
+              models.switchJob.state === 'running' ? t('switching') : `${models.switchJob.state}${models.switchJob.error ? ` · ${models.switchJob.error}` : ''}`
+            )
+          ),
+          stages(models.switchJob.stages)
+        )
+      : null
+  );
+}
+
+export const MODELS = {
+  id: 'models',
+  needs: 'tab.models',
+  label: (t) => t('tabModels'),
+  /** The list is live: re-read it on entry instead of showing the last visit. */
+  enter: (ctx) => ctx.actions.loadModels(),
+  render: (ctx) => h(ModelsBody, { ctx }),
+};

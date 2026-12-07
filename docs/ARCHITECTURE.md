@@ -121,7 +121,14 @@ src/client/
 - 测试分两类：结构断言读 `src/`，运行断言仍加载构建产物；新增「client.js 与 src 构建一致」的守卫测试。
 - 未变：`panel.js` 仍是 1,956 行，SparkPage 仍持有全部 tab 状态——这是下一步。
 
-**下一步（阶段 2 第二步）**
+**0.25.0（阶段 2 第二步：tab 各自成文件 + 单一 store）**
 
-- 把 `panel.js` 里的 tab 拆成 `tabs/*.js`，SparkPage 的状态收进一个 store（`status / models / usage / auth / accounts`），每个 tab 只订阅自己要的切片。
-- 这一步要在能刷新面板、看到真实 UI 的环境里做，不能盲改。
+- `panel.js` 1,954 → 519 行，只剩页壳：顶栏、标签栏、登录门、升级锁、两个对话框。
+- 七个 tab 各自一个文件（`tabs/overview|models|services|agents|bench|sites|account.js`），导出 `{ id, needs, label, enter, render }`；面板只按 `tabs/index.js` 的注册表装配，`needs` 直接交给能力表，标签栏不再有 if。
+- 数据收进 `state.js` 的单一 store，十四个切片（gateway / status / dashboard / models / services / agents / deploy / bench / usage / auth / accounts / feedback / plugin / ui）；`useSlice(name)` 只订阅自己那一片，写操作与轮询搬到 `actions.js`。
+- 顺手修掉两处状态边界 bug：成员「退出登录」原来提交的是空账号密码的**登录**请求（`submitAuth('logout')`，而 `submitAuth` 没有参数）；Small 服务动作的提示原来是字符串却按对象渲染，页面显示 `undefined: done`。
+- 验收：单测 138/138，新增「每个 tab 带真实数据渲染」「store 只通知变化的切片」「tab 各自成文件」三条；四门禁全绿。
+
+**下一步（阶段 3，可选）**
+
+- 服务端 `panelApi` 路由表化 + `/api/overview` 聚合接口（REQ-011）。

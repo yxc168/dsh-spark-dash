@@ -1,0 +1,512 @@
+/**
+ * Everything the panel does: the fetches, the writes, the jobs it polls.
+ *
+ * These used to be closures inside SparkPage, which is why a handler could only
+ * be reached from the tab body that happened to be built in the same scope. They
+ * are plain functions over the store now, so a tab calls the action it needs and
+ * nothing else has to know about it.
+ */
+import { api } from './core.js';
+import { store } from './state.js';
+
+/**
+ * Note text comes from the locale table, and the table is bound by the page when
+ * it renders (`t` is a prop, not a module). One setter keeps actions free of a
+ * translator argument in twenty signatures.
+ */
+let translate = (key) => key;
+export const setTranslator = (fn) => {
+  translate = typeof fn === 'function' ? fn : (key) => key;
+};
+
+const post = (path, body) =>
+  api(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? null : { body: JSON.stringify(body) }),
+  });
+
+const message = (error) => error?.message ?? String(error);
+
+const hostChoice = () => store.get('ui').hostChoice;
+/** The host the status view resolved, not the raw choice: the default can be a LAN alias this Mac cannot reach. */
+const resolvedHost = () => store.get('status').row?.host?.alias ?? hostChoice() ?? undefined;
+const query = (host) => (host ? `?host=${encodeURIComponent(host)}` : '');
+
+export const actions = {
+  /** The page's own navigation: tabs are store state, not local state. */
+  openTab(id) {
+    store.set('ui', { tab: id });
+  },
+
+  setAuthForm(patch) {
+    store.set('auth', { form: { ...store.get('auth').form, ...patch } });
+  },
+
+  setAuthMode(mode) {
+    store.set('auth', { mode, error: null });
+  },
+
+  setPwForm(patch) {
+    store.set('accounts', { pwForm: { ...store.get('accounts').pwForm, ...patch } });
+  },
+
+  setAdminForm(patch) {
+    store.set('accounts', { form: { ...store.get('accounts').form, ...patch } });
+  },
+
+  async loadStatus() {
+    store.set('status', { busy: true, error: null });
+    try {
+      let next = await api(`/spark-dash/api/status${query(hostChoice())}`);
+      // With no explicit choice, fall through the known hosts until one answers:
+      // the LAN alias is unreachable whenever this Mac is away from home, and an
+      // empty page would look like a broken plugin.
+      if (!hostChoice() && !next.ok) {
+        for (const choice of (next.hosts ?? []).slice(0, 4)) {
+          if (choice.alias === next.host?.alias) continue;
+          const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
+          if (candidate?.ok || candidate?.reachable) {
+            next = candidate;
+            store.set('ui', { hostChoice: choice.alias });
+            break;
+          }
+        }
+      }
+      store.set('status', { row: next, busy: false });
+      // Seed the write form with the endpoint that actually answers — the usual
+      // mistake is writing a LAN address that this Mac cannot reach.
+      if (next.endpoint) {
+        const form = store.get('agents').form;
+        store.set('agents', {
+          form: {
+            ...form,
+            baseURL: form.baseURL || next.endpoint.baseURL,
+            modelId: form.modelId || next.endpoint.model,
+            context: next.endpoint.contextLength || form.context,
+          },
+        });
+      }
+    } catch (e) {
+      store.set('status', { busy: false, error: message(e) });
+    }
+  },
+
+  /** Capabilities cost an extra round trip, so they load with the tab that shows them. */
+  async loadCapabilities() {
+    if (store.get('agents').caps) return;
+    try {
+      const res = await post('/spark-dash/api/capabilities', { host: resolvedHost() });
+      if (res?.ok) store.set('agents', { caps: res });
+    } catch {
+      /* the badges are a nicety; the tab still works without them */
+    }
+  },
+
+  async loadDashboard() {
+    try {
+      const res = await api(`/spark-dash/api/dashboard${query(resolvedHost())}`);
+      if (res.ok) store.set('dashboard', { data: res, error: null });
+      else store.set('dashboard', { error: res.error ?? 'cannot read the dashboard' });
+    } catch (e) {
+      store.set('dashboard', { error: message(e) });
+    }
+  },
+
+  async loadModels() {
+    store.set('models', { busy: true, error: null });
+    try {
+      const url = `/spark-dash/api/models${query(resolvedHost())}`;
+      // Keep the raw outcome visible: when this tab is empty, the one thing worth
+      // knowing is what the request actually returned.
+      const raw = await fetch(url, { headers: { Accept: 'application/json' } });
+      const text = await raw.text();
+      let rows = 0;
+      try {
+        rows = (JSON.parse(text)?.models ?? []).length;
+      } catch {
+        rows = -1;
+      }
+      store.set('models', { debug: `${url} → HTTP ${raw.status} · rows: ${rows} · ${text.slice(0, 160)}` });
+      let res = null;
+      try {
+        res = JSON.parse(text);
+      } catch {
+        res = null;
+      }
+      if (!res) {
+        store.set('models', { rows: [], busy: false, error: 'the server did not answer with JSON (see the line below)' });
+        return;
+      }
+      store.set('models', { rows: res.models ?? [], busy: false });
+      if (!res.ok && res.error) store.set('models', { error: res.error });
+    } catch (e) {
+      store.set('models', { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? 'Error'} · ${e?.message ?? e}` });
+    }
+  },
+
+  async switchModel(model) {
+    store.set('models', { switchAsk: null, switchJob: { state: 'running', stages: [] }, error: null });
+    try {
+      const res = await post('/spark-dash/api/switch', { host: resolvedHost(), id: model.id, model });
+      if (res.job) store.set('models', { switchJob: res.job });
+      if (!res.ok && res.error) store.set('models', { error: res.error });
+    } catch (e) {
+      store.set('models', { error: message(e), switchJob: null });
+    }
+  },
+
+  async updateModel(model, restart) {
+    store.set('models', { updateJob: { state: 'running', stages: [], modelId: model.id } });
+    try {
+      const res = await post('/spark-dash/api/update', { host: resolvedHost(), model, restart });
+      if (res.job) store.set('models', { updateJob: { ...res.job, modelId: model.id } });
+      if (!res.ok && res.error) store.set('models', { error: res.error });
+    } catch (e) {
+      store.set('models', { error: message(e), updateJob: null });
+    }
+  },
+
+  async askDelete(model) {
+    store.set('models', { delAsk: model.id, delPlan: null, delJob: null });
+    try {
+      const res = await post('/spark-dash/api/delete/plan', { host: resolvedHost(), model });
+      store.set('models', { delPlan: res });
+      if (!res.ok) store.set('models', { error: res.error ?? 'cannot inspect this model' });
+    } catch (e) {
+      store.set('models', { error: message(e) });
+    }
+  },
+
+  async deleteModel(model) {
+    store.set('models', { delJob: { state: 'running', stages: [] } });
+    try {
+      const res = await post('/spark-dash/api/delete', { host: resolvedHost(), model });
+      if (res.job) store.set('models', { delJob: res.job });
+      if (!res.ok && res.error) store.set('models', { error: res.error });
+    } catch (e) {
+      store.set('models', { error: message(e), delJob: null });
+    }
+  },
+
+  /** Follow a switch/update/delete job until it settles, then re-read what it changed. */
+  async pollSwitchJob(job) {
+    try {
+      const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+      store.set('models', { switchJob: res.job });
+      if (res.job?.state !== 'running') {
+        await actions.loadStatus();
+        await actions.loadModels();
+      }
+    } catch {
+      /* keep the last known stages */
+    }
+  },
+
+  async pollUpdateJob(job) {
+    try {
+      const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+      store.set('models', { updateJob: { ...res.job, modelId: job.modelId } });
+      if (res.job?.state !== 'running') {
+        await actions.loadModels();
+        await actions.loadDashboard();
+      }
+    } catch {
+      /* keep the last known stages */
+    }
+  },
+
+  async loadGateway() {
+    try {
+      const res = await api('/spark-dash/api/gateway');
+      store.set('gateway', { data: res.ok ? res : { ok: false, mode: 'unpaired', error: res.error }, error: null });
+    } catch (e) {
+      store.set('gateway', { data: { ok: false, mode: 'unpaired', error: message(e) }, error: message(e) });
+    }
+  },
+
+  async loadUsage() {
+    try {
+      const res = await api('/spark-dash/api/usage');
+      if (res?.ok) store.set('usage', { data: res, error: null });
+      else store.set('usage', { error: res?.error ?? 'cannot read usage' });
+    } catch (e) {
+      store.set('usage', { error: message(e) });
+    }
+  },
+
+  async loadAuth() {
+    try {
+      const res = await api('/spark-dash/api/auth');
+      store.set('auth', { session: res.ok ? res : null });
+    } catch {
+      store.set('auth', { session: null });
+    }
+  },
+
+  async submitAuth() {
+    const { mode, form } = store.get('auth');
+    store.set('auth', { busy: true, error: null });
+    try {
+      const res = await post('/spark-dash/api/auth', { action: mode, username: form.username, password: form.password });
+      if (!res.ok) {
+        store.set('auth', { busy: false, error: res.error ?? translate('loginFailed') });
+        return;
+      }
+      if (res.pending) {
+        store.set('auth', { busy: false, mode: 'login', form: { username: '', password: '' }, note: translate('pendingNote') });
+        return;
+      }
+      store.set('auth', { busy: false, form: { username: '', password: '' }, note: null });
+      await actions.loadAuth();
+      await actions.loadStatus();
+      await actions.checkPlugin();
+    } catch (e) {
+      store.set('auth', { busy: false, error: message(e) });
+    }
+  },
+
+  async signOut() {
+    await post('/spark-dash/api/auth', { action: 'logout' }).catch(() => null);
+    await actions.loadAuth();
+  },
+
+  async loadAccounts() {
+    const call = (op, args = {}) => post('/spark-dash/api/admin', { op, args });
+    const [acc, ses] = await Promise.all([call('accounts', { action: 'list' }), call('sessions', { action: 'list' })]);
+    store.set('accounts', { rows: acc.accounts ?? [], sessions: ses.sessions ?? [] });
+    if (!acc.ok && acc.error) store.set('accounts', { note: { tone: 'bad', text: acc.error } });
+  },
+
+  async accountAct(op, args) {
+    store.set('accounts', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', { op, args });
+      if (!res.ok) store.set('accounts', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else if (args.action === 'create') {
+        store.set('accounts', { note: { tone: 'ok', text: `邀请码 ${res.code}（${res.expiresInHours} 小时内有效）` } });
+      }
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('accounts', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async changeMyPassword() {
+    const { pwForm } = store.get('accounts');
+    store.set('accounts', { pwNote: null });
+    try {
+      const res = await post('/spark-dash/api/auth', { action: 'password', current: pwForm.current, next: pwForm.next });
+      store.set('accounts', {
+        pwNote: res.ok ? { tone: 'ok', text: translate('passwordChanged') } : { tone: 'bad', text: res.error ?? 'failed' },
+      });
+      if (res.ok) store.set('accounts', { pwForm: { current: '', next: '' } });
+    } catch (e) {
+      store.set('accounts', { pwNote: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async sendFeedback(summary) {
+    const status = store.get('status');
+    const agents = store.get('agents');
+    const plugin = store.get('plugin');
+    store.set('feedback', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/feedback', {
+        summary,
+        error: status.error ?? null,
+        agentResult: agents.result,
+        // the upgrade outcome lives in a small note, and that is exactly the text
+        // a "the update failed" report needs
+        pluginNote: plugin.note?.text ?? null,
+        pluginInfo: plugin.info
+          ? { running: plugin.info.running, latest: plugin.info.latest, newer: plugin.info.newer, error: plugin.info.error ?? null }
+          : null,
+        userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
+      });
+      store.set('feedback', {
+        busy: false,
+        note: res.ok ? { tone: 'ok', text: `${translate('feedbackSent')}: ${res.id}` } : { tone: 'bad', text: res.error ?? 'failed' },
+      });
+    } catch (e) {
+      store.set('feedback', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async restartApp(force) {
+    store.set('ui', { restartNote: null });
+    try {
+      const res = await post('/spark-dash/api/restart', { confirm: true, force: Boolean(force) });
+      if (res.ok) store.set('ui', { restartOpen: false, restartNote: { tone: 'ok', text: translate('restarting') } });
+      else if (res.running) {
+        store.set('ui', { restartRunning: res.running, restartNote: { tone: 'bad', text: `${res.running} ${translate('restartRunning')}` } });
+      } else store.set('ui', { restartNote: { tone: 'bad', text: res.error ?? 'failed' } });
+    } catch (e) {
+      store.set('ui', { restartNote: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async loadFeedback() {
+    try {
+      const res = await api('/spark-dash/api/feedback/list');
+      store.set('feedback', { list: res.ok ? res.reports ?? [] : [] });
+    } catch {
+      store.set('feedback', { list: [] });
+    }
+  },
+
+  async checkPlugin() {
+    try {
+      const res = await api('/spark-dash/api/plugin');
+      store.set('plugin', { info: res });
+    } catch (e) {
+      store.set('plugin', { info: { ok: false, error: message(e) } });
+    }
+  },
+
+  async applyPluginUpdate() {
+    store.set('plugin', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/plugin/apply');
+      if (res.ok) {
+        store.set('plugin', {
+          busy: false,
+          note: { tone: 'ok', text: `${translate('updateDone')} · ${res.from} → ${res.to}` },
+        });
+        await actions.checkPlugin();
+      } else {
+        store.set('plugin', { busy: false, note: { tone: 'bad', text: `${translate('error')}: ${res.error}` } });
+      }
+    } catch (e) {
+      store.set('plugin', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async rollbackPlugin() {
+    store.set('plugin', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/plugin/rollback');
+      store.set('plugin', {
+        busy: false,
+        note: res.ok ? { tone: 'ok', text: `${translate('rollbackDone')} → v${res.restored}` } : { tone: 'bad', text: res.error ?? '' },
+      });
+      await actions.checkPlugin();
+    } catch (e) {
+      store.set('plugin', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async loadServices() {
+    store.set('services', { busy: 'load', error: null });
+    try {
+      const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
+      store.set('services', { rows: res.services ?? [], busy: null });
+      if (!res.ok && res.error) store.set('services', { error: res.error });
+    } catch (e) {
+      store.set('services', { busy: null, error: message(e) });
+    }
+  },
+
+  async serviceAct(service, action) {
+    store.set('services', { busy: `${service.id}:${action}`, error: null });
+    try {
+      const res = await post('/spark-dash/api/services/action', { host: resolvedHost(), service, action });
+      const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
+      store.set('services', { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? 'action failed' });
+      await actions.loadServices();
+    } catch (e) {
+      store.set('services', { busy: null, error: message(e) });
+    }
+  },
+
+  async loadBenchHistory() {
+    try {
+      const res = await api('/spark-dash/api/bench');
+      store.set('bench', { history: res.history ?? [] });
+    } catch {
+      /* history is a nicety; a failure must not blank the page */
+    }
+  },
+
+  async runBench() {
+    store.set('bench', { busy: true, error: null });
+    try {
+      const res = await post('/spark-dash/api/bench', { host: resolvedHost(), contextTokens: 131072 });
+      if (!res.ok) store.set('bench', { busy: false, error: res.error ?? 'measurement failed' });
+      else store.set('bench', { busy: false, run: res.run, ...(res.history ? { history: res.history } : null) });
+      if (!res.history) await actions.loadBenchHistory();
+    } catch (e) {
+      store.set('bench', { busy: false, error: message(e) });
+    }
+  },
+
+  async checkPlan(kind = 'llm') {
+    store.set('deploy', { planKind: kind, planBusy: true, plan: null });
+    store.set('status', { error: null });
+    try {
+      const res = await post('/spark-dash/api/deploy/plan', { host: resolvedHost(), url: store.get('deploy').url, kind });
+      store.set('deploy', { plan: res, planBusy: false });
+      if (!res.ok && res.error) store.set('status', { error: res.error });
+    } catch (e) {
+      store.set('deploy', { planBusy: false });
+      store.set('status', { error: message(e) });
+    }
+  },
+
+  async startDeploy(kind = 'llm') {
+    store.set('deploy', { planKind: kind, jobBusy: true });
+    store.set('status', { error: null });
+    try {
+      const res = await post('/spark-dash/api/deploy', { host: resolvedHost(), url: store.get('deploy').url, kind });
+      if (res.job) store.set('deploy', { job: { ...res.job, stages: res.job.stages ?? [] } });
+      if (!res.ok && res.error) store.set('status', { error: res.error });
+    } catch (e) {
+      store.set('status', { error: message(e) });
+    } finally {
+      store.set('deploy', { jobBusy: false });
+    }
+  },
+
+  async pollDeployJob(job) {
+    try {
+      const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
+      store.set('deploy', { job: res.job });
+    } catch {
+      /* keep the last known stage list */
+    }
+  },
+
+  /** Write the endpoint into the local agents (member: their own DSH). */
+  async writeAgents(action, override = {}) {
+    const form = store.get('agents').form;
+    const caps = store.get('agents').caps ?? store.get('status').row?.capabilities;
+    store.set('agents', { busy: action });
+    store.set('status', { error: null });
+    try {
+      const res = await post('/spark-dash/api/agents', {
+        action,
+        host: resolvedHost(),
+        baseURL: override.baseURL ?? form.baseURL,
+        modelId: override.modelId ?? form.modelId,
+        context: override.context ?? (Number(form.context) || undefined),
+        alias: override.alias ?? (form.alias || undefined),
+        modalities: caps?.modalities,
+      });
+      store.set('agents', { result: res, busy: null });
+      if (!res.ok && res.error) store.set('status', { error: res.error });
+      await actions.loadStatus();
+    } catch (e) {
+      store.set('agents', { busy: null });
+      store.set('status', { error: message(e) });
+    }
+  },
+
+  /** Every data source the page shows, so a new tab cannot be added without being loaded when the page opens. */
+  loadAll() {
+    void actions.loadStatus();
+    void actions.loadBenchHistory();
+    void actions.loadModels();
+    void actions.loadServices();
+    void actions.loadDashboard();
+  },
+};

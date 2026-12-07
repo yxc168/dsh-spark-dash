@@ -6,12 +6,10 @@
   }
   var getReact = () => React;
   var h = (...args) => React.createElement(...args);
-  var useCallback = (...args) => React.useCallback(...args);
   var useEffect = (...args) => React.useEffect(...args);
-  var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.24.0";
+  var BUNDLE = "0.25.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -31,6 +29,13 @@
   var tps = (value) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "\u2014";
   var secs = (ms) => typeof ms === "number" && Number.isFinite(ms) ? `${(ms / 1e3).toFixed(1)}s` : "\u2014";
   var kb = (n) => typeof n === "number" ? `${Math.round(n / 1024)}K` : "\u2014";
+  var bigNumber = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "\u2014";
+    if (n >= 1e8) return `${(n / 1e8).toFixed(1)} \u4EBF`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(0)} \u4E07`;
+    return String(Math.round(n));
+  };
   async function api(path, options) {
     const res = await fetch(path, { headers: { Accept: "application/json" }, ...options ?? {} });
     const json = await res.json().catch(() => null);
@@ -702,6 +707,33 @@
       ([label, value]) => h("div", { key: label, style: S.row }, h("span", { style: S.key }, label), h("span", { style: S.mono }, String(value)))
     )
   );
+  function Field({ label, value, onChange, type = "text" }) {
+    return h(
+      "label",
+      { style: S.field },
+      h("span", { style: S.label }, label),
+      h("input", {
+        type,
+        value: value ?? "",
+        onChange: (event) => onChange(event.target.value),
+        className: "sd-input",
+        style: S.input,
+        spellCheck: false
+      })
+    );
+  }
+  var jobDot = (state) => ({
+    ...S.dot(state !== "failed"),
+    background: state === "running" ? C.warn : state === "done" ? C.okc : C.bad
+  });
+  var stages = (list, max = 160) => (list ?? []).map(
+    (stage, index) => h(
+      "div",
+      { key: `${stage.name}-${index}`, style: S.row },
+      h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`),
+      h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, max))
+    )
+  );
   function PanelBoundary({ children, t }) {
     const Component = getReact()?.Component;
     if (!Component) return children;
@@ -1019,6 +1051,1388 @@
   };
   var permits = (viewer, need) => (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
 
+  // src/client/state.js
+  var initialState = {
+    /** `/api/gateway` answer: this machine is the owner's, a member's, or unpaired. */
+    gateway: { data: null, error: null },
+    /** The machine: `/api/status`, whose host answered, and the write form seed. */
+    status: { row: null, busy: false, error: null },
+    /** Live dashboard (/api/dashboard), polled at sparkDash's collection cadence. */
+    dashboard: { data: null, error: null },
+    /** Recipes and the jobs that switch, update or remove them. */
+    models: {
+      rows: [],
+      busy: false,
+      error: null,
+      debug: null,
+      switchAsk: null,
+      switchJob: null,
+      updateJob: null,
+      delAsk: null,
+      delPlan: null,
+      delJob: null
+    },
+    /** Small services (OCR, gateways) and the notes their actions return. */
+    services: { rows: [], busy: null, error: null, note: null },
+    /** Writing the endpoint into the local agents. */
+    agents: { form: { baseURL: "", modelId: "", context: 262144, alias: "" }, result: null, busy: null, caps: null },
+    /** Deploying a new recipe from a GitHub link. */
+    deploy: { url: "", plan: null, planBusy: false, planKind: "llm", job: null, jobBusy: false },
+    /** The 128K benchmark and its history. */
+    bench: { run: null, history: [], busy: false, error: null },
+    /** Gateway usage: engine totals and this account's own numbers. */
+    usage: { data: null, error: null },
+    /** Account: session, login/register form, and the notes both produce. */
+    auth: { session: null, mode: "login", form: { username: "", password: "" }, busy: false, error: null, note: null },
+    /** Admin: pending approvals, the account list and signed-in devices. */
+    accounts: {
+      rows: [],
+      sessions: [],
+      form: { username: "", password: "" },
+      note: null,
+      pwForm: { current: "", next: "" },
+      pwNote: null
+    },
+    /** Feedback reports. */
+    feedback: { list: [], open: false, text: "", busy: false, note: null },
+    /** Plugin version and the update/rollback actions. */
+    plugin: { info: null, busy: false, note: null },
+    /** Shell state: which tab, which host, which dialog is open. */
+    ui: { tab: "overview", hostChoice: null, restartOpen: false, restartRunning: 0, restartNote: null }
+  };
+  var clone = (value) => typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
+  function createStore(initial) {
+    let slices = clone(initial);
+    const listeners2 = /* @__PURE__ */ new Map();
+    const channels = /* @__PURE__ */ new Map();
+    const emit = (name) => {
+      for (const fn of listeners2.get(name) ?? []) fn();
+    };
+    const subscribe2 = (name, fn) => {
+      if (!listeners2.has(name)) listeners2.set(name, /* @__PURE__ */ new Set());
+      listeners2.get(name).add(fn);
+      return () => listeners2.get(name)?.delete(fn);
+    };
+    return {
+      get: (name) => slices[name],
+      /** Stable identity per slice, which `useSyncExternalStore` requires. */
+      channel(name) {
+        if (!channels.has(name)) channels.set(name, (fn) => subscribe2(name, fn));
+        return channels.get(name);
+      },
+      set(name, patch) {
+        const current = slices[name] ?? {};
+        slices[name] = typeof patch === "function" ? patch(current) : { ...current, ...patch };
+        emit(name);
+      },
+      replace(name, value) {
+        slices[name] = value;
+        emit(name);
+      },
+      /** Back to the initial state: one page, one store, and tests start clean. */
+      reset() {
+        slices = clone(initial);
+        for (const name of listeners2.keys()) emit(name);
+      }
+    };
+  }
+  var store = createStore(initialState);
+  var useSlice = (name) => useSyncExternalStore(store.channel(name), () => store.get(name), () => store.get(name));
+
+  // src/client/actions.js
+  var translate = (key) => key;
+  var setTranslator = (fn) => {
+    translate = typeof fn === "function" ? fn : (key) => key;
+  };
+  var post = (path, body) => api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    ...body === void 0 ? null : { body: JSON.stringify(body) }
+  });
+  var message = (error) => error?.message ?? String(error);
+  var hostChoice = () => store.get("ui").hostChoice;
+  var resolvedHost = () => store.get("status").row?.host?.alias ?? hostChoice() ?? void 0;
+  var query = (host) => host ? `?host=${encodeURIComponent(host)}` : "";
+  var actions = {
+    /** The page's own navigation: tabs are store state, not local state. */
+    openTab(id) {
+      store.set("ui", { tab: id });
+    },
+    setAuthForm(patch) {
+      store.set("auth", { form: { ...store.get("auth").form, ...patch } });
+    },
+    setAuthMode(mode) {
+      store.set("auth", { mode, error: null });
+    },
+    setPwForm(patch) {
+      store.set("accounts", { pwForm: { ...store.get("accounts").pwForm, ...patch } });
+    },
+    setAdminForm(patch) {
+      store.set("accounts", { form: { ...store.get("accounts").form, ...patch } });
+    },
+    async loadStatus() {
+      store.set("status", { busy: true, error: null });
+      try {
+        let next = await api(`/spark-dash/api/status${query(hostChoice())}`);
+        if (!hostChoice() && !next.ok) {
+          for (const choice of (next.hosts ?? []).slice(0, 4)) {
+            if (choice.alias === next.host?.alias) continue;
+            const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
+            if (candidate?.ok || candidate?.reachable) {
+              next = candidate;
+              store.set("ui", { hostChoice: choice.alias });
+              break;
+            }
+          }
+        }
+        store.set("status", { row: next, busy: false });
+        if (next.endpoint) {
+          const form = store.get("agents").form;
+          store.set("agents", {
+            form: {
+              ...form,
+              baseURL: form.baseURL || next.endpoint.baseURL,
+              modelId: form.modelId || next.endpoint.model,
+              context: next.endpoint.contextLength || form.context
+            }
+          });
+        }
+      } catch (e) {
+        store.set("status", { busy: false, error: message(e) });
+      }
+    },
+    /** Capabilities cost an extra round trip, so they load with the tab that shows them. */
+    async loadCapabilities() {
+      if (store.get("agents").caps) return;
+      try {
+        const res = await post("/spark-dash/api/capabilities", { host: resolvedHost() });
+        if (res?.ok) store.set("agents", { caps: res });
+      } catch {
+      }
+    },
+    async loadDashboard() {
+      try {
+        const res = await api(`/spark-dash/api/dashboard${query(resolvedHost())}`);
+        if (res.ok) store.set("dashboard", { data: res, error: null });
+        else store.set("dashboard", { error: res.error ?? "cannot read the dashboard" });
+      } catch (e) {
+        store.set("dashboard", { error: message(e) });
+      }
+    },
+    async loadModels() {
+      store.set("models", { busy: true, error: null });
+      try {
+        const url = `/spark-dash/api/models${query(resolvedHost())}`;
+        const raw = await fetch(url, { headers: { Accept: "application/json" } });
+        const text = await raw.text();
+        let rows = 0;
+        try {
+          rows = (JSON.parse(text)?.models ?? []).length;
+        } catch {
+          rows = -1;
+        }
+        store.set("models", { debug: `${url} \u2192 HTTP ${raw.status} \xB7 rows: ${rows} \xB7 ${text.slice(0, 160)}` });
+        let res = null;
+        try {
+          res = JSON.parse(text);
+        } catch {
+          res = null;
+        }
+        if (!res) {
+          store.set("models", { rows: [], busy: false, error: "the server did not answer with JSON (see the line below)" });
+          return;
+        }
+        store.set("models", { rows: res.models ?? [], busy: false });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}` });
+      }
+    },
+    async switchModel(model) {
+      store.set("models", { switchAsk: null, switchJob: { state: "running", stages: [] }, error: null });
+      try {
+        const res = await post("/spark-dash/api/switch", { host: resolvedHost(), id: model.id, model });
+        if (res.job) store.set("models", { switchJob: res.job });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), switchJob: null });
+      }
+    },
+    async updateModel(model, restart) {
+      store.set("models", { updateJob: { state: "running", stages: [], modelId: model.id } });
+      try {
+        const res = await post("/spark-dash/api/update", { host: resolvedHost(), model, restart });
+        if (res.job) store.set("models", { updateJob: { ...res.job, modelId: model.id } });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), updateJob: null });
+      }
+    },
+    async askDelete(model) {
+      store.set("models", { delAsk: model.id, delPlan: null, delJob: null });
+      try {
+        const res = await post("/spark-dash/api/delete/plan", { host: resolvedHost(), model });
+        store.set("models", { delPlan: res });
+        if (!res.ok) store.set("models", { error: res.error ?? "cannot inspect this model" });
+      } catch (e) {
+        store.set("models", { error: message(e) });
+      }
+    },
+    async deleteModel(model) {
+      store.set("models", { delJob: { state: "running", stages: [] } });
+      try {
+        const res = await post("/spark-dash/api/delete", { host: resolvedHost(), model });
+        if (res.job) store.set("models", { delJob: res.job });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), delJob: null });
+      }
+    },
+    /** Follow a switch/update/delete job until it settles, then re-read what it changed. */
+    async pollSwitchJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+        store.set("models", { switchJob: res.job });
+        if (res.job?.state !== "running") {
+          await actions.loadStatus();
+          await actions.loadModels();
+        }
+      } catch {
+      }
+    },
+    async pollUpdateJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+        store.set("models", { updateJob: { ...res.job, modelId: job.modelId } });
+        if (res.job?.state !== "running") {
+          await actions.loadModels();
+          await actions.loadDashboard();
+        }
+      } catch {
+      }
+    },
+    async loadGateway() {
+      try {
+        const res = await api("/spark-dash/api/gateway");
+        store.set("gateway", { data: res.ok ? res : { ok: false, mode: "unpaired", error: res.error }, error: null });
+      } catch (e) {
+        store.set("gateway", { data: { ok: false, mode: "unpaired", error: message(e) }, error: message(e) });
+      }
+    },
+    async loadUsage() {
+      try {
+        const res = await api("/spark-dash/api/usage");
+        if (res?.ok) store.set("usage", { data: res, error: null });
+        else store.set("usage", { error: res?.error ?? "cannot read usage" });
+      } catch (e) {
+        store.set("usage", { error: message(e) });
+      }
+    },
+    async loadAuth() {
+      try {
+        const res = await api("/spark-dash/api/auth");
+        store.set("auth", { session: res.ok ? res : null });
+      } catch {
+        store.set("auth", { session: null });
+      }
+    },
+    async submitAuth() {
+      const { mode, form } = store.get("auth");
+      store.set("auth", { busy: true, error: null });
+      try {
+        const res = await post("/spark-dash/api/auth", { action: mode, username: form.username, password: form.password });
+        if (!res.ok) {
+          store.set("auth", { busy: false, error: res.error ?? translate("loginFailed") });
+          return;
+        }
+        if (res.pending) {
+          store.set("auth", { busy: false, mode: "login", form: { username: "", password: "" }, note: translate("pendingNote") });
+          return;
+        }
+        store.set("auth", { busy: false, form: { username: "", password: "" }, note: null });
+        await actions.loadAuth();
+        await actions.loadStatus();
+        await actions.checkPlugin();
+      } catch (e) {
+        store.set("auth", { busy: false, error: message(e) });
+      }
+    },
+    async signOut() {
+      await post("/spark-dash/api/auth", { action: "logout" }).catch(() => null);
+      await actions.loadAuth();
+    },
+    async loadAccounts() {
+      const call = (op, args = {}) => post("/spark-dash/api/admin", { op, args });
+      const [acc, ses] = await Promise.all([call("accounts", { action: "list" }), call("sessions", { action: "list" })]);
+      store.set("accounts", { rows: acc.accounts ?? [], sessions: ses.sessions ?? [] });
+      if (!acc.ok && acc.error) store.set("accounts", { note: { tone: "bad", text: acc.error } });
+    },
+    async accountAct(op, args) {
+      store.set("accounts", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", { op, args });
+        if (!res.ok) store.set("accounts", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else if (args.action === "create") {
+          store.set("accounts", { note: { tone: "ok", text: `\u9080\u8BF7\u7801 ${res.code}\uFF08${res.expiresInHours} \u5C0F\u65F6\u5185\u6709\u6548\uFF09` } });
+        }
+        await actions.loadAccounts();
+      } catch (e) {
+        store.set("accounts", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async changeMyPassword() {
+      const { pwForm } = store.get("accounts");
+      store.set("accounts", { pwNote: null });
+      try {
+        const res = await post("/spark-dash/api/auth", { action: "password", current: pwForm.current, next: pwForm.next });
+        store.set("accounts", {
+          pwNote: res.ok ? { tone: "ok", text: translate("passwordChanged") } : { tone: "bad", text: res.error ?? "failed" }
+        });
+        if (res.ok) store.set("accounts", { pwForm: { current: "", next: "" } });
+      } catch (e) {
+        store.set("accounts", { pwNote: { tone: "bad", text: message(e) } });
+      }
+    },
+    async sendFeedback(summary) {
+      const status = store.get("status");
+      const agents = store.get("agents");
+      const plugin = store.get("plugin");
+      store.set("feedback", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/feedback", {
+          summary,
+          error: status.error ?? null,
+          agentResult: agents.result,
+          // the upgrade outcome lives in a small note, and that is exactly the text
+          // a "the update failed" report needs
+          pluginNote: plugin.note?.text ?? null,
+          pluginInfo: plugin.info ? { running: plugin.info.running, latest: plugin.info.latest, newer: plugin.info.newer, error: plugin.info.error ?? null } : null,
+          userAgent: typeof navigator !== "undefined" && navigator.userAgent || ""
+        });
+        store.set("feedback", {
+          busy: false,
+          note: res.ok ? { tone: "ok", text: `${translate("feedbackSent")}: ${res.id}` } : { tone: "bad", text: res.error ?? "failed" }
+        });
+      } catch (e) {
+        store.set("feedback", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async restartApp(force) {
+      store.set("ui", { restartNote: null });
+      try {
+        const res = await post("/spark-dash/api/restart", { confirm: true, force: Boolean(force) });
+        if (res.ok) store.set("ui", { restartOpen: false, restartNote: { tone: "ok", text: translate("restarting") } });
+        else if (res.running) {
+          store.set("ui", { restartRunning: res.running, restartNote: { tone: "bad", text: `${res.running} ${translate("restartRunning")}` } });
+        } else store.set("ui", { restartNote: { tone: "bad", text: res.error ?? "failed" } });
+      } catch (e) {
+        store.set("ui", { restartNote: { tone: "bad", text: message(e) } });
+      }
+    },
+    async loadFeedback() {
+      try {
+        const res = await api("/spark-dash/api/feedback/list");
+        store.set("feedback", { list: res.ok ? res.reports ?? [] : [] });
+      } catch {
+        store.set("feedback", { list: [] });
+      }
+    },
+    async checkPlugin() {
+      try {
+        const res = await api("/spark-dash/api/plugin");
+        store.set("plugin", { info: res });
+      } catch (e) {
+        store.set("plugin", { info: { ok: false, error: message(e) } });
+      }
+    },
+    async applyPluginUpdate() {
+      store.set("plugin", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/plugin/apply");
+        if (res.ok) {
+          store.set("plugin", {
+            busy: false,
+            note: { tone: "ok", text: `${translate("updateDone")} \xB7 ${res.from} \u2192 ${res.to}` }
+          });
+          await actions.checkPlugin();
+        } else {
+          store.set("plugin", { busy: false, note: { tone: "bad", text: `${translate("error")}: ${res.error}` } });
+        }
+      } catch (e) {
+        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async rollbackPlugin() {
+      store.set("plugin", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/plugin/rollback");
+        store.set("plugin", {
+          busy: false,
+          note: res.ok ? { tone: "ok", text: `${translate("rollbackDone")} \u2192 v${res.restored}` } : { tone: "bad", text: res.error ?? "" }
+        });
+        await actions.checkPlugin();
+      } catch (e) {
+        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async loadServices() {
+      store.set("services", { busy: "load", error: null });
+      try {
+        const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
+        store.set("services", { rows: res.services ?? [], busy: null });
+        if (!res.ok && res.error) store.set("services", { error: res.error });
+      } catch (e) {
+        store.set("services", { busy: null, error: message(e) });
+      }
+    },
+    async serviceAct(service, action) {
+      store.set("services", { busy: `${service.id}:${action}`, error: null });
+      try {
+        const res = await post("/spark-dash/api/services/action", { host: resolvedHost(), service, action });
+        const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
+        store.set("services", { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? "action failed" });
+        await actions.loadServices();
+      } catch (e) {
+        store.set("services", { busy: null, error: message(e) });
+      }
+    },
+    async loadBenchHistory() {
+      try {
+        const res = await api("/spark-dash/api/bench");
+        store.set("bench", { history: res.history ?? [] });
+      } catch {
+      }
+    },
+    async runBench() {
+      store.set("bench", { busy: true, error: null });
+      try {
+        const res = await post("/spark-dash/api/bench", { host: resolvedHost(), contextTokens: 131072 });
+        if (!res.ok) store.set("bench", { busy: false, error: res.error ?? "measurement failed" });
+        else store.set("bench", { busy: false, run: res.run, ...res.history ? { history: res.history } : null });
+        if (!res.history) await actions.loadBenchHistory();
+      } catch (e) {
+        store.set("bench", { busy: false, error: message(e) });
+      }
+    },
+    async checkPlan(kind = "llm") {
+      store.set("deploy", { planKind: kind, planBusy: true, plan: null });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/deploy/plan", { host: resolvedHost(), url: store.get("deploy").url, kind });
+        store.set("deploy", { plan: res, planBusy: false });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+      } catch (e) {
+        store.set("deploy", { planBusy: false });
+        store.set("status", { error: message(e) });
+      }
+    },
+    async startDeploy(kind = "llm") {
+      store.set("deploy", { planKind: kind, jobBusy: true });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/deploy", { host: resolvedHost(), url: store.get("deploy").url, kind });
+        if (res.job) store.set("deploy", { job: { ...res.job, stages: res.job.stages ?? [] } });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+      } catch (e) {
+        store.set("status", { error: message(e) });
+      } finally {
+        store.set("deploy", { jobBusy: false });
+      }
+    },
+    async pollDeployJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
+        store.set("deploy", { job: res.job });
+      } catch {
+      }
+    },
+    /** Write the endpoint into the local agents (member: their own DSH). */
+    async writeAgents(action, override = {}) {
+      const form = store.get("agents").form;
+      const caps = store.get("agents").caps ?? store.get("status").row?.capabilities;
+      store.set("agents", { busy: action });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/agents", {
+          action,
+          host: resolvedHost(),
+          baseURL: override.baseURL ?? form.baseURL,
+          modelId: override.modelId ?? form.modelId,
+          context: override.context ?? (Number(form.context) || void 0),
+          alias: override.alias ?? (form.alias || void 0),
+          modalities: caps?.modalities
+        });
+        store.set("agents", { result: res, busy: null });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+        await actions.loadStatus();
+      } catch (e) {
+        store.set("agents", { busy: null });
+        store.set("status", { error: message(e) });
+      }
+    },
+    /** Every data source the page shows, so a new tab cannot be added without being loaded when the page opens. */
+    loadAll() {
+      void actions.loadStatus();
+      void actions.loadBenchHistory();
+      void actions.loadModels();
+      void actions.loadServices();
+      void actions.loadDashboard();
+    }
+  };
+
+  // src/client/tabs/account.js
+  var noteLine = (note, style) => note ? h("div", { style: { ...style ?? {}, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
+  function SessionsSection({ t, accounts, actions: actions2 }) {
+    return sectionEl(
+      t("signedInDevices"),
+      accounts.sessions.length === 0 ? h("div", { style: S.dim }, t("noSessions")) : h(
+        "table",
+        { style: S.table },
+        h("thead", null, h("tr", null, [t("account"), t("deviceName"), t("expires"), t("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+        h(
+          "tbody",
+          null,
+          accounts.sessions.map(
+            (row, index) => h(
+              "tr",
+              { key: `${row.account ?? "x"}-${index}` },
+              h("td", { style: S.td }, h("span", { style: S.mono }, row.account ?? "\u2014")),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, row.deviceId ?? "\u2014")),
+              h("td", { style: S.td }, h("span", { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1e3).toLocaleDateString() : "\u2014")),
+              h("td", { style: S.td }, h("span", { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1e3).toLocaleString() : "\u2014")),
+              h(
+                "td",
+                { style: S.td },
+                h(
+                  "button",
+                  { type: "button", style: S.btn, onClick: () => void actions2.accountAct("sessions", { action: "revoke", username: row.account }) },
+                  t("kickOff")
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+  function PasswordSection({ t, accounts, actions: actions2, session }) {
+    if (!session?.ok) return null;
+    return sectionEl(
+      t("changePassword"),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+        h(PasswordField, {
+          label: t("currentPassword"),
+          value: accounts.pwForm.current,
+          onChange: (value) => actions2.setPwForm({ current: value }),
+          t,
+          styles: S
+        }),
+        h(PasswordField, {
+          label: t("newPassword"),
+          value: accounts.pwForm.next,
+          onChange: (value) => actions2.setPwForm({ next: value }),
+          t,
+          styles: S
+        }),
+        h("button", { type: "button", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
+      ),
+      noteLine(accounts.pwNote, { marginTop: 6 })
+    );
+  }
+  function SignInSection({ t, auth, actions: actions2 }) {
+    return sectionEl(
+      t("signIn"),
+      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, "\u8FD9\u53F0\u673A\u5668\u5DF2\u6709\u7BA1\u7406\u5458\u4EE4\u724C\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7BA1\u7406\uFF1B\u767B\u5F55\u540E\u6539\u7528\u4F60\u7684\u8D26\u53F7\u8EAB\u4EFD\uFF08\u4F1A\u8BDD 30 \u5929\uFF09\u3002"),
+      h(Field, { label: t("username"), value: auth.form.username, onChange: (value) => actions2.setAuthForm({ username: value }) }),
+      h(PasswordField, {
+        label: t("password"),
+        value: auth.form.password,
+        onChange: (value) => actions2.setAuthForm({ password: value }),
+        t,
+        styles: S
+      }),
+      auth.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, auth.error) : null,
+      auth.note ? h("div", { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, auth.note) : null,
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+        h("button", { type: "button", style: S.primary, disabled: auth.busy, onClick: () => void actions2.submitAuth() }, auth.mode === "login" ? t("signIn") : t("signUp")),
+        h(
+          "button",
+          { type: "button", style: S.btn, onClick: () => actions2.setAuthMode(auth.mode === "login" ? "register" : "login") },
+          auth.mode === "login" ? t("signUp") : t("signIn")
+        )
+      )
+    );
+  }
+  function MemberAccountBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const auth = useSlice("auth");
+    const accounts = useSlice("accounts");
+    const usage = useSlice("usage").data;
+    return h(
+      "div",
+      null,
+      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
+      sectionEl(
+        t("account"),
+        h(
+          "div",
+          { style: { ...S.dim, marginBottom: 6, fontSize: 12 } },
+          `${t("signedInAs")}\uFF1A${auth.session?.session?.username ?? "\u2014"}\uFF08${auth.session?.session?.role ?? "member"}\uFF09`
+        ),
+        h(
+          "div",
+          { style: { ...S.mono, marginBottom: 10, fontSize: 12 } },
+          `${t("tokensMine")}\uFF1Aprompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${t("requests")} ${usage?.account?.usage?.requests ?? 0}`
+        ),
+        h(PasswordSection, { t, accounts, actions: actions2, session: auth.session }),
+        // This button used to post a *login* with empty credentials: it passed a
+        // "logout" argument to an action that took none. Signing out is its own
+        // action now.
+        h("button", { type: "button", style: { ...S.btn, marginTop: 8 }, onClick: () => void actions2.signOut() }, t("signOut"))
+      ),
+      h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
+    );
+  }
+  function AdminAccountBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const auth = useSlice("auth");
+    const accounts = useSlice("accounts");
+    const feedback = useSlice("feedback");
+    const section = sectionEl;
+    const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
+    return h(
+      "div",
+      null,
+      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
+      auth.session?.ok ? h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, `${t("signedInAs")}\uFF1A${auth.session.session.username}\uFF08${auth.session.session.role}\uFF09`) : h(SignInSection, { t, auth, actions: actions2 }),
+      section(
+        t("pendingList"),
+        pending.length === 0 ? h("div", { style: S.dim }, t("noPending")) : h(
+          "div",
+          null,
+          pending.map(
+            (row) => h(
+              "div",
+              { key: row.username, style: { display: "flex", gap: 10, alignItems: "center", padding: "6px 0" } },
+              h("span", { style: S.mono }, row.username),
+              h("span", { style: { ...S.dim, fontSize: 11 } }, row.createdAt ? new Date(row.createdAt * 1e3).toLocaleString() : ""),
+              h("span", { style: { flex: 1 } }),
+              h(
+                "button",
+                { type: "button", style: { ...S.primary, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username }) },
+                t("approve")
+              ),
+              h(
+                "button",
+                { type: "button", style: { ...S.btn, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username }) },
+                t("reject")
+              )
+            )
+          )
+        )
+      ),
+      section(
+        t("accounts"),
+        h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, [t("username"), t("role"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            (accounts.rows ?? []).filter((row) => row.status !== "pending").map(
+              (row) => h(
+                "tr",
+                { key: row.username },
+                h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
+                h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
+                h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
+                h(
+                  "td",
+                  { style: { ...S.td, whiteSpace: "nowrap" } },
+                  row.role === "admin" ? h("span", { style: S.dim }, "\u2014") : h(
+                    "button",
+                    {
+                      type: "button",
+                      style: { ...S.btn, marginRight: 6 },
+                      onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
+                    },
+                    row.status === "active" ? t("disable") : t("enable")
+                  ),
+                  row.role === "admin" ? null : h(
+                    "button",
+                    { type: "button", style: { ...S.btn }, onClick: () => void actions2.accountAct("accounts", { action: "delete", username: row.username }) },
+                    t("deleteAccount")
+                  )
+                )
+              )
+            )
+          )
+        )
+      ),
+      h(SessionsSection, { t, accounts, actions: actions2 }),
+      section(
+        t("feedbackList"),
+        (feedback.list ?? []).length === 0 ? h("div", { style: S.dim }, t("noFeedback")) : h(
+          "div",
+          null,
+          feedback.list.map(
+            (row) => h(
+              "div",
+              { key: row.id, style: { marginBottom: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(0,0,0,0.03)", fontSize: 11 } },
+              h("div", { style: S.mono }, `${row.at} \xB7 ${row.account ?? "\u672A\u767B\u5F55"} \xB7 ${row.id}`),
+              h("div", { style: S.dim }, `${(row.payload?.summary ?? "").slice(0, 80)}${row.payload?.error ? ` \u2014 ${String(row.payload.error).slice(0, 120)}` : ""}`)
+            )
+          )
+        )
+      ),
+      section(
+        t("createAdmin"),
+        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("createAdminHint")),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h(Field, { label: t("username"), value: accounts.form.username, onChange: (value) => actions2.setAdminForm({ username: value }) }),
+          h(PasswordField, {
+            label: t("password"),
+            value: accounts.form.password,
+            onChange: (value) => actions2.setAdminForm({ password: value }),
+            t,
+            styles: S
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              style: S.primary,
+              onClick: async () => {
+                await actions2.accountAct("accounts", { action: "create-admin", username: accounts.form.username, password: accounts.form.password });
+                actions2.setAdminForm({ username: "", password: "" });
+              }
+            },
+            t("createAdmin")
+          )
+        ),
+        noteLine(accounts.note, { marginTop: 6 })
+      ),
+      h(PasswordSection, { t, accounts, actions: actions2, session: auth.session })
+    );
+  }
+  function AccountBody({ ctx }) {
+    return ctx.viewer.member ? h(MemberAccountBody, { ctx }) : h(AdminAccountBody, { ctx });
+  }
+  var ACCOUNT = {
+    id: "accounts",
+    // Reached from the account chip, never from the tab rail.
+    needs: null,
+    label: (t) => t("account"),
+    enter: (ctx) => {
+      void ctx.actions.loadAccounts();
+      void ctx.actions.loadFeedback();
+    },
+    render: (ctx) => h(AccountBody, { ctx })
+  };
+
+  // src/client/tabs/agents.js
+  function AgentsBody({ ctx }) {
+    const { t, actions: actions2, viewer } = ctx;
+    const agents = useSlice("agents");
+    const models = useSlice("models").rows;
+    const status = useSlice("status").row;
+    const section = sectionEl;
+    const llm = models.filter((model) => model.kind !== "small");
+    const baseURL = status?.endpoint?.baseURL ?? agents.form.baseURL;
+    const writeModel = (model) => actions2.writeAgents("write", {
+      modelId: model.servedModelName ?? model.id,
+      baseURL,
+      context: model.contextLength ?? void 0
+    });
+    return h(
+      "div",
+      null,
+      section(
+        t("agentsPick"),
+        h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
+        llm.length === 0 ? h(
+          "div",
+          null,
+          h("div", { style: S.dim }, t("modelsEmpty")),
+          h(
+            "div",
+            { style: { marginTop: 8 } },
+            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels() }, t("refresh"))
+          )
+        ) : h(
+          CardGrid,
+          null,
+          llm.map((model) => {
+            const name = model.servedModelName ?? model.id;
+            const usable = Boolean(model.running) && Boolean(baseURL);
+            return h(Card, {
+              key: model.id ?? name,
+              label: name,
+              accent: usable ? C.brand : null,
+              sub: h("span", { style: { color: model.running ? C.okc : C.dim } }, model.running ? t("runningNow") : t("notRunning")),
+              footer: h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn sd-btn-primary",
+                  style: S.primary,
+                  disabled: !usable || agents.busy != null,
+                  title: usable ? t("writeToAgent") : t("switchFirst"),
+                  onClick: () => void writeModel(model)
+                },
+                agents.busy === "write" ? t("writing") : t("writeToAgent")
+              )
+            });
+          })
+        ),
+        agents.result ? h(
+          "div",
+          {
+            style: {
+              marginTop: 10,
+              fontSize: 12,
+              color: (agents.result.results ?? []).some((row) => row.status === "error") ? C.bad : C.okc
+            }
+          },
+          (agents.result.results ?? []).map((row) => `${row.agent} ${row.status === "error" ? "\u2717" : row.status === "noop" ? "\xB7" : "\u2713"}`).join("   "),
+          (agents.result.results ?? []).some((row) => row.status === "error") ? h("span", { style: { ...S.dim, marginLeft: 8 } }, (agents.result.results ?? []).find((row) => row.status === "error")?.error ?? "") : null
+        ) : null,
+        viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("agentsAutoNote")) : null
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
+        h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.writeAgents("remove"), disabled: agents.busy != null }, t("rollback"))
+      )
+    );
+  }
+  var AGENTS = {
+    id: "agents",
+    needs: "tab.agents",
+    label: (t) => t("tabAgents"),
+    /** Capability badges cost a round trip, so they load with this tab. */
+    enter: (ctx) => ctx.actions.loadCapabilities(),
+    render: (ctx) => h(AgentsBody, { ctx })
+  };
+
+  // src/client/tabs/bench.js
+  function BenchBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const bench = useSlice("bench");
+    const endpoint = useSlice("status").row?.endpoint;
+    const section = sectionEl;
+    const kv = kvRows;
+    return h(
+      "div",
+      null,
+      section(
+        t("tabBench"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 10, flexWrap: "wrap" } },
+          h(
+            "button",
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.runBench(), disabled: bench.busy || !endpoint },
+            bench.busy ? t("benchRunning") : t("benchRun")
+          ),
+          h("span", { style: S.dim }, t("benchHint"))
+        ),
+        bench.error ? h("div", { style: S.err }, `${t("error")}: ${bench.error}`) : null,
+        bench.run ? kv([
+          [
+            `${t("prefill")}`,
+            `${tps(bench.run.prefill?.tokensPerSecond)} tok/s \xB7 ${bench.run.prefill?.promptTokens ?? "?"} ${t("promptTokens")} (${t("requested")} ${bench.run.targetContextTokens}) \xB7 ${t("ttft")} ${secs(bench.run.prefill?.ttftMs)}`
+          ],
+          [`${t("decode")}`, `${tps(bench.run.decode?.tokensPerSecond)} tok/s \xB7 concurrency ${bench.run.decode?.concurrency ?? 1}`],
+          [t("model"), `${bench.run.model} @ ${bench.run.baseURL}`]
+        ]) : h("div", { style: S.dim }, t("benchEmpty"))
+      ),
+      bench.history.length > 0 ? section(
+        t("history"),
+        h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, [t("prefill"), t("decode"), t("context"), t("model"), "time"].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            bench.history.slice(0, 8).map(
+              (run) => h(
+                "tr",
+                { key: String(run.at) },
+                h("td", { style: S.td }, `${tps(run.prefill?.tokensPerSecond)} tok/s`),
+                h("td", { style: S.td }, `${tps(run.decode?.tokensPerSecond)} tok/s`),
+                h("td", { style: S.td }, kb(run.targetContextTokens)),
+                h("td", { style: S.td }, h("span", { style: S.mono }, run.model ?? "\u2014")),
+                h("td", { style: S.td }, h("span", { style: S.dim }, new Date(run.at).toLocaleTimeString()))
+              )
+            )
+          )
+        )
+      ) : null
+    );
+  }
+  var BENCH = {
+    id: "bench",
+    needs: "tab.bench",
+    label: (t) => t("tabBench"),
+    render: (ctx) => h(BenchBody, { ctx })
+  };
+
+  // src/client/tabs/models.js
+  function ModelsBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const models = useSlice("models");
+    const deploy = useSlice("deploy");
+    const status = useSlice("status").row;
+    const section = sectionEl;
+    const kv = kvRows;
+    const setDeploy = (patch) => ctx.store.set("deploy", patch);
+    const llm = models.rows.filter((model) => model.kind !== "small");
+    return h(
+      "div",
+      null,
+      section(
+        t("addRecipe"),
+        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
+        h(Field, { label: t("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan(), disabled: deploy.planBusy || !deploy.url.trim() },
+            deploy.planBusy ? t("deployChecking") : t("check")
+          ),
+          h(
+            "button",
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy(), disabled: deploy.jobBusy || !deploy.url.trim() },
+            deploy.jobBusy ? t("deployRunning") : t("deploy")
+          )
+        ),
+        deploy.plan ? h(
+          "div",
+          { style: { marginTop: 10 } },
+          deploy.plan.ok ? kv([
+            [t("model"), deploy.plan.plan?.model],
+            [t("image"), deploy.plan.plan?.image],
+            ["served", deploy.plan.plan?.servedModelName],
+            [t("portHint"), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null]
+          ]) : h("div", { style: S.err }, deploy.plan.error ?? t("error"))
+        ) : null,
+        deploy.job ? h(
+          "div",
+          { style: { marginTop: 10 } },
+          h(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 4 } },
+            h("span", { style: jobDot(deploy.job.state) }),
+            h("span", { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` \xB7 ${deploy.job.error}` : ""}`)
+          ),
+          stages(deploy.job.stages)
+        ) : null
+      ),
+      section(
+        t("tabModels"),
+        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("modelsHint")),
+        models.error ? h("div", { style: S.err }, `${t("error")}: ${models.error}`) : null,
+        models.busy && models.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : models.rows.length === 0 ? h(
+          "div",
+          null,
+          h("div", { style: S.dim }, `${t("modelsEmpty")}${status?.host?.alias ? ` (${t("host")}: ${status.host.alias})` : ""}`),
+          h(
+            "div",
+            { style: { marginTop: 8 } },
+            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels(), disabled: models.busy }, t("refresh"))
+          )
+        ) : h(ModelRows, {
+          models: llm,
+          t,
+          switchAsk: models.switchAsk,
+          setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
+          busy: models.switchJob?.state === "running" || models.delJob?.state === "running",
+          onSwitch: (model) => actions2.switchModel(model),
+          delAsk: models.delAsk,
+          onDelete: (model) => actions2.askDelete(model),
+          onUpdate: (model, restart) => actions2.updateModel(model, restart),
+          updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
+          capsOf: (model) => status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null
+        })
+      ),
+      models.updateJob ? section(
+        t("update"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
+          h("span", { style: jobDot(models.updateJob.state) }),
+          h(
+            "span",
+            { style: S.mono },
+            models.updateJob.state === "running" ? t("updateRunning") : `${models.updateJob.state}${models.updateJob.error ? ` \xB7 ${models.updateJob.error}` : ""}`
+          )
+        ),
+        stages(models.updateJob.stages, 200),
+        models.updateJob.result?.needsRestart && models.updateJob.state === "done" ? h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 8 } },
+          h("span", { style: { color: C.warn } }, "start.sh / compose changed \u2014 restart to take effect"),
+          h(
+            "button",
+            {
+              type: "button",
+              style: S.primary,
+              onClick: () => {
+                const model = models.rows.find((row) => row.id === models.updateJob.modelId);
+                if (model) void actions2.updateModel(model, true);
+              }
+            },
+            t("updateRestart")
+          )
+        ) : null
+      ) : null,
+      models.delPlan && models.delPlan.ok ? section(
+        t("removePlanTitle"),
+        h("div", { style: { ...S.dim, marginBottom: 6 } }, `${models.delPlan.model?.servedModelName ?? models.delPlan.model?.id ?? ""} \xB7 ${models.delPlan.model?.dir ?? ""}`),
+        h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, ["", "target", t("result")].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            (models.delPlan.targets ?? []).map(
+              (target) => h(
+                "tr",
+                { key: target.kind },
+                h("td", { style: S.td }, h("span", { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t("remove") : t("kept"))),
+                h("td", { style: S.td }, h("div", { style: S.mono }, target.label), h("div", { style: { ...S.dim, fontSize: 11 } }, target.kind)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, target.detail))
+              )
+            )
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, marginTop: 10 } },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.danger,
+              disabled: models.delJob?.state === "running",
+              onClick: () => void actions2.deleteModel(models.rows.find((row) => row.id === models.delAsk) ?? {})
+            },
+            models.delJob?.state === "running" ? t("removing") : t("removeConfirm")
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              onClick: () => ctx.store.set("models", { delPlan: null, delAsk: null, delJob: null })
+            },
+            t("close")
+          )
+        ),
+        models.delJob ? h(
+          "div",
+          { style: { marginTop: 8 } },
+          h("div", { style: S.mono }, `${models.delJob.state}${models.delJob.error ? ` \xB7 ${models.delJob.error}` : ""}`),
+          stages(models.delJob.stages, 200)
+        ) : null
+      ) : null,
+      models.debug ? h("div", { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: "anywhere" } }, models.debug) : null,
+      models.switchJob ? section(
+        t("result"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
+          h("span", { style: S.dot(models.switchJob.state !== "failed") }),
+          h(
+            "span",
+            { style: S.mono },
+            models.switchJob.state === "running" ? t("switching") : `${models.switchJob.state}${models.switchJob.error ? ` \xB7 ${models.switchJob.error}` : ""}`
+          )
+        ),
+        stages(models.switchJob.stages)
+      ) : null
+    );
+  }
+  var MODELS = {
+    id: "models",
+    needs: "tab.models",
+    label: (t) => t("tabModels"),
+    /** The list is live: re-read it on entry instead of showing the last visit. */
+    enter: (ctx) => ctx.actions.loadModels(),
+    render: (ctx) => h(ModelsBody, { ctx })
+  };
+
+  // src/client/tabs/overview.js
+  function OverviewBody({ ctx }) {
+    const { t, viewer } = ctx;
+    const status = useSlice("status").row;
+    const dashboard = useSlice("dashboard");
+    const usage = useSlice("usage").data;
+    const section = sectionEl;
+    const kv = kvRows;
+    const mine = h(Kpi, {
+      label: t("tokensMine"),
+      value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
+      unit: "tokens",
+      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin")
+    });
+    if (viewer.member) return h(CardGrid, null, mine);
+    const agents = (status?.agents ?? []).filter((row) => row.configured);
+    const endpoint = status?.endpoint;
+    return h(
+      "div",
+      null,
+      section(t("tokensMine"), h(CardGrid, null, mine)),
+      section(
+        t("host"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+          h("span", { style: S.dot(Boolean(status?.reachable)) }),
+          h("span", { style: S.mono }, status?.host ? `${status.host.alias} \xB7 ${status.host.host}:${status.host.port}` : "\u2014"),
+          h("span", { style: S.dim }, status?.reachable ? t("reachable") : t("unreachable")),
+          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t("version")} ${status.version}`) : null
+        )
+      ),
+      section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })),
+      section(
+        t("engines"),
+        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t("enginesEmpty")) : h(
+          "table",
+          { style: S.table },
+          h(
+            "tbody",
+            null,
+            (status.engines ?? []).slice(0, 8).map(
+              (engine) => h(
+                "tr",
+                { key: engine.containerName },
+                h("td", { style: S.td }, h("span", { style: S.mono }, engine.containerName)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, engine.image)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, engine.status))
+              )
+            )
+          )
+        )
+      ),
+      section(
+        t("endpoint"),
+        endpoint ? kv([
+          ["URL", endpoint.baseURL],
+          [t("model"), endpoint.model],
+          [t("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
+          [t("via"), endpoint.via]
+        ]) : h("div", { style: S.err }, status?.endpointError ?? t("endpointEmpty"))
+      ),
+      section(
+        t("agentsNow"),
+        agents.length === 0 ? h("div", { style: S.dim }, t("agentEmpty")) : h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, h("th", { style: S.th }, "agent"), h("th", { style: S.th }, "provider"), h("th", { style: S.th }, "base URL"))),
+          h(
+            "tbody",
+            null,
+            agents.flatMap((row) => {
+              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t("agentEmpty"), baseURL: "\u2014" }];
+              return list.map(
+                (endpointRow, index) => h(
+                  "tr",
+                  { key: `${row.agent}-${index}` },
+                  h("td", { style: S.td }, index === 0 ? h("span", { style: S.mono }, row.agent) : ""),
+                  h("td", { style: S.td }, h("span", { style: S.dim }, endpointRow.provider)),
+                  h("td", { style: S.td }, h("span", { style: S.mono }, endpointRow.baseURL))
+                )
+              );
+            })
+          )
+        )
+      )
+    );
+  }
+  var OVERVIEW = {
+    id: "overview",
+    needs: "tab.overview",
+    label: (t) => t("tabOverview"),
+    /** The dashboard is live data: re-read it whenever the tab is opened. */
+    enter: (ctx) => ctx.actions.loadDashboard(),
+    render: (ctx) => h(OverviewBody, { ctx })
+  };
+
+  // src/client/tabs/services.js
+  function ServicesBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const services = useSlice("services");
+    const models = useSlice("models");
+    const deploy = useSlice("deploy");
+    const section = sectionEl;
+    const setDeploy = (patch) => ctx.store.set("deploy", patch);
+    const small = models.rows.filter((model) => model.kind === "small");
+    return h(
+      "div",
+      null,
+      section(
+        t("addSmallRecipe"),
+        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
+        h(Field, { label: t("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan("small"), disabled: deploy.planBusy || !deploy.url.trim() },
+            deploy.planBusy ? t("deployChecking") : t("check")
+          ),
+          h(
+            "button",
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy("small"), disabled: deploy.jobBusy || !deploy.url.trim() },
+            deploy.jobBusy ? t("deployRunning") : t("deploy")
+          )
+        ),
+        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
+      ),
+      small.length > 0 ? section(
+        t("models"),
+        h(ModelRows, {
+          models: small,
+          t,
+          switchAsk: models.switchAsk,
+          setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
+          busy: models.switchJob?.state === "running" || models.updateJob?.state === "running" || models.delJob?.state === "running",
+          onSwitch: (model) => actions2.switchModel(model),
+          delAsk: models.delAsk,
+          onDelete: (model) => actions2.askDelete(model),
+          onUpdate: (model, restart) => actions2.updateModel(model, restart),
+          updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
+          capsOf: () => null
+        })
+      ) : null,
+      section(
+        t("tabServices"),
+        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("servicesHint")),
+        services.error ? h("div", { style: S.err }, `${t("error")}: ${services.error}`) : null,
+        // A service action answers with what it did and what it deliberately kept
+        // (a volume, a token). The old code stored a string and rendered fields of
+        // it, so the line read "undefined: done"; the note is an object now.
+        services.note ? h(
+          "div",
+          { style: { ...S.mono, marginBottom: 10, fontSize: 11, color: C.dim } },
+          `${services.note.action}: ${services.note.detail ?? "done"}`,
+          services.note.kept?.length ? ` \xB7 kept: ${services.note.kept.join(" \xB7 ")}` : ""
+        ) : null,
+        services.rows.length === 0 ? h("div", { style: S.dim }, t("servicesEmpty")) : h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, [t("model"), t("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            services.rows.map(
+              (service) => h(
+                "tr",
+                { key: service.id },
+                h(
+                  "td",
+                  { style: S.td },
+                  h("div", { style: S.mono }, service.name),
+                  h("div", { style: { ...S.dim, fontSize: 11 } }, service.dir || service.containerName || "")
+                ),
+                h("td", { style: S.td }, h("span", { style: S.mono }, service.ports || "\u2014")),
+                h("td", { style: S.td }, h("span", { style: S.dim }, service.image || "\u2014")),
+                h(
+                  "td",
+                  { style: { ...S.td, whiteSpace: "nowrap" } },
+                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t("runningState") : t("stopped")),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      style: { ...S.btn, marginRight: 6 },
+                      disabled: services.busy != null,
+                      onClick: () => void actions2.serviceAct(service, service.running ? "stop" : "start")
+                    },
+                    service.running ? t("stop") : t("start")
+                  ),
+                  h(
+                    "button",
+                    { type: "button", className: "sd-btn", style: S.btn, disabled: services.busy != null, onClick: () => void actions2.serviceAct(service, "delete") },
+                    t("remove")
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+  var SERVICES = {
+    id: "services",
+    needs: "tab.services",
+    label: (t) => t("tabServices"),
+    enter: (ctx) => ctx.actions.loadServices(),
+    render: (ctx) => h(ServicesBody, { ctx })
+  };
+
+  // src/client/tabs/sites.js
+  var SITES = (t) => [
+    { key: "hf", name: t("siteHefei"), url: "https://songshu-hf.cangjiyuncang.cn" },
+    { key: "cs", name: t("siteChangsha"), url: "https://songshu.cangjiyuncang.cn" }
+  ];
+  function SitesBody({ ctx }) {
+    const { t } = ctx;
+    return h(
+      "div",
+      null,
+      sectionEl(
+        t("sites"),
+        h(
+          "div",
+          null,
+          h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")),
+          h(
+            CardGrid,
+            null,
+            SITES(t).map(
+              (site) => h(Card, {
+                key: site.key,
+                label: site.name,
+                value: site.url.replace(/^https?:\/\//, ""),
+                sub: "\u2197",
+                onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
+              })
+            )
+          )
+        )
+      )
+    );
+  }
+  var SITES_TAB = {
+    id: "sites",
+    needs: "tab.sites",
+    label: (t) => t("sites"),
+    render: (ctx) => h(SitesBody, { ctx })
+  };
+
+  // src/client/tabs/index.js
+  var TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH, SITES_TAB];
+  var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
+
   // src/client/panel.js
   function AccountChip({ auth, t, onOpen }) {
     const signedIn = Boolean(auth?.ok);
@@ -1099,478 +2513,35 @@
   }
   function SparkPage(props) {
     const t = props?.t ?? ((key) => key);
+    setTranslator(t);
     const open = useIsOpen();
-    const [tab, setTab] = useState("overview");
-    const [status, setStatus] = useState(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState(null);
-    const alive = useRef(true);
-    const [agentForm, setAgentForm] = useState({ baseURL: "", modelId: "", context: 262144, alias: "" });
-    const [agentResult, setAgentResult] = useState(null);
-    const [agentBusy, setAgentBusy] = useState(null);
-    const [bench, setBench] = useState(null);
-    const [benchHistory, setBenchHistory] = useState([]);
-    const [benchBusy, setBenchBusy] = useState(false);
-    const [benchError, setBenchError] = useState(null);
-    const [models, setModels] = useState([]);
-    const [modelsDebug, setModelsDebug] = useState(null);
-    const [modelsBusy, setModelsBusy] = useState(false);
-    const [modelsError, setModelsError] = useState(null);
-    const [switchAsk, setSwitchAsk] = useState(null);
-    const [switchJob, setSwitchJob] = useState(null);
-    const [services, setServices] = useState([]);
-    const [servicesBusy, setServicesBusy] = useState(null);
-    const [servicesError, setServicesError] = useState(null);
-    const [servicesNote, setServicesNote] = useState(null);
-    const [serviceAsk, setServiceAsk] = useState(null);
-    const [gw, setGw] = useState(null);
+    const ui = useSlice("ui");
+    const gateway = useSlice("gateway").data;
+    const status = useSlice("status");
+    const auth = useSlice("auth");
+    const plugin = useSlice("plugin");
+    const models = useSlice("models");
+    const deploy = useSlice("deploy");
+    const feedback = useSlice("feedback");
+    const gw = gateway;
     const viewer = {
       member: gw?.mode === "member",
       admin: gw?.mode !== "member",
       roles: gw?.mode === "member" ? ["member"] : ["member", "admin"]
     };
-    const [usage, setUsage] = useState(null);
-    const [usageError, setUsageError] = useState(null);
-    const [pairName, setPairName] = useState("");
-    const [pluginInfo, setPluginInfo] = useState(null);
-    const [auth, setAuth] = useState(null);
-    const [authMode, setAuthMode] = useState("login");
-    const [authForm, setAuthForm] = useState({ username: "", password: "" });
-    const [authBusy, setAuthBusy] = useState(false);
-    const [authError, setAuthError] = useState(null);
-    const [registerNote, setRegisterNote] = useState(null);
-    const [accounts, setAccounts] = useState([]);
-    const [sessions, setSessions] = useState([]);
-    const [feedbackBusy, setFeedbackBusy] = useState(false);
-    const [feedbackNote, setFeedbackNote] = useState(null);
-    const [feedbackList, setFeedbackList] = useState([]);
-    const [feedbackOpen, setFeedbackOpen] = useState(false);
-    const [restartOpen, setRestartOpen] = useState(false);
-    const [restartRunning, setRestartRunning] = useState(0);
-    const [restartNote, setRestartNote] = useState(null);
-    const [feedbackText, setFeedbackText] = useState("");
-    const [adminForm, setAdminForm] = useState({ username: "", password: "" });
-    const [accountNote, setAccountNote] = useState(null);
-    const [pwForm, setPwForm] = useState({ current: "", next: "" });
-    const [pwNote, setPwNote] = useState(null);
-    const [pluginBusy, setPluginBusy] = useState(false);
-    const [pluginNote, setPluginNote] = useState(null);
-    const [caps, setCaps] = useState(null);
-    const [dashboard, setDashboard] = useState(null);
-    const [dashError, setDashError] = useState(null);
-    const [updateJob, setUpdateJob] = useState(null);
-    const [addKind, setAddKind] = useState("llm");
-    const [delAsk, setDelAsk] = useState(null);
-    const [delPlan, setDelPlan] = useState(null);
-    const [delJob, setDelJob] = useState(null);
-    const [deployUrl, setDeployUrl] = useState("");
-    const [plan, setPlan] = useState(null);
-    const [planBusy, setPlanBusy] = useState(false);
-    const [job, setJob] = useState(null);
-    const [jobBusy, setJobBusy] = useState(false);
-    const [hostChoice, setHostChoice] = useState(null);
-    const host = status?.host?.alias ?? hostChoice ?? void 0;
-    const load = useCallback(async () => {
-      setBusy(true);
-      setError(null);
-      try {
-        const q = hostChoice ? `?host=${encodeURIComponent(hostChoice)}` : "";
-        let next = await api(`/spark-dash/api/status${q}`);
-        if (!hostChoice && !next.ok) {
-          for (const choice of (next.hosts ?? []).slice(0, 4)) {
-            if (choice.alias === next.host?.alias) continue;
-            const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
-            if (candidate?.ok || candidate?.reachable) {
-              next = candidate;
-              setHostChoice(choice.alias);
-              break;
-            }
-          }
-        }
-        if (!alive.current) return;
-        setStatus(next);
-        if (next.endpoint) {
-          setAgentForm((form) => ({
-            ...form,
-            baseURL: form.baseURL || next.endpoint.baseURL,
-            modelId: form.modelId || next.endpoint.model,
-            context: next.endpoint.contextLength || form.context
-          }));
-        }
-      } catch (e) {
-        if (alive.current) setError(e?.message ?? String(e));
-      } finally {
-        if (alive.current) setBusy(false);
-      }
-    }, [hostChoice]);
-    const loadCapabilities = useCallback(async () => {
-      if (caps) return;
-      try {
-        const res = await api("/spark-dash/api/capabilities", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host })
-        });
-        if (alive.current && res?.ok) setCaps(res);
-      } catch {
-      }
-    }, [host, caps]);
-    const loadDashboard = useCallback(async () => {
-      try {
-        const q = host ? `?host=${encodeURIComponent(host)}` : "";
-        const res = await api(`/spark-dash/api/dashboard${q}`);
-        if (!alive.current) return;
-        if (res.ok) setDashboard(res);
-        else setDashError(res.error ?? "cannot read the dashboard");
-      } catch (e) {
-        if (alive.current) setDashError(e?.message ?? String(e));
-      }
-    }, [host]);
-    const loadModels = useCallback(async () => {
-      setModelsBusy(true);
-      setModelsError(null);
-      try {
-        const q = host ? `?host=${encodeURIComponent(host)}` : "";
-        const url = `/spark-dash/api/models${q}`;
-        const raw = await fetch(url, { headers: { Accept: "application/json" } });
-        const text = await raw.text();
-        if (alive.current) {
-          let rows = 0;
-          try {
-            rows = (JSON.parse(text)?.models ?? []).length;
-          } catch {
-            rows = -1;
-          }
-          setModelsDebug(`${url} \u2192 HTTP ${raw.status} \xB7 rows: ${rows} \xB7 ${text.slice(0, 160)}`);
-        }
-        let res = null;
-        try {
-          res = JSON.parse(text);
-        } catch {
-          res = null;
-        }
-        if (!alive.current) return;
-        if (!res) {
-          setModels([]);
-          setModelsError("the server did not answer with JSON (see the line below)");
-          return;
-        }
-        setModels(res.models ?? []);
-        if (!res.ok && res.error) setModelsError(res.error);
-      } catch (e) {
-        if (alive.current) {
-          setModelsError(e?.message ?? String(e));
-          setModelsDebug(`fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}`);
-        }
-      } finally {
-        if (alive.current) setModelsBusy(false);
-      }
-    }, [host]);
-    const doSwitch = async (model) => {
-      setSwitchAsk(null);
-      setSwitchJob({ state: "running", stages: [] });
-      setModelsError(null);
-      try {
-        const res = await api("/spark-dash/api/switch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, id: model.id, model })
-        });
-        if (res.job) setSwitchJob(res.job);
-        if (!res.ok && res.error) setModelsError(res.error);
-      } catch (e) {
-        setModelsError(e?.message ?? String(e));
-        setSwitchJob(null);
-      }
-    };
-    const loadGateway = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/gateway");
-        if (!alive.current) return;
-        setGw(res.ok ? res : { ok: false, mode: "unpaired", error: res.error });
-        if (res.mode === "admin") setPairName((current) => current || "");
-      } catch (e) {
-        if (alive.current) setGw({ ok: false, mode: "unpaired", error: e?.message ?? String(e) });
-      }
-    }, []);
-    const loadUsage = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/usage");
-        if (!alive.current) return;
-        if (res?.ok) setUsage(res);
-        else setUsageError(res?.error ?? "cannot read usage");
-      } catch (e) {
-        if (alive.current) setUsageError(e?.message ?? String(e));
-      }
-    }, []);
-    const loadAuth = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/auth");
-        if (alive.current) setAuth(res.ok ? res : null);
-      } catch {
-        if (alive.current) setAuth(null);
-      }
-    }, []);
-    const submitAuth = async () => {
-      setAuthBusy(true);
-      setAuthError(null);
-      try {
-        const res = await api("/spark-dash/api/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: authMode,
-            username: authForm.username,
-            password: authForm.password
-          })
-        });
-        if (!res.ok) {
-          setAuthError(res.error ?? t("loginFailed"));
-          return;
-        }
-        if (res.pending) {
-          setRegisterNote(t("pendingNote"));
-          setAuthMode("login");
-          setAuthForm({ username: "", password: "" });
-          return;
-        }
-        setAuthForm({ username: "", password: "" });
-        await loadAuth();
-        await load();
-        await checkPlugin();
-      } catch (e) {
-        setAuthError(e?.message ?? String(e));
-      } finally {
-        setAuthBusy(false);
-      }
-    };
-    const signOut = async () => {
-      await api("/spark-dash/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }).catch(() => null);
-      await loadAuth();
-    };
-    const loadAccounts = useCallback(async () => {
-      const call = async (op, args = {}) => api("/spark-dash/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }) });
-      const [acc, ses] = await Promise.all([
-        call("accounts", { action: "list" }),
-        call("sessions", { action: "list" })
-      ]);
-      if (!alive.current) return;
-      setAccounts(acc.accounts ?? []);
-      setSessions(ses.sessions ?? []);
-      if (!acc.ok && acc.error) setAccountNote({ tone: "bad", text: acc.error });
-    }, []);
-    const accountAct = async (op, args) => {
-      setAccountNote(null);
-      try {
-        const res = await api("/spark-dash/api/admin", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ op, args })
-        });
-        if (!res.ok) setAccountNote({ tone: "bad", text: res.error ?? "failed" });
-        else if (args.action === "create") setAccountNote({ tone: "ok", text: `\u9080\u8BF7\u7801 ${res.code}\uFF08${res.expiresInHours} \u5C0F\u65F6\u5185\u6709\u6548\uFF09` });
-        await loadAccounts();
-      } catch (e) {
-        setAccountNote({ tone: "bad", text: e?.message ?? String(e) });
-      }
-    };
-    const changeMyPassword = async () => {
-      setPwNote(null);
-      try {
-        const res = await api("/spark-dash/api/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "password", current: pwForm.current, next: pwForm.next })
-        });
-        setPwNote(res.ok ? { tone: "ok", text: t("passwordChanged") } : { tone: "bad", text: res.error ?? "failed" });
-        if (res.ok) setPwForm({ current: "", next: "" });
-      } catch (e) {
-        setPwNote({ tone: "bad", text: e?.message ?? String(e) });
-      }
-    };
-    const sendFeedback = async (summary) => {
-      setFeedbackBusy(true);
-      setFeedbackNote(null);
-      try {
-        const res = await api("/spark-dash/api/feedback", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            summary,
-            error: error ?? null,
-            agentResult,
-            // the upgrade outcome lives in a small note, and that is exactly the
-            // text a "the update failed" report needs
-            pluginNote: pluginNote?.text ?? null,
-            pluginInfo: pluginInfo ? { running: pluginInfo.running, latest: pluginInfo.latest, newer: pluginInfo.newer, error: pluginInfo.error ?? null } : null,
-            userAgent: typeof navigator !== "undefined" && navigator.userAgent || ""
-          })
-        });
-        setFeedbackNote(res.ok ? { tone: "ok", text: `${t("feedbackSent")}: ${res.id}` } : { tone: "bad", text: res.error ?? "failed" });
-      } catch (e) {
-        setFeedbackNote({ tone: "bad", text: e?.message ?? String(e) });
-      } finally {
-        setFeedbackBusy(false);
-      }
-    };
-    const doRestart = async (force) => {
-      setRestartNote(null);
-      try {
-        const res = await api("/spark-dash/api/restart", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirm: true, force: Boolean(force) })
-        });
-        if (res.ok) {
-          setRestartOpen(false);
-          setRestartNote({ tone: "ok", text: t("restarting") });
-        } else if (res.running) {
-          setRestartRunning(res.running);
-          setRestartNote({ tone: "bad", text: `${res.running} ${t("restartRunning")}` });
-        } else {
-          setRestartNote({ tone: "bad", text: res.error ?? "failed" });
-        }
-      } catch (e) {
-        setRestartNote({ tone: "bad", text: e?.message ?? String(e) });
-      }
-    };
-    const loadFeedback = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/feedback/list");
-        if (alive.current) setFeedbackList(res.ok ? res.reports ?? [] : []);
-      } catch {
-        if (alive.current) setFeedbackList([]);
-      }
-    }, []);
-    const checkPlugin = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/plugin");
-        if (alive.current) setPluginInfo(res);
-      } catch (e) {
-        if (alive.current) setPluginInfo({ ok: false, error: e?.message ?? String(e) });
-      }
-    }, []);
-    const applyPluginUpdate = async () => {
-      setPluginBusy(true);
-      setPluginNote(null);
-      try {
-        const res = await api("/spark-dash/api/plugin/apply", { method: "POST" });
-        if (res.ok) {
-          setPluginNote({
-            tone: "ok",
-            text: `${t("updateDone")} \xB7 ${res.from} \u2192 ${res.to}`,
-            message: "\u63D2\u4EF6\u5DF2\u66F4\u65B0\u5230 " + res.to + "\u3002" + quitHint(t) + "\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548\uFF1B\u91CD\u542F\u524D\u8BF7\u786E\u8BA4\u6CA1\u6709\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u3002\u65E7\u7248\u672C\u5907\u4EFD\u5728 " + (res.backup ?? "\u672A\u77E5\u8DEF\u5F84") + "\u3002"
-          });
-          await checkPlugin();
-        } else {
-          setPluginNote({ tone: "bad", text: `${t("error")}: ${res.error}` });
-        }
-      } catch (e) {
-        setPluginNote({ tone: "bad", text: e?.message ?? String(e) });
-      } finally {
-        setPluginBusy(false);
-      }
-    };
-    const loadServices = useCallback(async () => {
-      setServicesBusy("load");
-      setServicesError(null);
-      try {
-        const q = host ? `?host=${encodeURIComponent(host)}` : "";
-        const res = await api(`/spark-dash/api/services${q}`);
-        if (!alive.current) return;
-        setServices(res.services ?? []);
-        if (!res.ok && res.error) setServicesError(res.error);
-      } catch (e) {
-        if (alive.current) setServicesError(e?.message ?? String(e));
-      } finally {
-        if (alive.current) setServicesBusy(null);
-      }
-    }, [host]);
-    const serviceAct = async (service, action) => {
-      setServicesBusy(`${service.id}:${action}`);
-      setServicesError(null);
-      try {
-        const res = await api("/spark-dash/api/services/action", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, service, action })
-        });
-        setServicesNote(`${action} \xB7 ${res.detail ?? ""}${res.error ? ` \xB7 ${res.error}` : ""}`.replace(/ · $/, ""));
-        if (!res.ok) setServicesError(res.error ?? res.detail ?? "action failed");
-        else setServicesError(null);
-        await loadServices();
-      } catch (e) {
-        setServicesError(e?.message ?? String(e));
-      } finally {
-        setServicesBusy(null);
-      }
-    };
-    const doUpdate = async (model, restart) => {
-      setUpdateJob({ state: "running", stages: [], modelId: model.id });
-      try {
-        const res = await api("/spark-dash/api/update", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, model, restart })
-        });
-        if (res.job) setUpdateJob({ ...res.job, modelId: model.id });
-        if (!res.ok && res.error) setModelsError(res.error);
-      } catch (e) {
-        setModelsError(e?.message ?? String(e));
-        setUpdateJob(null);
-      }
-    };
-    const askDelete = async (model) => {
-      setDelAsk(model.id);
-      setDelPlan(null);
-      setDelJob(null);
-      try {
-        const res = await api("/spark-dash/api/delete/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, model })
-        });
-        setDelPlan(res);
-        if (!res.ok) setModelsError(res.error ?? "cannot inspect this model");
-      } catch (e) {
-        setModelsError(e?.message ?? String(e));
-      }
-    };
-    const doDelete = async (model) => {
-      setDelJob({ state: "running", stages: [] });
-      try {
-        const res = await api("/spark-dash/api/delete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, model })
-        });
-        if (res.job) setDelJob(res.job);
-        if (!res.ok && res.error) setModelsError(res.error);
-      } catch (e) {
-        setModelsError(e?.message ?? String(e));
-        setDelJob(null);
-      }
-    };
-    const loadHistory = useCallback(async () => {
-      try {
-        const res = await api("/spark-dash/api/bench");
-        if (alive.current) setBenchHistory(res.history ?? []);
-      } catch {
-      }
-    }, []);
-    useEffect(() => {
-      alive.current = true;
-      return () => {
-        alive.current = false;
-      };
-    }, []);
-    const loadAll = useCallback(() => {
-      void load();
-      void loadHistory();
-      void loadModels();
-      void loadServices();
-      void loadDashboard();
-    }, [load, loadHistory, loadModels, loadServices, loadDashboard]);
+    const tab = ui.tab;
+    const setTab = (id) => actions.openTab(id);
+    const host = status.row?.host?.alias ?? ui.hostChoice ?? void 0;
+    const ctx = { t, store, actions, viewer, host };
+    const pluginInfo = plugin.info;
+    const load = actions.loadStatus;
+    const loadHistory = actions.loadBenchHistory;
+    const loadDashboard = actions.loadDashboard;
+    const checkPlugin = actions.checkPlugin;
+    const loadAuth = actions.loadAuth;
+    const loadGateway = actions.loadGateway;
+    const loadUsage = actions.loadUsage;
+    const loadAll = actions.loadAll;
     useEffect(() => {
       if (!open) return;
       loadAll();
@@ -1583,14 +2554,14 @@
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [open, loadAll, checkPlugin, loadAuth, loadGateway, loadUsage]);
+    }, [open]);
     useEffect(() => {
       if (!open) return;
       const timer = window.setInterval(() => {
         if (!document.hidden) void checkPlugin();
       }, 6e4);
       return () => window.clearInterval(timer);
-    }, [open, checkPlugin]);
+    }, [open]);
     useEffect(() => {
       if (!open) return;
       const timer = window.setInterval(() => {
@@ -1599,901 +2570,65 @@
       return () => window.clearInterval(timer);
     }, [open, loadDashboard]);
     useEffect(() => {
-      if (!switchJob || switchJob.state !== "running") return;
-      const timer = window.setInterval(async () => {
-        try {
-          const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(switchJob.id)}`);
-          if (!alive.current) return;
-          setSwitchJob(res.job);
-          if (res.job.state !== "running") {
-            await load();
-            await loadModels();
-          }
-        } catch {
-        }
-      }, 2500);
-      return () => window.clearInterval(timer);
-    }, [switchJob, load, loadModels]);
+      if (!open) return;
+      const entry = ALL_TABS[tab];
+      if (entry?.enter) void entry.enter(ctx);
+    }, [open, tab]);
     useEffect(() => {
-      if (!updateJob || updateJob.state !== "running") return;
-      const timer = window.setInterval(async () => {
-        try {
-          const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(updateJob.id)}`);
-          if (!alive.current) return;
-          setUpdateJob({ ...res.job, modelId: updateJob.modelId });
-          if (res.job.state !== "running") {
-            await loadModels();
-            await loadDashboard();
-          }
-        } catch {
-        }
-      }, 2500);
-      return () => window.clearInterval(timer);
-    }, [updateJob, loadModels, loadDashboard]);
-    useEffect(() => {
+      const job = models.switchJob;
       if (!job || job.state !== "running") return;
-      const timer = window.setInterval(async () => {
-        try {
-          const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
-          if (alive.current) setJob(res.job);
-        } catch {
-        }
-      }, 2500);
+      const timer = window.setInterval(() => void actions.pollSwitchJob(job), 2500);
       return () => window.clearInterval(timer);
-    }, [job]);
-    const act = async (action, override = {}) => {
-      setAgentBusy(action);
-      setError(null);
-      try {
-        const res = await api("/spark-dash/api/agents", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action,
-            host,
-            baseURL: override.baseURL ?? agentForm.baseURL,
-            modelId: override.modelId ?? agentForm.modelId,
-            context: override.context ?? (Number(agentForm.context) || void 0),
-            alias: override.alias ?? (agentForm.alias || void 0),
-            modalities: (caps ?? status?.capabilities)?.modalities
-          })
-        });
-        setAgentResult(res);
-        if (!res.ok && res.error) setError(res.error);
-        await load();
-      } catch (e) {
-        setError(e?.message ?? String(e));
-      } finally {
-        setAgentBusy(null);
-      }
-    };
-    const runBench = async () => {
-      setBenchBusy(true);
-      setBenchError(null);
-      try {
-        const res = await api("/spark-dash/api/bench", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, contextTokens: 131072 })
-        });
-        if (!res.ok) setBenchError(res.error ?? "measurement failed");
-        else setBench(res.run);
-        if (res.history) setBenchHistory(res.history);
-        if (!res.history) await loadHistory();
-      } catch (e) {
-        setBenchError(e?.message ?? String(e));
-      } finally {
-        setBenchBusy(false);
-      }
-    };
-    const checkPlan = async (kind = "llm") => {
-      setAddKind(kind);
-      setPlanBusy(true);
-      setError(null);
-      setPlan(null);
-      try {
-        const res = await api("/spark-dash/api/deploy/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, url: deployUrl, kind })
-        });
-        setPlan(res);
-        if (!res.ok && res.error) setError(res.error);
-      } catch (e) {
-        setError(e?.message ?? String(e));
-      } finally {
-        setPlanBusy(false);
-      }
-    };
-    const startDeploy = async (kind = "llm") => {
-      setAddKind(kind);
-      setJobBusy(true);
-      setError(null);
-      try {
-        const res = await api("/spark-dash/api/deploy", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ host, url: deployUrl, kind })
-        });
-        if (res.job) setJob({ ...res.job, stages: res.job.stages ?? [] });
-        if (!res.ok && res.error) setError(res.error);
-      } catch (e) {
-        setError(e?.message ?? String(e));
-      } finally {
-        setJobBusy(false);
-      }
-    };
+    }, [models.switchJob]);
+    useEffect(() => {
+      const job = models.updateJob;
+      if (!job || job.state !== "running") return;
+      const timer = window.setInterval(() => void actions.pollUpdateJob(job), 2500);
+      return () => window.clearInterval(timer);
+    }, [models.updateJob]);
+    useEffect(() => {
+      const job = deploy.job;
+      if (!job || job.state !== "running") return;
+      const timer = window.setInterval(() => void actions.pollDeployJob(job), 2500);
+      return () => window.clearInterval(timer);
+    }, [deploy.job]);
     if (!open) return null;
-    const field = (label, value, onChange, type = "text") => h(
-      "label",
-      { style: S.field },
-      h("span", { style: S.label }, label),
-      h("input", {
-        type,
-        value: value ?? "",
-        onChange: (event) => onChange(event.target.value),
-        className: "sd-input",
-        style: S.input,
-        spellCheck: false
-      })
-    );
-    const section = sectionEl;
-    const kv = kvRows;
-    const bigNumber = (value) => {
-      const n = Number(value);
-      if (!Number.isFinite(n)) return "\u2014";
-      if (n >= 1e8) return `${(n / 1e8).toFixed(1)} \u4EBF`;
-      if (n >= 1e4) return `${(n / 1e4).toFixed(0)} \u4E07`;
-      return String(Math.round(n));
-    };
-    const versionSection = section(
-      t("version"),
-      pluginInfo?.ok ? pluginInfo.newer ? h(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
-        h("span", { style: S.mono }, `v${pluginInfo.running ?? BUNDLE}`),
-        h("span", { style: S.dim }, "\u2192"),
-        h("span", { style: { ...S.mono, color: C.bad, fontWeight: 600 } }, `v${pluginInfo.latest}`),
-        h(
-          "button",
-          {
-            type: "button",
-            style: { ...S.primary, background: C.bad },
-            disabled: pluginBusy,
-            onClick: () => void applyPluginUpdate()
-          },
-          pluginBusy ? t("updating") : `${t("updateNow")} v${pluginInfo.latest}`
-        )
-      ) : h("span", { style: S.dim }, `${t("upToDate")} \xB7 v${pluginInfo.running ?? BUNDLE}`) : h(
-        "span",
-        { style: { ...S.dim, color: C.bad } },
-        `${t("checkFailed")}: ${pluginInfo?.error ?? "no response"} `,
-        h("button", { type: "button", style: S.btn, onClick: () => void checkPlugin() }, t("checkUpdate"))
-      )
-    );
-    const usageSection = section(
-      t("usage"),
-      usage?.ok ? h(
-        "div",
-        null,
-        kv([
-          [t("usagePlatform"), `prompt ${bigNumber(usage.engine?.promptTokens)} \xB7 ${t("genTokens")} ${bigNumber(usage.engine?.generationTokens)}`],
-          [
-            t("cacheHit"),
-            usage.engine?.cacheHitRate != null ? `${(usage.engine.cacheHitRate * 100).toFixed(1)}%\uFF08${bigNumber(usage.engine?.cachedPromptTokens)} / ${bigNumber(usage.engine?.promptTokens)}\uFF09` : "\u2014"
-          ],
-          [t("inFlight"), `${usage.engine?.running ?? "\u2014"} \xB7 ${t("panelReads")} ${usage.account?.panelReads ?? "\u2014"}`],
-          [
-            t("usageMine"),
-            usage.account ? `${usage.account.name} \xB7 ${t("logins")} ${usage.account.logins ?? 0} \xB7 ${t("panelReads")} ${usage.account.panelReads ?? 0}` : "\u2014"
-          ]
-        ]),
-        h("div", { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, `${t("usageHint")} ${t("usageAttribution")}`)
-      ) : h("div", { style: S.dim }, usageError ?? "\u2014")
-    );
-    const agents = (status?.agents ?? []).filter((row) => row.configured);
-    const endpoint = status?.endpoint;
-    const memberOverview = h(
-      CardGrid,
-      null,
-      h(Kpi, {
-        label: t("tokensMine"),
-        value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
-        unit: "tokens",
-        sub: `prompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 completion ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${usage?.account?.usage?.requests ?? 0} ${t("requests")}`
-      })
-    );
-    const overview = h(
-      "div",
-      null,
-      section(
-        t("tokensMine"),
-        h(
-          CardGrid,
-          null,
-          h(Kpi, {
-            label: t("tokensMine"),
-            value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
-            unit: "tokens",
-            sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin")
-          })
-        )
-      ),
-      section(
-        t("host"),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-          h("span", { style: S.dot(Boolean(status?.reachable)) }),
-          h("span", { style: S.mono }, status?.host ? `${status.host.alias} \xB7 ${status.host.host}:${status.host.port}` : "\u2014"),
-          h("span", { style: S.dim }, status?.reachable ? t("reachable") : t("unreachable")),
-          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t("version")} ${status.version}`) : null
-        )
-      ),
-      section(t("metrics"), h(DashboardPanel, { data: dashboard, error: dashError, t })),
-      section(
-        t("engines"),
-        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t("enginesEmpty")) : h(
-          "table",
-          { style: S.table },
-          h(
-            "tbody",
-            null,
-            (status.engines ?? []).slice(0, 8).map(
-              (engine) => h(
-                "tr",
-                { key: engine.containerName },
-                h("td", { style: S.td }, h("span", { style: S.mono }, engine.containerName)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, engine.image)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, engine.status))
-              )
-            )
-          )
-        )
-      ),
-      section(
-        t("endpoint"),
-        endpoint ? kv([
-          ["URL", endpoint.baseURL],
-          [t("model"), endpoint.model],
-          [t("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
-          [t("via"), endpoint.via]
-        ]) : h("div", { style: S.err }, status?.endpointError ?? t("endpointEmpty"))
-      ),
-      section(
-        t("agentsNow"),
-        agents.length === 0 ? h("div", { style: S.dim }, t("agentEmpty")) : h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, h("th", { style: S.th }, "agent"), h("th", { style: S.th }, "provider"), h("th", { style: S.th }, "base URL"))),
-          h(
-            "tbody",
-            null,
-            agents.flatMap((row) => {
-              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t("agentEmpty"), baseURL: "\u2014" }];
-              return list.map(
-                (endpointRow, index) => h(
-                  "tr",
-                  { key: `${row.agent}-${index}` },
-                  h("td", { style: S.td }, index === 0 ? h("span", { style: S.mono }, row.agent) : ""),
-                  h("td", { style: S.td }, h("span", { style: S.dim }, endpointRow.provider)),
-                  h("td", { style: S.td }, h("span", { style: S.mono }, endpointRow.baseURL))
-                )
-              );
-            })
-          )
-        )
-      )
-    );
-    const modelsTab = h(
-      "div",
-      null,
-      section(
-        t("addRecipe"),
-        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
-        field(t("deployURL"), deployUrl, setDeployUrl),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t("deployChecking") : t("check")),
-          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t("deployRunning") : t("deploy"))
-        ),
-        plan ? h(
-          "div",
-          { style: { marginTop: 10 } },
-          plan.ok ? kv([
-            [t("model"), plan.plan?.model],
-            [t("image"), plan.plan?.image],
-            ["served", plan.plan?.servedModelName],
-            [t("portHint"), plan.plan?.port ? String(plan.plan.port) : null]
-          ]) : h("div", { style: S.err }, plan.error ?? t("error"))
-        ) : null,
-        job ? h(
-          "div",
-          { style: { marginTop: 10 } },
-          h(
-            "div",
-            { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 4 } },
-            h("span", { style: { ...S.dot(job.state !== "failed"), background: job.state === "running" ? C.warn : job.state === "done" ? C.okc : C.bad } }),
-            h("span", { style: S.mono }, `${job.state}${job.error ? ` \xB7 ${job.error}` : ""}`)
-          ),
-          (job.stages ?? []).map(
-            (stage, index) => h("div", { key: `${stage.name}-${index}`, style: S.row }, h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`), h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, 160)))
-          )
-        ) : null
-      ),
-      section(
-        t("tabModels"),
-        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("modelsHint")),
-        modelsError ? h("div", { style: S.err }, `${t("error")}: ${modelsError}`) : null,
-        modelsBusy && models.length === 0 ? h("div", { style: S.dim }, t("loading")) : models.length === 0 ? h(
-          "div",
-          null,
-          h("div", { style: S.dim }, `${t("modelsEmpty")}${status?.host?.alias ? ` (${t("host")}: ${status.host.alias})` : ""}`),
-          h(
-            "div",
-            { style: { marginTop: 8 } },
-            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t("refresh"))
-          )
-        ) : h(ModelRows, {
-          models: models.filter((model) => model.kind !== "small"),
-          t,
-          switchAsk,
-          setSwitchAsk,
-          busy: switchJob?.state === "running" || delJob?.state === "running",
-          onSwitch: doSwitch,
-          delAsk,
-          onDelete: askDelete,
-          onUpdate: doUpdate,
-          updateBusy: updateJob?.state === "running" ? updateJob.modelId : null,
-          capsOf: (model) => status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null
-        })
-      ),
-      updateJob ? section(
-        t("update"),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
-          h("span", { style: { ...S.dot(updateJob.state !== "failed"), background: updateJob.state === "running" ? C.warn : updateJob.state === "done" ? C.okc : C.bad } }),
-          h("span", { style: S.mono }, updateJob.state === "running" ? t("updateRunning") : `${updateJob.state}${updateJob.error ? ` \xB7 ${updateJob.error}` : ""}`)
-        ),
-        (updateJob.stages ?? []).map(
-          (stage, index) => h("div", { key: `${stage.name}-${index}`, style: S.row }, h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`), h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, 200)))
-        ),
-        updateJob.result?.needsRestart && updateJob.state === "done" ? h(
-          "div",
-          { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 8 } },
-          h("span", { style: { color: C.warn } }, "start.sh / compose changed \u2014 restart to take effect"),
-          h(
-            "button",
-            {
-              type: "button",
-              style: S.primary,
-              onClick: () => {
-                const model = models.find((m) => m.id === updateJob.modelId);
-                if (model) void doUpdate(model, true);
-              }
-            },
-            t("updateRestart")
-          )
-        ) : null
-      ) : null,
-      delPlan && delPlan.ok ? section(
-        t("removePlanTitle"),
-        h("div", { style: { ...S.dim, marginBottom: 6 } }, `${delPlan.model?.servedModelName ?? delPlan.model?.id ?? ""} \xB7 ${delPlan.model?.dir ?? ""}`),
-        h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, ["", "target", t("result")].map((label) => h("th", { key: label, style: S.th }, label)))),
-          h(
-            "tbody",
-            null,
-            (delPlan.targets ?? []).map(
-              (target) => h(
-                "tr",
-                { key: target.kind },
-                h("td", { style: S.td }, h("span", { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t("remove") : t("kept"))),
-                h("td", { style: S.td }, h("div", { style: S.mono }, target.label), h("div", { style: { ...S.dim, fontSize: 11 } }, target.kind)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, target.detail))
-              )
-            )
-          )
-        ),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, marginTop: 10 } },
-          h(
-            "button",
-            { type: "button", className: "sd-btn", style: S.danger, disabled: delJob?.state === "running", onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
-            delJob?.state === "running" ? t("removing") : t("removeConfirm")
-          ),
-          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => {
-            setDelPlan(null);
-            setDelAsk(null);
-            setDelJob(null);
-          } }, t("close"))
-        ),
-        delJob ? h(
-          "div",
-          { style: { marginTop: 8 } },
-          h("div", { style: S.mono }, `${delJob.state}${delJob.error ? ` \xB7 ${delJob.error}` : ""}`),
-          (delJob.stages ?? []).map(
-            (stage, index) => h("div", { key: `${stage.name}-${index}`, style: S.row }, h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`), h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, 200)))
-          )
-        ) : null
-      ) : null,
-      modelsDebug ? h("div", { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: "anywhere" } }, modelsDebug) : null,
-      switchJob ? section(
-        t("result"),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
-          h("span", { style: S.dot(switchJob.state !== "failed") }),
-          h("span", { style: S.mono }, switchJob.state === "running" ? t("switching") : `${switchJob.state}${switchJob.error ? ` \xB7 ${switchJob.error}` : ""}`)
-        ),
-        (switchJob.stages ?? []).map(
-          (stage, index) => h("div", { key: `${stage.name}-${index}`, style: S.row }, h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`), h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, 160)))
-        )
-      ) : null
-    );
-    const llmModels = (models ?? []).filter((model) => model.kind !== "small");
-    const writeModel = (model) => act("write", {
-      modelId: model.servedModelName ?? model.id,
-      baseURL: status?.endpoint?.baseURL ?? agentForm.baseURL,
-      context: model.contextLength ?? void 0
-    });
-    const agentsTab = h(
-      "div",
-      null,
-      section(
-        t("agentsPick"),
-        h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
-        llmModels.length === 0 ? h(
-          "div",
-          null,
-          h("div", { style: S.dim }, t("modelsEmpty")),
-          h(
-            "div",
-            { style: { marginTop: 8 } },
-            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t("refresh"))
-          )
-        ) : h(
-          CardGrid,
-          null,
-          llmModels.map((model) => {
-            const name = model.servedModelName ?? model.id;
-            const usable = Boolean(model.running) && Boolean(status?.endpoint?.baseURL ?? agentForm.baseURL);
-            return h(Card, {
-              key: model.id ?? name,
-              label: name,
-              accent: usable ? C.brand : null,
-              sub: h("span", { style: { color: model.running ? C.okc : C.dim } }, model.running ? t("runningNow") : t("notRunning")),
-              footer: h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn sd-btn-primary",
-                  style: S.primary,
-                  disabled: !usable || agentBusy != null,
-                  title: usable ? t("writeToAgent") : t("switchFirst"),
-                  onClick: () => void writeModel(model)
-                },
-                agentBusy === "write" ? t("writing") : t("writeToAgent")
-              )
-            });
-          })
-        ),
-        agentResult ? h(
-          "div",
-          {
-            style: {
-              marginTop: 10,
-              fontSize: 12,
-              color: (agentResult.results ?? []).some((row) => row.status === "error") ? C.bad : C.okc
-            }
-          },
-          (agentResult.results ?? []).map((row) => `${row.agent} ${row.status === "error" ? "\u2717" : row.status === "noop" ? "\xB7" : "\u2713"}`).join("   "),
-          (agentResult.results ?? []).some((row) => row.status === "error") ? h("span", { style: { ...S.dim, marginLeft: 8 } }, (agentResult.results ?? []).find((row) => row.status === "error")?.error ?? "") : null
-        ) : null,
-        viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("agentsAutoNote")) : null
-      ),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
-        h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void act("remove"), disabled: agentBusy != null }, t("rollback"))
-      )
-    );
-    const benchTab = h(
-      "div",
-      null,
-      section(
-        t("tabBench"),
-        h(
-          "div",
-          { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 10, flexWrap: "wrap" } },
-          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void runBench(), disabled: benchBusy || !endpoint }, benchBusy ? t("benchRunning") : t("benchRun")),
-          h("span", { style: S.dim }, t("benchHint"))
-        ),
-        benchError ? h("div", { style: S.err }, `${t("error")}: ${benchError}`) : null,
-        bench ? kv([
-          [`${t("prefill")}`, `${tps(bench.prefill?.tokensPerSecond)} tok/s \xB7 ${bench.prefill?.promptTokens ?? "?"} ${t("promptTokens")} (${t("requested")} ${bench.targetContextTokens}) \xB7 ${t("ttft")} ${secs(bench.prefill?.ttftMs)}`],
-          [`${t("decode")}`, `${tps(bench.decode?.tokensPerSecond)} tok/s \xB7 concurrency ${bench.decode?.concurrency ?? 1}`],
-          [t("model"), `${bench.model} @ ${bench.baseURL}`]
-        ]) : h("div", { style: S.dim }, t("benchEmpty"))
-      ),
-      benchHistory.length > 0 ? section(
-        t("history"),
-        h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, [t("prefill"), t("decode"), t("context"), t("model"), "time"].map((label) => h("th", { key: label, style: S.th }, label)))),
-          h(
-            "tbody",
-            null,
-            benchHistory.slice(0, 8).map(
-              (run) => h(
-                "tr",
-                { key: String(run.at) },
-                h("td", { style: S.td }, `${tps(run.prefill?.tokensPerSecond)} tok/s`),
-                h("td", { style: S.td }, `${tps(run.decode?.tokensPerSecond)} tok/s`),
-                h("td", { style: S.td }, kb(run.targetContextTokens)),
-                h("td", { style: S.td }, h("span", { style: S.mono }, run.model ?? "\u2014")),
-                h("td", { style: S.td }, h("span", { style: S.dim }, new Date(run.at).toLocaleTimeString()))
-              )
-            )
-          )
-        )
-      ) : null
-    );
-    const servicesTab = h(
-      "div",
-      null,
-      section(
-        t("addSmallRecipe"),
-        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
-        field(t("deployURL"), deployUrl, setDeployUrl),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void checkPlan("small"), disabled: planBusy || !deployUrl.trim() }, planBusy ? t("deployChecking") : t("check")),
-          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void startDeploy("small"), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t("deployRunning") : t("deploy"))
-        ),
-        job ? h(
-          "div",
-          { style: { marginTop: 10 } },
-          (job.stages ?? []).map(
-            (stage, index) => h("div", { key: `${stage.name}-${index}`, style: S.row }, h("span", { style: S.mono }, `${stage.ok ? "ok" : "FAIL"} ${stage.name}`), h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, 140)))
-          )
-        ) : null
-      ),
-      models.filter((model) => model.kind === "small").length > 0 ? section(
-        t("models"),
-        h(ModelRows, {
-          models: models.filter((model) => model.kind === "small"),
-          t,
-          switchAsk,
-          setSwitchAsk,
-          busy: switchJob?.state === "running" || updateJob?.state === "running" || delJob?.state === "running",
-          onSwitch: doSwitch,
-          delAsk,
-          onDelete: askDelete,
-          onUpdate: doUpdate,
-          updateBusy: updateJob?.state === "running" ? updateJob.modelId : null,
-          capsOf: () => null
-        })
-      ) : null,
-      section(
-        t("tabServices"),
-        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("servicesHint")),
-        servicesError ? h("div", { style: S.err }, `${t("error")}: ${servicesError}`) : null,
-        servicesNote ? h("div", { style: { ...S.dim, fontSize: 11, marginBottom: 8 } }, servicesNote) : null,
-        servicesNote ? h(
-          "div",
-          { style: { ...S.mono, marginBottom: 10, fontSize: 11, color: C.dim } },
-          `${servicesNote.action}: ${servicesNote.detail ?? "done"}`,
-          servicesNote.kept?.length ? ` \xB7 kept: ${servicesNote.kept.join(" \xB7 ")}` : ""
-        ) : null,
-        services.length === 0 ? h("div", { style: S.dim }, t("servicesEmpty")) : h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, [t("model"), t("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
-          h(
-            "tbody",
-            null,
-            services.map(
-              (service) => h(
-                "tr",
-                { key: service.id },
-                h(
-                  "td",
-                  { style: S.td },
-                  h("div", { style: S.mono }, service.name),
-                  h("div", { style: { ...S.dim, fontSize: 11 } }, service.dir || service.containerName || "")
-                ),
-                h("td", { style: S.td }, h("span", { style: S.mono }, service.ports || "\u2014")),
-                h("td", { style: S.td }, h("span", { style: S.dim }, service.image || "\u2014")),
-                h(
-                  "td",
-                  { style: { ...S.td, whiteSpace: "nowrap" } },
-                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t("runningState") : t("stopped")),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...S.btn, marginRight: 6 },
-                      disabled: servicesBusy != null,
-                      onClick: () => void serviceAct(service, service.running ? "stop" : "start")
-                    },
-                    service.running ? t("stop") : t("start")
-                  ),
-                  h(
-                    "button",
-                    { type: "button", className: "sd-btn", style: S.btn, disabled: servicesBusy != null, onClick: () => void serviceAct(service, "delete") },
-                    t("remove")
-                  )
-                )
-              )
-            )
-          )
-        )
-      )
-    );
-    function h_dot(state) {
-      return { ...S.dot(state !== "failed"), background: state === "running" ? C.warn : state === "done" ? C.okc : C.bad };
-    }
+    const noteText = (note) => note ? note.key ? t(note.key) : note.text : null;
     const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
     const restartNeeded = Boolean(pluginInfo?.pendingRestart);
     const locked = upgradeNeeded || restartNeeded;
     const authGate = h(
       "div",
       { style: { maxWidth: 460, padding: "12px 4px" } },
-      h("div", { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, authMode === "login" ? t("signIn") : t("signUp")),
-      h("div", { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t("updateChannel")}\uFF1A${auth?.config ?? gw?.baseURL ?? "ai.cangjiyuncang.cn/spark-dash-gateway"}`),
-      field(t("username"), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
-      h(PasswordField, { label: t("password"), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
-      authError ? h("div", { style: { ...S.err, marginBottom: 8 } }, authError) : null,
-      registerNote ? h("div", { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, registerNote) : null,
+      h("div", { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, auth.mode === "login" ? t("signIn") : t("signUp")),
+      h("div", { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t("updateChannel")}\uFF1A${auth.session?.config ?? gw?.baseURL ?? "ai.cangjiyuncang.cn/spark-dash-gateway"}`),
+      h(Field, { label: t("username"), value: auth.form.username, onChange: (value) => actions.setAuthForm({ username: value }) }),
+      h(PasswordField, {
+        label: t("password"),
+        value: auth.form.password,
+        onChange: (value) => actions.setAuthForm({ password: value }),
+        t,
+        styles: S
+      }),
+      auth.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, auth.error) : null,
+      auth.note ? h("div", { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, auth.note) : null,
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" } },
-        h("button", { type: "button", style: S.primary, disabled: authBusy, onClick: () => void submitAuth() }, authBusy ? t("loading") : authMode === "login" ? t("signIn") : t("signUp")),
+        h("button", { type: "button", style: S.primary, disabled: auth.busy, onClick: () => void actions.submitAuth() }, auth.busy ? t("loading") : auth.mode === "login" ? t("signIn") : t("signUp")),
         h(
           "button",
           {
             type: "button",
             style: S.btn,
             onClick: () => {
-              setAuthMode(authMode === "login" ? "register" : "login");
-              setAuthError(null);
+              actions.setAuthMode(auth.mode === "login" ? "register" : "login");
+              store.set("auth", { error: null });
             }
           },
-          authMode === "login" ? t("signUp") : t("signIn")
+          auth.mode === "login" ? t("signUp") : t("signIn")
         )
       )
-    );
-    const sessionsSection = section(
-      t("signedInDevices"),
-      (sessions ?? []).length === 0 ? h("div", { style: S.dim }, t("noSessions")) : h(
-        "table",
-        { style: S.table },
-        h("thead", null, h("tr", null, [t("account"), t("deviceName"), t("expires"), t("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
-        h(
-          "tbody",
-          null,
-          sessions.map(
-            (row, index) => h(
-              "tr",
-              { key: `${row.account ?? "x"}-${index}` },
-              h("td", { style: S.td }, h("span", { style: S.mono }, row.account ?? "\u2014")),
-              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, row.deviceId ?? "\u2014")),
-              h("td", { style: S.td }, h("span", { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1e3).toLocaleDateString() : "\u2014")),
-              h("td", { style: S.td }, h("span", { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1e3).toLocaleString() : "\u2014")),
-              h(
-                "td",
-                { style: S.td },
-                h(
-                  "button",
-                  { type: "button", style: S.btn, onClick: () => void accountAct("sessions", { action: "revoke", username: row.account }) },
-                  t("kickOff")
-                )
-              )
-            )
-          )
-        )
-      )
-    );
-    const passwordSection = auth?.ok ? section(
-      t("changePassword"),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
-        h(PasswordField, { label: t("currentPassword"), value: pwForm.current, onChange: (value) => setPwForm({ ...pwForm, current: value }), t, styles: S }),
-        h(PasswordField, { label: t("newPassword"), value: pwForm.next, onChange: (value) => setPwForm({ ...pwForm, next: value }), t, styles: S }),
-        h("button", { type: "button", style: S.primary, onClick: () => void changeMyPassword() }, t("changePassword"))
-      ),
-      pwNote ? h("div", { style: { marginTop: 6, color: pwNote.tone === "ok" ? C.okc : C.bad } }, pwNote.text) : null
-    ) : null;
-    const SITES = [
-      { key: "hf", name: t("siteHefei"), url: "https://songshu-hf.cangjiyuncang.cn" },
-      { key: "cs", name: t("siteChangsha"), url: "https://songshu.cangjiyuncang.cn" }
-    ];
-    const sitesTab = h(
-      "div",
-      null,
-      section(
-        t("sites"),
-        h(
-          "div",
-          null,
-          h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")),
-          h(
-            CardGrid,
-            null,
-            SITES.map(
-              (site) => h(Card, {
-                key: site.key,
-                label: site.name,
-                value: site.url.replace(/^https?:\/\//, ""),
-                sub: "\u2197",
-                onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
-              })
-            )
-          )
-        )
-      )
-    );
-    const memberAccountTab = h(
-      "div",
-      null,
-      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => setTab("overview") }, t("back")),
-      section(
-        t("account"),
-        h(
-          "div",
-          { style: { ...S.dim, marginBottom: 6, fontSize: 12 } },
-          `${t("signedInAs")}\uFF1A${auth?.session?.username ?? "\u2014"}\uFF08${auth?.session?.role ?? "member"}\uFF09`
-        ),
-        h(
-          "div",
-          { style: { ...S.mono, marginBottom: 10, fontSize: 12 } },
-          `${t("tokensMine")}\uFF1Aprompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${t("requests")} ${usage?.account?.usage?.requests ?? 0}`
-        ),
-        passwordSection,
-        h("button", { type: "button", style: { ...S.btn, marginTop: 8 }, onClick: () => void submitAuth("logout") }, t("signOut"))
-      ),
-      h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
-    );
-    const accountsTab = h(
-      "div",
-      null,
-      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => setTab("overview") }, t("back")),
-      auth?.ok ? h(
-        "div",
-        { style: { ...S.dim, marginBottom: 10, fontSize: 12 } },
-        `${t("signedInAs")}\uFF1A${auth.session.username}\uFF08${auth.session.role}\uFF09`
-      ) : section(
-        t("signIn"),
-        h(
-          "div",
-          { style: { ...S.dim, marginBottom: 8, fontSize: 12 } },
-          "\u8FD9\u53F0\u673A\u5668\u5DF2\u6709\u7BA1\u7406\u5458\u4EE4\u724C\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7BA1\u7406\uFF1B\u767B\u5F55\u540E\u6539\u7528\u4F60\u7684\u8D26\u53F7\u8EAB\u4EFD\uFF08\u4F1A\u8BDD 30 \u5929\uFF09\u3002"
-        ),
-        field(t("username"), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
-        h(PasswordField, { label: t("password"), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
-        authError ? h("div", { style: { ...S.err, marginBottom: 8 } }, authError) : null,
-        registerNote ? h("div", { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, registerNote) : null,
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
-          h("button", { type: "button", style: S.primary, disabled: authBusy, onClick: () => void submitAuth() }, authMode === "login" ? t("signIn") : t("signUp")),
-          h("button", { type: "button", style: S.btn, onClick: () => {
-            setAuthMode(authMode === "login" ? "register" : "login");
-            setAuthError(null);
-          } }, authMode === "login" ? t("signUp") : t("signIn"))
-        )
-      ),
-      section(
-        t("pendingList"),
-        (accounts ?? []).filter((row) => row.status === "pending").length === 0 ? h("div", { style: S.dim }, t("noPending")) : h(
-          "div",
-          null,
-          (accounts ?? []).filter((row) => row.status === "pending").map(
-            (row) => h(
-              "div",
-              { key: row.username, style: { display: "flex", gap: 10, alignItems: "center", padding: "6px 0" } },
-              h("span", { style: S.mono }, row.username),
-              h("span", { style: { ...S.dim, fontSize: 11 } }, row.createdAt ? new Date(row.createdAt * 1e3).toLocaleString() : ""),
-              h("span", { style: { flex: 1 } }),
-              h("button", { type: "button", style: { ...S.primary, padding: "2px 10px" }, onClick: () => void accountAct("accounts", { action: "approve", username: row.username }) }, t("approve")),
-              h("button", { type: "button", style: { ...S.btn, padding: "2px 10px" }, onClick: () => void accountAct("accounts", { action: "reject", username: row.username }) }, t("reject"))
-            )
-          )
-        )
-      ),
-      section(
-        t("accounts"),
-        h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, [t("username"), t("role"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
-          h(
-            "tbody",
-            null,
-            (accounts ?? []).filter((row) => row.status !== "pending").map(
-              (row) => h(
-                "tr",
-                { key: row.username },
-                h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
-                h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
-                h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
-                h(
-                  "td",
-                  { style: { ...S.td, whiteSpace: "nowrap" } },
-                  row.role === "admin" ? h("span", { style: S.dim }, "\u2014") : h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...S.btn, marginRight: 6 },
-                      onClick: () => void accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
-                    },
-                    row.status === "active" ? t("disable") : t("enable")
-                  ),
-                  row.role === "admin" ? null : h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...S.btn },
-                      onClick: () => void accountAct("accounts", { action: "delete", username: row.username })
-                    },
-                    t("deleteAccount")
-                  )
-                )
-              )
-            )
-          )
-        )
-      ),
-      sessionsSection,
-      section(
-        t("feedbackList"),
-        (feedbackList ?? []).length === 0 ? h("div", { style: S.dim }, t("noFeedback")) : h(
-          "div",
-          null,
-          feedbackList.map(
-            (row) => h(
-              "div",
-              { key: row.id, style: { marginBottom: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(0,0,0,0.03)", fontSize: 11 } },
-              h("div", { style: S.mono }, `${row.at} \xB7 ${row.account ?? "\u672A\u767B\u5F55"} \xB7 ${row.id}`),
-              h("div", { style: S.dim }, `${(row.payload?.summary ?? "").slice(0, 80)}${row.payload?.error ? ` \u2014 ${String(row.payload.error).slice(0, 120)}` : ""}`)
-            )
-          )
-        )
-      ),
-      section(
-        t("createAdmin"),
-        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("createAdminHint")),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
-          field(t("username"), adminForm.username, (value) => setAdminForm({ ...adminForm, username: value })),
-          h(PasswordField, { label: t("password"), value: adminForm.password, onChange: (value) => setAdminForm({ ...adminForm, password: value }), t, styles: S }),
-          h(
-            "button",
-            {
-              type: "button",
-              style: S.primary,
-              onClick: async () => {
-                await accountAct("accounts", { action: "create-admin", username: adminForm.username, password: adminForm.password });
-                setAdminForm({ username: "", password: "" });
-              }
-            },
-            t("createAdmin")
-          )
-        ),
-        accountNote ? h("div", { style: { marginTop: 6, color: accountNote.tone === "ok" ? C.okc : C.bad } }, accountNote.text) : null
-      ),
-      passwordSection
     );
     const upgradeGate = h(
       "div",
@@ -2508,7 +2643,7 @@
         { style: { ...S.dim, marginBottom: 10 } },
         upgradeNeeded ? `${t("mustUpgradeHint")}\uFF08${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF1B\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09` : `${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF08\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09`
       ),
-      kv([
+      kvRows([
         [t("pluginVersion"), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` \u2192 v${pluginInfo.latest}` : ""}`],
         [t("updateChannel"), "ai.cangjiyuncang.cn/spark-dash-dist"]
       ]),
@@ -2526,26 +2661,17 @@
           {
             type: "button",
             style: { ...S.primary, background: C.bad, padding: "8px 18px", fontSize: 14 },
-            disabled: pluginBusy,
-            onClick: () => void applyPluginUpdate()
+            disabled: plugin.busy,
+            onClick: () => void actions.applyPluginUpdate()
           },
-          pluginBusy ? t("updating") : t("upgradeNow")
+          plugin.busy ? t("updating") : t("upgradeNow")
         ) : h("div", { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u89E3\u9501`),
-        pluginInfo?.backup ? h("button", { type: "button", style: S.btn, onClick: async () => {
-          setPluginBusy(true);
-          try {
-            const res = await api("/spark-dash/api/plugin/rollback", { method: "POST" });
-            setPluginNote(res.ok ? { tone: "ok", text: `${t("rollbackDone")} \u2192 v${res.restored}` } : { tone: "bad", text: res.error ?? "" });
-            await checkPlugin();
-          } finally {
-            setPluginBusy(false);
-          }
-        } }, `${t("rollbackTo")} v${pluginInfo.backup}`) : null
+        pluginInfo?.backup ? h("button", { type: "button", style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t("rollbackTo")} v${pluginInfo.backup}`) : null
       ),
-      pluginNote ? h("div", { style: { marginTop: 10, color: pluginNote.tone === "ok" ? C.okc : C.bad } }, pluginNote.text) : null
+      plugin.note ? h("div", { style: { marginTop: 10, color: plugin.note.tone === "ok" ? C.okc : C.bad } }, noteText(plugin.note)) : null
     );
-    const needsAuth = gw?.mode !== "admin" && !auth?.ok;
-    const restartDialog = restartOpen ? h(
+    const needsAuth = gw?.mode !== "admin" && !auth.session?.ok;
+    const restartDialog = ui.restartOpen ? h(
       "div",
       {
         style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 11 }
@@ -2554,17 +2680,21 @@
         "div",
         { style: { ...S.card, width: 420, maxWidth: "90vw", display: "flex", flexDirection: "column", gap: 10 } },
         h("div", { style: { fontWeight: 600 } }, t("restartTitle")),
-        h("div", { style: { ...S.dim, fontSize: 12, lineHeight: 1.5 } }, restartRunning > 0 ? `${restartRunning} ${t("restartRunning")}` : t("restartWarn")),
-        restartNote ? h("div", { style: { fontSize: 11, color: restartNote.tone === "ok" ? C.okc : C.bad } }, restartNote.text) : null,
+        h("div", { style: { ...S.dim, fontSize: 12, lineHeight: 1.5 } }, ui.restartRunning > 0 ? `${ui.restartRunning} ${t("restartRunning")}` : t("restartWarn")),
+        ui.restartNote ? h("div", { style: { fontSize: 11, color: ui.restartNote.tone === "ok" ? C.okc : C.bad } }, noteText(ui.restartNote)) : null,
         h(
           "div",
           { style: { display: "flex", gap: 8, justifyContent: "flex-end" } },
-          h("button", { type: "button", style: S.btn, onClick: () => setRestartOpen(false) }, t("cancel")),
-          h("button", { type: "button", style: { ...S.primary, background: C.bad }, onClick: () => void doRestart(restartRunning > 0) }, restartRunning > 0 ? t("restartConfirm") : t("restartApp"))
+          h("button", { type: "button", style: S.btn, onClick: () => store.set("ui", { restartOpen: false }) }, t("cancel")),
+          h(
+            "button",
+            { type: "button", style: { ...S.primary, background: C.bad }, onClick: () => void actions.restartApp(ui.restartRunning > 0) },
+            ui.restartRunning > 0 ? t("restartConfirm") : t("restartApp")
+          )
         )
       )
     ) : null;
-    const feedbackDialog = feedbackOpen ? h(
+    const feedbackDialog = feedback.open ? h(
       "div",
       {
         style: {
@@ -2582,8 +2712,8 @@
         { style: { ...S.card, width: 420, maxWidth: "90vw", display: "flex", flexDirection: "column", gap: 8 } },
         h("div", { style: { fontWeight: 600 } }, t("feedbackTitle")),
         h("textarea", {
-          value: feedbackText,
-          onChange: (event) => setFeedbackText(event.target.value),
+          value: feedback.text,
+          onChange: (event) => store.set("feedback", { text: event.target.value }),
           placeholder: t("feedbackPlaceholder"),
           rows: 5,
           style: { ...S.input, width: "100%", resize: "vertical" }
@@ -2592,18 +2722,17 @@
         h(
           "div",
           { style: { display: "flex", gap: 8, justifyContent: "flex-end" } },
-          h("button", { type: "button", style: S.btn, onClick: () => setFeedbackOpen(false) }, t("cancel")),
+          h("button", { type: "button", style: S.btn, onClick: () => store.set("feedback", { open: false }) }, t("cancel")),
           h(
             "button",
             {
               type: "button",
               style: S.primary,
-              disabled: feedbackBusy,
+              disabled: feedback.busy,
               onClick: async () => {
-                const text = feedbackText.trim();
-                setFeedbackOpen(false);
-                setFeedbackText("");
-                await sendFeedback(text || "manual report");
+                const text = feedback.text.trim();
+                store.set("feedback", { open: false, text: "" });
+                await actions.sendFeedback(text || "manual report");
               }
             },
             t("feedbackSubmit")
@@ -2611,24 +2740,9 @@
         )
       )
     ) : null;
-    const TABS = [
-      { id: "overview", label: t("tabOverview"), needs: "tab.overview" },
-      { id: "models", label: t("tabModels"), needs: "tab.models" },
-      { id: "services", label: t("tabServices"), needs: "tab.services" },
-      { id: "agents", label: t("tabAgents"), needs: "tab.agents" },
-      { id: "bench", label: t("tabBench"), needs: "tab.bench" },
-      { id: "sites", label: t("sites"), needs: "tab.sites" }
-    ];
-    const TAB_BODIES = {
-      overview: viewer.member ? memberOverview : overview,
-      models: modelsTab,
-      services: servicesTab,
-      agents: agentsTab,
-      bench: benchTab,
-      sites: sitesTab,
-      accounts: auth?.ok && gw?.mode !== "admin" ? memberAccountTab : accountsTab
-    };
-    const body = locked ? upgradeGate : needsAuth ? authGate : TAB_BODIES[tab] ?? TAB_BODIES.overview;
+    const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
+    const body = locked ? upgradeGate : needsAuth ? authGate : (TAB_BODIES[tab] ?? TAB_BODIES.overview)(ctx);
+    const railTabs = TABS.filter((entry) => gw?.mode === "unpaired" ? entry.id === "overview" : permits(viewer, entry.needs));
     return h(
       "div",
       { style: S.sheet, role: "presentation", onClick: (event) => {
@@ -2643,22 +2757,23 @@
           "div",
           { style: S.head },
           h("h2", { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t("title")} \xB7 ${BUNDLE}`),
-          status?.host?.alias ? h(
+          status.row?.host?.alias ? h(
             "select",
             {
-              value: status.host.alias,
+              value: status.row.host.alias,
               onChange: (event) => {
-                setHostChoice(event.target.value);
-                setStatus(null);
+                store.set("ui", { hostChoice: event.target.value });
+                store.set("status", { row: null });
+                void load();
               },
               style: { ...S.btn, paddingRight: 8 }
             },
-            (status.hosts ?? []).map((choice) => h("option", { key: choice.alias, value: choice.alias }, `${choice.alias} (${choice.host})`))
+            (status.row.hosts ?? []).map((choice) => h("option", { key: choice.alias, value: choice.alias }, `${choice.alias} (${choice.host})`))
           ) : null,
           h("span", { style: { flex: 1 } }),
           // The account lives in this panel's own status bar, not the DSH shell:
           // it is this panel's session, and it must not clutter the harness UI.
-          AccountChip({ auth, t, onOpen: () => setTab("accounts") }),
+          AccountChip({ auth: auth.session, t, onOpen: () => setTab("accounts") }),
           // The upgrade action sits with refresh: it is a top-level action, not a
           // detail of one tab, and a red button there is the most visible place.
           h("span", { style: { ...S.mono, fontSize: 11, color: C.dim } }, `v${pluginInfo?.running ?? BUNDLE}`),
@@ -2668,11 +2783,11 @@
               type: "button",
               className: "sd-btn",
               style: { ...S.primary, background: C.bad },
-              disabled: pluginBusy,
-              onClick: () => void applyPluginUpdate(),
+              disabled: plugin.busy,
+              onClick: () => void actions.applyPluginUpdate(),
               title: `${t("updateAvailable")} v${pluginInfo.latest}`
             },
-            pluginBusy ? t("updating") : `${t("upgradeNow")} v${pluginInfo.latest}`
+            plugin.busy ? t("updating") : `${t("upgradeNow")} v${pluginInfo.latest}`
           ) : pluginInfo?.pendingRestart ? h("span", { style: { color: C.warn, fontSize: 12 } }, `${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00`) : null,
           h(
             "button",
@@ -2681,7 +2796,7 @@
               className: "sd-btn",
               style: S.btn,
               onClick: () => void checkPlugin(),
-              disabled: pluginBusy,
+              disabled: plugin.busy,
               title: t("checkUpdate")
             },
             "\u27F3"
@@ -2692,48 +2807,39 @@
               type: "button",
               className: "sd-btn",
               style: S.btn,
-              disabled: feedbackBusy,
+              disabled: feedback.busy,
               title: t("feedbackHint"),
-              onClick: () => setFeedbackOpen(true)
+              onClick: () => store.set("feedback", { open: true })
             },
             t("feedback")
           ),
           h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => {
             void load();
             void loadHistory();
-          }, disabled: busy }, t("refresh")),
+          }, disabled: status.busy }, t("refresh")),
           h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => setOpen(false) }, t("close"))
         ),
-        feedbackNote ? h("div", { style: { padding: "4px 12px", fontSize: 11, color: feedbackNote.tone === "ok" ? C.okc : C.bad } }, feedbackNote.text) : null,
+        feedback.note ? h("div", { style: { padding: "4px 12px", fontSize: 11, color: feedback.note.tone === "ok" ? C.okc : C.bad } }, noteText(feedback.note)) : null,
         locked ? null : h(
           "div",
           { style: S.tabs },
-          (needsAuth ? [] : TABS.filter((entry) => gw?.mode === "unpaired" ? entry.id === "overview" : permits(viewer, entry.needs))).map(
-            ({ id, label }) => h(
+          (needsAuth ? [] : railTabs).map(
+            ({ id }) => h(
               "button",
               {
                 key: id,
                 type: "button",
                 style: S.tab(tab === id),
-                onClick: () => {
-                  setTab(id);
-                  if (id === "models") void loadModels();
-                  if (id === "services") void loadServices();
-                  if (id === "overview") void loadDashboard();
-                  if (id === "agents") void loadCapabilities();
-                  if (id === "accounts") void loadAccounts();
-                  if (id === "accounts") void loadFeedback();
-                  if (id === "overview") void load();
-                }
+                onClick: () => setTab(id)
               },
-              label
+              ALL_TABS[id].label(t)
             )
           )
         ),
         h(
           "div",
           { style: S.body },
-          status?.version && featureLevel(status.version) !== featureLevel(BUNDLE) ? h(
+          status.row?.version && featureLevel(status.row.version) !== featureLevel(BUNDLE) ? h(
             "div",
             {
               style: {
@@ -2745,10 +2851,10 @@
                 fontSize: 12
               }
             },
-            fill(t("hostStale"), { host: status.version, page: BUNDLE })
+            fill(t("hostStale"), { host: status.row.version, page: BUNDLE })
           ) : null,
-          error ? h("div", { style: { ...S.err, marginBottom: 12 } }, `${t("error")}: ${error}`) : null,
-          busy && !status ? h("div", { style: S.dim }, t("loading")) : body
+          status.error ? h("div", { style: { ...S.err, marginBottom: 12 } }, `${t("error")}: ${status.error}`) : null,
+          status.busy && !status.row ? h("div", { style: S.dim }, t("loading")) : body
         )
       )
     );
@@ -2762,7 +2868,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S },
+        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store },
         apply(ctx) {
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
           ctx.effect(() => ctx.locale.register("sparkDash", "zh", DICT.zh));

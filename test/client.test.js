@@ -9,12 +9,26 @@ import { test } from "node:test";
  */
 function sourceText() {
   const dir = path.join(import.meta.dirname, "..", "src", "client");
+  // The tree is recursive now: the tab bodies live in tabs/*.js. Structural
+  // assertions still read the whole source, not just the top level.
+  const walk = (current) =>
+    fs
+      .readdirSync(current, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .flatMap((entry) => {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        return entry.name.endsWith(".js") ? [fs.readFileSync(full, "utf8")] : [];
+      });
+  return walk(dir).join("\n");
+}
+
+/** The page's render path is covered per tab through the registry itself. */
+function allTabs() {
   return fs
-    .readdirSync(dir)
-    .filter((file) => file.endsWith(".js"))
-    .sort()
-    .map((file) => fs.readFileSync(path.join(dir, file), "utf8"))
-    .join("\n");
+    .readdirSync(path.join(import.meta.dirname, "..", "src", "client", "tabs"))
+    .filter((file) => file.endsWith(".js") && file !== "index.js")
+    .sort();
 }
 
 /**
@@ -41,6 +55,20 @@ const React = {
   useRef: (value) => ({ current: value }),
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
 };
+
+/**
+ * The open flag and the store slices both go through `useSyncExternalStore`, so a
+ * blanket "return true" stub would hand the page `true` where it expects a slice
+ * object. This stub answers booleans from the test and everything else from the
+ * real snapshot.
+ */
+const openStub = (isOpen) => ({
+  ...React,
+  useSyncExternalStore: (_subscribe, getSnapshot) => {
+    const value = getSnapshot();
+    return typeof value === "boolean" ? isOpen : value;
+  },
+});
 
 let cached = null;
 
@@ -146,12 +174,11 @@ test("the sidebar trigger renders closed and open", async () => {
 
 test("a closed page renders nothing, an open one starts at the account gate", async () => {
   // `useSyncExternalStore` is the open flag: false = closed, true = open.
-  const closed = await applyWith(React);
+  const closed = await applyWith(openStub(false));
   const pageClosed = closed.find((entry) => entry.options.id === "spark-dash-panel");
   assert.equal(render(pageClosed.component({ t: (key) => key })), null, "closed page renders nothing");
 
-  const openReact = { ...React, useSyncExternalStore: () => true };
-  const opened = await applyWith(openReact);
+  const opened = await applyWith(openStub(true));
   const pageOpen = opened.find((entry) => entry.options.id === "spark-dash-panel");
   const tree = render(pageOpen.component({ t: (key) => key }));
   const text = JSON.stringify(tree);
@@ -169,7 +196,7 @@ test("the permission table says what a member may see, and admin implies member"
   assert.match(source, /roles: gw\?\.mode === 'member' \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
   assert.match(source, /TABS\.filter\(\(entry\) => gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)/, "the tab rail is derived from the table");
-  assert.match(source, /AccountChip\(\{ auth, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
+  assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
 });
 
@@ -319,7 +346,7 @@ test("opening the page loads the dashboard, the models and the services", async 
   };
   try {
     // effects run for real in this stub, so the open page performs its fetches
-    const effectReact = { ...React, useEffect: (fn) => { fn(); }, useSyncExternalStore: () => true };
+    const effectReact = { ...openStub(true), useEffect: (fn) => { fn(); } };
     const definition = await loadClient();
     const mod = definition.factory((name) => (name === "react" ? effectReact : undefined));
     const { ctx, registered } = fakeCtx();
@@ -434,7 +461,7 @@ test("the upgrade lock replaces the body and hides the tabs", async () => {
   const source = sourceText();
   assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer locks");
   assert.match(source, /const locked = upgradeNeeded \|\| restartNeeded/);
-  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : TAB_BODIES\[tab\] \?\? TAB_BODIES\.overview;/, "the gate replaces the body");
+  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : \(TAB_BODIES\[tab\] \?\? TAB_BODIES\.overview\)\(ctx\);/, "the gate replaces the body");
   assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
 });
 
@@ -492,14 +519,117 @@ test("password inputs can be revealed", async () => {
 });
 
 /**
- * The usage section renders with `kv`, and it was defined before `kv` existed --
- * a temporal-dead-zone error that only appears at render time, when the page is
- * already open. Assert the definition order rather than the symptom.
+ * Every tab body renders from the store. The old page built all of them inside
+ * one function scope, where a helper defined too late was a render-time TDZ
+ * crash that only appeared with the panel already open. Each body is its own
+ * component in its own file now; this renders all of them, with realistic data,
+ * before a user ever opens the page.
  */
-test("the usage section is defined after the helpers it uses", async () => {
+test("every tab renders from store data with clean values", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { store, tabs } = mod.__internals;
+  store.reset();
+  store.set("gateway", { data: { ok: true, mode: "admin", baseURL: "https://ai.cangjiyuncang.cn/spark-dash-gateway" } });
+  store.set("auth", { session: { ok: true, session: { username: "yxc168", role: "admin" }, config: "ai.cangjiyuncang.cn" } });
+  store.set("status", {
+    row: {
+      ok: true,
+      reachable: true,
+      host: { alias: "spark", host: "139.196.44.160", port: 2222 },
+      hosts: [{ alias: "spark", host: "139.196.44.160" }],
+      version: "0.24.0",
+      engines: [{ containerName: "vllm-fn-tp1", image: "vllm/vllm-openai", status: "Up" }],
+      endpoint: { baseURL: "http://139.196.44.160:8081/v1", model: "qwen3.8-flash-next", contextLength: 262144, via: "frp" },
+      capabilities: { modalities: { image: true } },
+      agents: [{ agent: "dsh", configured: true, localEndpoints: [{ provider: "qwen3-8", baseURL: "http://139.196.44.160:8081/v1" }] }],
+    },
+  });
+  store.set("dashboard", { data: { gpu: { usagePct: 3 }, llm: { modelId: "qwen3.8-flash-next", perStreamTps: 140.45, decodeActive: true, requestsRunning: 2 }, memory: {}, storage: [], energy: {} } });
+  store.set("models", {
+    rows: [
+      { id: "a", servedModelName: "Qwen4-35B-FP8", running: true, ready: true, port: 8888, contextLength: 262144 },
+      { id: "b", kind: "small", servedModelName: "PaddleOCR", running: false, ready: true },
+    ],
+  });
+  store.set("services", { rows: [{ id: "ocr", name: "OCR", running: true, ports: "8080" }], note: { action: "start", detail: "up", kept: ["volume"] } });
+  store.set("usage", { data: { ok: true, account: { name: "yxc168", usage: { prompt: 100, completion: 200, requests: 3 } }, engine: { promptTokens: 1000, generationTokens: 2000 } } });
+  store.set("accounts", { rows: [{ username: "a", role: "member", status: "pending" }, { username: "yxc168", role: "admin", status: "active", usage: { prompt: 1, completion: 2, requests: 3 } }], sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }] });
+  store.set("deploy", { url: "https://github.com/x/y", plan: { ok: true, plan: { model: "m", image: "i", servedModelName: "s", port: 8888 } } });
+  store.set("agents", { result: { results: [{ agent: "dsh", status: "ok" }] } });
+  store.set("feedback", { list: [{ id: "f1", at: "now", account: "a", payload: { summary: "s" } }] });
+  store.set("bench", { run: { model: "m", baseURL: "u", targetContextTokens: 131072, prefill: { tokensPerSecond: 100, promptTokens: 131072, ttftMs: 1000 }, decode: { tokensPerSecond: 10 } } });
+
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+  const ctx = { t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
+  const texts = {};
+  for (const [id, tab] of Object.entries(tabs.ALL_TABS)) {
+    texts[id] = JSON.stringify(render(tab.render(ctx)));
+    assert.ok(!/undefined|NaN|\[object Object\]/.test(texts[id]), `${id} renders clean values`);
+  }
+  assert.ok(texts.overview.includes("qwen3.8-flash-next"), "the overview shows the served model");
+  assert.ok(texts.models.includes("Qwen4-35B-FP8"), "the models tab lists the recipe");
+  assert.ok(texts.services.includes("PaddleOCR"), "a small recipe is listed with the services");
+  assert.ok(texts.services.includes("vllm") || texts.services.includes("OCR"), "the services tab lists a service");
+  assert.ok(texts.agents.includes("writeToAgent"), "the agents tab offers the write action");
+  assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
+  assert.ok(texts.sites.includes("songshu"), "the sites tab lists the warehouses");
+  assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
+
+  // a member gets their own bill, not the owner's machine
+  const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
+  assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
+  assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
+  store.reset();
+});
+
+/**
+ * The split itself: the page is an assembler now, not a 2,000-line body. Each tab
+ * lives in its own file and declares what it needs, so the permission table can
+ * answer for it.
+ */
+test("each tab body lives in tabs/ and the page only assembles them", () => {
+  const files = allTabs();
+  for (const id of ["overview", "models", "services", "agents", "bench", "sites", "account"]) {
+    assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
+  }
+  const root = path.join(import.meta.dirname, "..", "src", "client");
+  const panel = fs.readFileSync(path.join(root, "panel.js"), "utf8");
+  assert.ok(panel.split("\n").length < 900, "panel.js is the shell, not the tab bodies");
+  assert.match(panel, /from '\.\/tabs\/index\.js'/, "the page takes its tabs from the registry");
+  const registry = fs.readFileSync(path.join(root, "tabs", "index.js"), "utf8");
+  assert.match(registry, /export const TABS = \[/, "the rail order is declared once");
+  assert.match(registry, /export const ALL_TABS/, "every addressable tab is reachable by id");
+});
+
+test("the store notifies only the slice that changed", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { store } = mod.__internals;
+  store.reset();
+  let models = 0;
+  let usage = 0;
+  const offModels = store.channel("models")(() => { models += 1; });
+  const offUsage = store.channel("usage")(() => { usage += 1; });
+  store.set("models", { rows: [{ id: "x" }] });
+  store.set("models", { rows: [] });
+  store.set("usage", { data: { ok: true } });
+  offModels();
+  offUsage();
+  assert.equal(models, 2, "two writes to one slice, two notifications");
+  assert.equal(usage, 1, "the other slice stayed quiet");
+  assert.deepEqual(store.get("models").rows, [], "the last write wins");
+  store.reset();
+  assert.equal(store.get("usage").data, null, "reset restores the initial slices");
+});
+
+/**
+ * Sign-out used to call `submitAuth('logout')` — and `submitAuth` took no
+ * argument, so it posted an empty *login*. Clicking "sign out" produced
+ * "username or password is wrong" and kept the session.
+ */
+test("signing out posts a logout, never an empty login", () => {
   const source = sourceText();
-  const kvAt = source.indexOf("const kv = kvRows;");
-  const usageAt = source.indexOf("const usageSection = section(");
-  assert.ok(kvAt > 0 && usageAt > 0, "both must exist");
-  assert.ok(kvAt < usageAt, "kv must be initialized before usageSection renders with it");
+  assert.doesNotMatch(source, /submitAuth\('logout'\)/, "the wrong call is gone");
+  assert.match(source, /actions\.signOut\(\)/, "the account tab calls the real sign-out");
 });

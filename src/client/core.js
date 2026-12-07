@@ -14,7 +14,7 @@ export const useState = (...args) => React.useState(...args);
 export const useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
 
 
-export const BUNDLE = '0.24.0';
+export const BUNDLE = '0.25.0';
 
 export const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
 export const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -40,6 +40,15 @@ export const tps = (value) => (typeof value === 'number' && Number.isFinite(valu
 export const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
 export const gb = (mb) => (typeof mb === 'number' && Number.isFinite(mb) ? `${(mb / 1024).toFixed(1)} GB` : '—');
 export const kb = (n) => (typeof n === 'number' ? `${Math.round(n / 1024)}K` : '—');
+
+/** 35067170 → 3507 万, so a token counter stays readable. */
+export const bigNumber = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  if (n >= 1e8) return `${(n / 1e8).toFixed(1)} 亿`;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(0)} 万`;
+  return String(Math.round(n));
+};
 
 export async function api(path, options) {
   const res = await fetch(path, { headers: { Accept: 'application/json' }, ...(options ?? {}) });

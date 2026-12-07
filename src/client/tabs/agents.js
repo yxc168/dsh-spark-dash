@@ -1,0 +1,104 @@
+/**
+ * Agents: write the running endpoint into the local AI agents (DSH, ZCode,
+ * MiMo Desktop, Hermes). One card per recipe, one button per card — and a
+ * rollback for when the wrong endpoint was written.
+ */
+import { h } from '../core.js';
+import { C, Card, CardGrid, S, sectionEl } from '../ui.js';
+import { useSlice } from '../state.js';
+
+function AgentsBody({ ctx }) {
+  const { t, actions, viewer } = ctx;
+  const agents = useSlice('agents');
+  const models = useSlice('models').rows;
+  const status = useSlice('status').row;
+  const section = sectionEl;
+  const llm = models.filter((model) => model.kind !== 'small');
+  const baseURL = status?.endpoint?.baseURL ?? agents.form.baseURL;
+
+  const writeModel = (model) =>
+    actions.writeAgents('write', {
+      modelId: model.servedModelName ?? model.id,
+      baseURL,
+      context: model.contextLength ?? undefined,
+    });
+
+  return h(
+    'div',
+    null,
+    section(
+      t('agentsPick'),
+      h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('agentsPickHint')),
+      llm.length === 0
+        ? h(
+            'div',
+            null,
+            h('div', { style: S.dim }, t('modelsEmpty')),
+            h(
+              'div',
+              { style: { marginTop: 8 } },
+              h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.loadModels() }, t('refresh'))
+            )
+          )
+        : h(
+            CardGrid,
+            null,
+            llm.map((model) => {
+              const name = model.servedModelName ?? model.id;
+              const usable = Boolean(model.running) && Boolean(baseURL);
+              return h(Card, {
+                key: model.id ?? name,
+                label: name,
+                accent: usable ? C.brand : null,
+                sub: h('span', { style: { color: model.running ? C.okc : C.dim } }, model.running ? t('runningNow') : t('notRunning')),
+                footer: h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'sd-btn sd-btn-primary',
+                    style: S.primary,
+                    disabled: !usable || agents.busy != null,
+                    title: usable ? t('writeToAgent') : t('switchFirst'),
+                    onClick: () => void writeModel(model),
+                  },
+                  agents.busy === 'write' ? t('writing') : t('writeToAgent')
+                ),
+              });
+            })
+          ),
+      agents.result
+        ? h(
+            'div',
+            {
+              style: {
+                marginTop: 10,
+                fontSize: 12,
+                color: (agents.result.results ?? []).some((row) => row.status === 'error') ? C.bad : C.okc,
+              },
+            },
+            (agents.result.results ?? [])
+              .map((row) => `${row.agent} ${row.status === 'error' ? '✗' : row.status === 'noop' ? '·' : '✓'}`)
+              .join('   '),
+            (agents.result.results ?? []).some((row) => row.status === 'error')
+              ? h('span', { style: { ...S.dim, marginLeft: 8 } }, (agents.result.results ?? []).find((row) => row.status === 'error')?.error ?? '')
+              : null
+          )
+        : null,
+      viewer.member ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('agentsAutoNote')) : null
+    ),
+    h(
+      'div',
+      { style: { display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' } },
+      h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.writeAgents('remove'), disabled: agents.busy != null }, t('rollback'))
+    )
+  );
+}
+
+export const AGENTS = {
+  id: 'agents',
+  needs: 'tab.agents',
+  label: (t) => t('tabAgents'),
+  /** Capability badges cost a round trip, so they load with this tab. */
+  enter: (ctx) => ctx.actions.loadCapabilities(),
+  render: (ctx) => h(AgentsBody, { ctx }),
+};
