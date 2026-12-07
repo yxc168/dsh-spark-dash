@@ -29,6 +29,15 @@
    NSISDIR=/tmp/nsis-compat makensis -V3 installer.nsi
    ```
 
+## 在线 / 离线两种安装包
+
+| 包 | 行为 | 何时用 |
+|---|---|---|
+| `SparkDSH-Setup.exe` | 内含官方 DSH；安装时**从通道下载**最新插件并注册 | 有网、想要永远最新 |
+| `SparkDSH-Setup-Offline-<ver>.exe` | 官方 DSH + **插件与 bootstrap 全部内嵌**，安装时零网络；首次启动前建好 profile 并注册 | 无网、或希望一次装好不做网络依赖 |
+
+离线包由 Windows 侧封装（`bootstrap.ps1`），每发一版需要重打；在线包打一次可长期用。
+
 ## 安装后自检
 
 安装脚本最后会把自己装出来的结果 POST 到授权网关的反馈接口，并打印
@@ -39,6 +48,7 @@
 ```
 https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新）
 https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.17.2.exe    （版本化）
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-Offline-0.17.2.exe  （离线自包含）
 ```
 
 ## 发给同事怎么用
