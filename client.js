@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.8';
+    const BUNDLE = '0.9.9';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -822,6 +822,7 @@ window.__ModuleLoader__.load({
       const [servicesBusy, setServicesBusy] = useState(null);
       const [servicesError, setServicesError] = useState(null);
       const [servicesNote, setServicesNote] = useState(null);
+      const [serviceAsk, setServiceAsk] = useState(null);
       const [caps, setCaps] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [dashError, setDashError] = useState(null);
@@ -1653,6 +1654,14 @@ window.__ModuleLoader__.load({
           h('div', { style: { ...S.dim, marginBottom: 10 } }, t('servicesHint')),
           servicesError ? h('div', { style: S.err }, `${t('error')}: ${servicesError}`) : null,
           servicesNote ? h('div', { style: { ...S.dim, fontSize: 11, marginBottom: 8 } }, servicesNote) : null,
+          servicesNote
+            ? h(
+                'div',
+                { style: { ...S.mono, marginBottom: 10, fontSize: 11, color: C.dim } },
+                `${servicesNote.action}: ${servicesNote.detail ?? 'done'}`,
+                servicesNote.kept?.length ? ` · kept: ${servicesNote.kept.join(' · ')}` : ''
+              )
+            : null,
           services.length === 0
             ? h('div', { style: S.dim }, t('servicesEmpty'))
             : h(
