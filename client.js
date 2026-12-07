@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.13.6';
+    const BUNDLE = '0.13.7';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -2040,7 +2040,14 @@ window.__ModuleLoader__.load({
                     h(
                       'tr',
                       { key: row.agent },
-                      h('td', { style: S.td }, h('span', { style: S.mono }, row.agent)),
+                      h(
+                        'td',
+                        { style: S.td },
+                        h('div', { style: S.mono }, row.agent),
+                        (row.files ?? []).slice(0, 2).map((file, index) =>
+                          h('div', { key: `f-${index}`, style: { ...S.dim, fontSize: 10, wordBreak: 'break-all' } }, file)
+                        )
+                      ),
                       h('td', { style: S.td }, h('span', { style: { ...S.pill(row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : row.status === 'error' ? C.bad : C.dim) } }, row.status)),
                       h('td', { style: S.td }, String(row.localEntries ?? 0)),
                       h('td', { style: S.td }, String(row.residue ?? 0)),
