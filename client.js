@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.15.7';
+    const BUNDLE = '0.16.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
+        structural: 'structure',
         checkFailed: 'update check failed',
         feedbackSent: 'report sent',
         feedbackHint: 'Sends the version, platform, last error, agent write result, every plugin copy on disk and the config files it can find. Credentials are stripped before it leaves this machine.',
@@ -331,6 +332,7 @@ window.__ModuleLoader__.load({
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
+        structural: '结构',
         checkFailed: '检查更新失败',
         feedbackSent: '反馈已发送',
         feedbackHint: '会上传版本号、平台、最近一次错误、agent 写入结果、机器上所有插件副本和能找到的配置文件内容；凭据会在上传前被抹掉。',
@@ -2147,7 +2149,13 @@ window.__ModuleLoader__.load({
                       h('td', { style: S.td }, h('span', { style: { ...S.pill(row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : row.status === 'error' ? C.bad : C.dim) } }, row.status)),
                       h('td', { style: S.td }, String(row.localEntries ?? 0)),
                       h('td', { style: S.td }, String(row.residue ?? 0)),
-                      h('td', { style: S.td }, row.syntaxOk === false ? h('span', { style: { color: C.bad } }, t('bad')) : t('ok')),
+                      h(
+                        'td',
+                        { style: S.td },
+                        row.syntaxOk === false
+                          ? h('span', { style: { color: C.bad } }, t('bad'))
+                          : h('span', { title: row.verifyNote ?? '' }, row.verified === 'dsh' ? `${t('ok')} · dsh` : `${t('ok')} · ${t('structural')}`)
+                      ),
                       h('td', { style: S.td }, h('span', { style: S.dim }, row.error ?? row.reason ?? row.syntax ?? ''))
                     )
                   )

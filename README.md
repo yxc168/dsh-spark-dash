@@ -173,3 +173,16 @@ physical copies; each holds its own tag, which is what makes a delete its own.
 ## License
 
 MIT.
+
+
+## 质量门禁
+
+| 门禁 | 命令 | 覆盖什么 |
+|---|---|---|
+| 单元测试 | `node --test test/*.test.js` | 解析、去重、幂等、认证、自更新逻辑 |
+| 配置写入冒烟 | `node scripts/smoke-agents.mjs` | 真实写文件：一份 provider、幂等、LF、路径 |
+| YAML 解析 | `python3 scripts/verify-yaml.py` | 用真实解析器读回写出的文件（CI 用 PyYAML） |
+| 自更新冒烟 | `node scripts/smoke-update.mjs` | 打包 → 解包 → 原地替换 → 版本核对 |
+| 跨平台 CI | `.github/workflows/smoke.yml` | Ubuntu / Windows 双平台跑上面四项 |
+
+这些门禁的来源见 [docs/RETROSPECTIVE.md](docs/RETROSPECTIVE.md)：一次 58 次提交的事故，80% 的修复都是"开发机验证过了但目标平台没验证"。

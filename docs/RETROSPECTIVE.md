@@ -65,8 +65,14 @@ ZCode 和 Hermes 都是开源/有文档的，官方明确写了：ZCode 用 `pro
 6. **路径解析优先用程序自己声明的入口**（`DSH_HOME` 等），探测只作兜底。
 7. **定位不到就不盲写**：显示片段 + 复制，把决定权交回用户。
 
-## 还没做的
+## 已补齐（2026-12-07 晚）
 
-- 用程序自己的校验器验证写入（DSH `--dump-config` 对非 Electron profile；ZCode/Hermes 的 schema 校验）。
-- 把 adapter 抽成独立模块（locate / render / write / verify），调度层不再出现 agent 专属条件。
-- 跨平台 CI：至少一个 Windows runner 跑安装、升级、写配置的冒烟。
+- **用程序自己的校验器验收写入**：`lib/verify.js` 对非 Electron 的 profile 调 `dsh --profile <p> --dump-config`，组合结果里出现我们的 provider 才算 `verified: dsh`；desktop profile 由应用独占，如实标为 `结构校验`。
+- **写入结果展示校验来源**：结果表显示 `ok · dsh` 或 `ok · 结构`，坏文件不可能再显示成绿色成功。
+- **跨平台 CI**：`.github/workflows/smoke.yml` 在 Ubuntu + Windows 上跑单元测试、配置写入冒烟、真实 YAML 解析、自更新冒烟。
+- **冒烟脚本**：`scripts/smoke-agents.mjs`（写入/幂等/路径）、`scripts/smoke-update.mjs`（打包→解包→替换）、`scripts/verify-yaml.py`（PyYAML，Windows 无 ruby 时的真实解析）。
+
+## 仍然待办
+
+- adapter 抽成独立模块（locate / render / write / verify），调度层不再出现 agent 专属条件。
+- ZCode / Hermes 的官方 schema 校验（目前只有结构与 `dsh` 自身的组合校验）。

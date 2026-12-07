@@ -1,0 +1,46 @@
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The bugs that cost a whole evening were platform-shaped: CRLF/BOM configs,
+  # APPDATA paths, a missing tar, a directory one level off. Running the suite on
+  # every OS catches that class before a colleague sees it.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: unit tests
+        run: node --test test/*.test.js
+      - name: write configs into a portable-layout home
+        shell: bash
+        run: node scripts/smoke-agents.mjs
+      - name: parse the written YAML with a real parser
+        shell: bash
+        run: |
+          python -m pip install --quiet pyyaml
+          python scripts/verify-yaml.py
+
+  # The self-updater only breaks on a real installation (symlinked or portable),
+  # and it is the one path the user triggers and nobody can see failing.
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: pack the plugin and update a simulated install
+        shell: bash
+        run: node scripts/smoke-update.mjs
