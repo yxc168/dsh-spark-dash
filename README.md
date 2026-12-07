@@ -94,8 +94,9 @@ prevents.
 ## Distribution and updates (no GitHub on the client)
 
 The colleagues' machines cannot reach GitHub, so neither the bundled installer nor
-the in-app update goes through it. `node scripts/dist.mjs "notes"` packs the
-plugin, hashes it and publishes it to our own host:
+the in-app update goes through it. `node scripts/publish.mjs "notes"` packs the plugin **once**, hashes that exact
+buffer, publishes every artifact from the same numbers, and verifies each one by
+fetching it back through the public URL:
 
     https://ai.cangjiyuncang.cn/spark-dash-dist/packages/dsh-spark-dash-<version>.tgz
     https://ai.cangjiyuncang.cn/spark-dash-dist/latest.json
