@@ -50,7 +50,6 @@
 ```
 https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新）
 https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.17.2.exe    （版本化）
-https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-Offline-0.17.2.exe  （离线自包含）
 ```
 
 ## 发给同事怎么用
