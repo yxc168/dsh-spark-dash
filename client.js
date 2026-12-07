@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.12.1';
+    const BUNDLE = '0.12.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -187,6 +187,8 @@ window.__ModuleLoader__.load({
         decodeRate: 'Decode',
         idleCeiling: 'single-stream ceiling (idle)',
         decoding: 'decoding now',
+        aggregate: 'aggregate',
+        streams: 'streams',
         gpuUsage: 'GPU',
         gpuTemp: 'Temperature',
         powerNow: 'Power',
@@ -396,6 +398,8 @@ window.__ModuleLoader__.load({
         decodeRate: '解码速度',
         idleCeiling: '单流上限（空闲）',
         decoding: '正在解码',
+        aggregate: '聚合',
+        streams: '路',
         gpuUsage: 'GPU 利用率',
         gpuTemp: '温度',
         powerNow: '功耗',
@@ -746,8 +750,16 @@ window.__ModuleLoader__.load({
       const disk = (data.storage ?? [])[0] ?? {};
       const gb = (mb) => (typeof mb === 'number' ? Math.round((mb / 1024) * 10) / 10 : null);
       const decode = llm.decodeActive ? llm.generationTps : llm.perStreamTps ?? llm.generationTps;
+      // The rate is the engine-wide total, so say so and name the concurrency:
+      // "80 tok/s" alone reads as one stream when it is four.
+      const running = llm.requestsRunning ?? llm.slotsActive;
+      const decodeSub = llm.decodeActive
+        ? running > 0
+          ? `${t('decoding')} · ${t('aggregate')} ${running} ${t('streams')}`
+          : t('decoding')
+        : t('idleCeiling');
       const tiles = [
-        { label: t('decodeRate'), value: decode ?? '—', unit: 'tok/s', sub: llm.decodeActive ? t('decoding') : t('idleCeiling'), tone: llm.decodeActive ? C.okc : undefined },
+        { label: t('decodeRate'), value: decode ?? '—', unit: 'tok/s', sub: decodeSub, tone: llm.decodeActive ? C.okc : undefined },
         { label: t('gpuUsage'), value: gpu.usagePct ?? '—', unit: '%', percentage: gpu.usagePct, sub: gpu.throttle ? `${t('throttleWarn')}: ${gpu.throttle}` : undefined },
         { label: t('gpuTemp'), value: gpu.temperatureC ?? '—', unit: '°C', tone: gpu.temperatureC >= 85 ? C.bad : undefined, sub: data.cpu?.temperatureC != null ? `CPU ${data.cpu.temperatureC} °C` : undefined },
         { label: t('powerNow'), value: gpu.powerW ?? '—', unit: 'W', sub: gpu.systemPowerW != null ? `${t('systemDraw')} ${gpu.systemPowerW} W` : undefined },
@@ -1497,11 +1509,13 @@ window.__ModuleLoader__.load({
       }, [open, checkPlugin]);
 
       // The dashboard is live data: keep it fresh while the page stays open.
+      // 2s matches sparkDash's own collection interval (Settings → Poll interval,
+      // default 2000ms), so the panel never shows a stale window between samples.
       useEffect(() => {
         if (!open) return;
         const timer = window.setInterval(() => {
           if (!document.hidden) void loadDashboard();
-        }, 5000);
+        }, 2000);
         return () => window.clearInterval(timer);
       }, [open, loadDashboard]);
 

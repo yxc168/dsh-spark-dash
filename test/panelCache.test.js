@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createScanCache } from "../lib/panelApi.js";
+import { createScanCache, createDashboardCache } from "../lib/panelApi.js";
 
 /**
  * The short-lived scan cache behind /models and /services.
@@ -70,4 +70,64 @@ test("the panel defines the scan cache it calls", async () => {
   assert.ok(calls.length > 0, "the scan cache should be in use");
   assert.match(source, /createScanCache\(/, "the helper it calls must exist");
   assert.match(source, /const \{ cached, invalidate \} = createScanCache\(\)/, "and it must be wired into the routes");
+});
+
+/**
+ * The overview polls every 2 s to match sparkDash's collection cadence, and
+ * every miss is an SSH round trip to the Spark. The dashboard cache must reuse
+ * a fresh value, join an in-flight scrape instead of stacking SSH executions,
+ * and never cache a failure.
+ */
+
+test("the dashboard cache reuses a value inside its ttl", async () => {
+  let clock = 0;
+  const cache = createDashboardCache(() => clock);
+  let calls = 0;
+  const load = async () => {
+    calls += 1;
+    return { calls };
+  };
+  assert.deepEqual(await cache.get("spark", 1500, load), { calls: 1 });
+  clock = 1000;
+  assert.deepEqual(await cache.get("spark", 1500, load), { calls: 1 }, "still cached");
+  clock = 2000;
+  assert.deepEqual(await cache.get("spark", 1500, load), { calls: 2 }, "ttl expired");
+});
+
+test("concurrent dashboard polls share one in-flight scrape", async () => {
+  const cache = createDashboardCache(() => 0);
+  let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const load = async () => {
+    calls += 1;
+    await gate;
+    return { calls };
+  };
+  const first = cache.get("spark", 1500, load);
+  const second = cache.get("spark", 1500, load);
+  release();
+  assert.deepEqual(await first, { calls: 1 });
+  assert.deepEqual(await second, { calls: 1 }, "the second poll joined the first scrape");
+  assert.equal(calls, 1);
+});
+
+test("a failed dashboard scrape is not cached", async () => {
+  const cache = createDashboardCache(() => 0);
+  let calls = 0;
+  const load = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("ssh down");
+    return { calls };
+  };
+  await assert.rejects(cache.get("spark", 1500, load), /ssh down/);
+  assert.deepEqual(await cache.get("spark", 1500, load), { calls: 2 }, "the next poll retries");
+});
+
+test("a different host never reads the previous host's snapshot", async () => {
+  const cache = createDashboardCache(() => 0);
+  assert.equal(await cache.get("a", 1500, async () => "a-snapshot"), "a-snapshot");
+  assert.equal(await cache.get("b", 1500, async () => "b-snapshot"), "b-snapshot");
 });

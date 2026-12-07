@@ -351,6 +351,34 @@ test("the dashboard renders its tiles from a real snapshot", async () => {
   assert.ok(text.includes("642.5"), "disk usage is shown");
 });
 
+/**
+ * The overview's decode rate is the engine-wide total across every concurrent
+ * stream, so a bare "81.2 tok/s" reads as one stream when it is four. The tile
+ * must say so, and the panel must poll at sparkDash's collection cadence
+ * (default 2 s) instead of lagging a sample behind.
+ */
+test("the decode tile states its aggregate basis and the panel polls at collection cadence", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const data = {
+    gpu: {},
+    cpu: {},
+    memory: {},
+    storage: [],
+    energy: {},
+    llm: { modelId: "m", generationTps: 81.2, perStreamTps: 20.3, requestsRunning: 4, decodeActive: true },
+  };
+  const tree = render(mod.__internals.DashboardPanel({ data, error: null, t: (key) => key }));
+  const text = JSON.stringify(tree);
+  assert.ok(text.includes("81.2"), "the aggregate rate is shown");
+  assert.match(text, /aggregate 4 streams/, "the tile says aggregate · 4 streams");
+
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /void loadDashboard\(\);[\s\S]{0,80}\}, 2000\)/, "the dashboard polls every 2 s, matching sparkDash collection");
+});
+
 test("a dashboard with no data yet shows a state, not a broken tree", async () => {
   const definition = await loadClient();
   const mod = definition.factory((name) => (name === "react" ? React : undefined));
