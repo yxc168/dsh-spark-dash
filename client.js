@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.20.1';
+    const BUNDLE = '0.20.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -819,6 +819,25 @@ window.__ModuleLoader__.load({
             )
           : null,
         sub ? h('div', { style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere' } }, sub) : null
+      );
+    }
+
+    /** A label/value card for text values (a URL, a model id) beside the numeric Kpi. */
+    function InfoCard({ label, value, sub, tone }) {
+      return h(
+        'div',
+        {
+          style: {
+            border: `1px solid ${C.line2}`,
+            borderRadius: 10,
+            padding: '8px 10px',
+            background: C.layer1,
+            minWidth: 0,
+          },
+        },
+        h('div', { style: { color: C.dim, fontSize: 11 } }, label),
+        h('div', { style: { fontSize: 13, fontWeight: 600, marginTop: 3, color: tone ?? C.text, wordBreak: 'break-all', lineHeight: 1.4 } }, value ?? '—'),
+        sub ? h('div', { style: { color: C.dim, fontSize: 11, marginTop: 3, wordBreak: 'break-all' } }, sub) : null
       );
     }
 
@@ -2206,12 +2225,14 @@ window.__ModuleLoader__.load({
             (caps ?? status?.capabilities) ? h(CapBadges, { modalities: (caps ?? status?.capabilities).modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
             h('div', { style: { ...S.dim, fontSize: 11, marginTop: 4 } }, t('capFromEngine'))
           ),
-          kv([
-            [t('targetURL'), h('span', { style: { ...S.mono, wordBreak: 'break-all' } }, agentForm.baseURL || '—')],
-            [t('targetModel'), h('span', { style: S.mono }, agentForm.modelId || '—')],
-            [t('targetContext'), String(agentForm.context ?? '—')],
-            [t('targetAlias'), agentForm.alias || '—'],
-          ]),
+          h(
+            'div',
+            { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+            h(InfoCard, { label: t('targetURL'), value: agentForm.baseURL || '—' }),
+            h(InfoCard, { label: t('targetModel'), value: agentForm.modelId || '—' }),
+            h(InfoCard, { label: t('targetContext'), value: String(agentForm.context ?? '—') }),
+            h(InfoCard, { label: t('targetAlias'), value: agentForm.alias || '—' })
+          ),
           gw?.mode === 'member'
             ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, t('agentsAutoNote'))
             : null
@@ -2227,37 +2248,23 @@ window.__ModuleLoader__.load({
           ? section(
               t('result'),
               h(
-                'table',
-                { style: S.table },
-                h('thead', null, h('tr', null, ['agent', 'status', t('entries'), t('residue'), t('syntax')].map((label) => h('th', { key: label, style: S.th }, label)))),
-                h(
-                  'tbody',
-                  null,
-                  (agentResult.results ?? []).map((row) =>
-                    h(
-                      'tr',
-                      { key: row.agent },
-                      h(
-                        'td',
-                        { style: S.td },
-                        h('div', { style: S.mono }, row.agent),
-                        (row.files ?? []).slice(0, 2).map((file, index) =>
-                          h('div', { key: `f-${index}`, style: { ...S.dim, fontSize: 10, wordBreak: 'break-all' } }, file)
-                        )
-                      ),
-                      h('td', { style: S.td }, h('span', { style: { ...S.pill(row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : row.status === 'error' ? C.bad : C.dim) } }, row.status)),
-                      h('td', { style: S.td }, String(row.localEntries ?? 0)),
-                      h('td', { style: S.td }, String(row.residue ?? 0)),
-                      h(
-                        'td',
-                        { style: S.td },
-                        row.syntaxOk === false
-                          ? h('span', { style: { color: C.bad } }, t('bad'))
-                          : h('span', { title: row.verifyNote ?? '' }, row.verified === 'dsh' ? `${t('ok')} · dsh` : `${t('ok')} · ${t('structural')}`)
-                      ),
-                      h('td', { style: S.td }, h('span', { style: S.dim }, row.error ?? row.reason ?? row.syntax ?? ''))
-                    )
-                  )
+                'div',
+                { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+                (agentResult.results ?? []).map((row) =>
+                  h(InfoCard, {
+                    key: row.agent,
+                    label: row.agent,
+                    value: row.status,
+                    tone: row.status === 'error' ? C.bad : row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : undefined,
+                    sub: [
+                      `${row.localEntries ?? 0} ${t('entries')} · ${row.residue ?? 0} ${t('residue')}`,
+                      row.syntaxOk === false ? `${t('syntax')}: ${t('bad')}` : null,
+                      row.error ?? row.reason ?? null,
+                      (row.files ?? [])[0],
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  })
                 )
               ),
               (agentResult.results ?? []).some((row) => row.status === 'error')
