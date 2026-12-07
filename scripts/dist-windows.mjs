@@ -34,14 +34,36 @@ try {
   // 2. the one-click package
   const stage = path.join(work, `SparkDSH-Windows-${version}`);
   fs.mkdirSync(stage, { recursive: true });
-  for (const file of ["install-plugin.ps1", "装上插件.cmd", "README.txt"]) {
+  for (const file of ["install-plugin.ps1", "install.cmd", "README.txt"]) {
     fs.copyFileSync(path.join(ROOT, "scripts", "windows", file), path.join(stage, file));
   }
   fs.copyFileSync(tgz, path.join(stage, `dsh-spark-dash-${version}.tgz`));
 
   const zipName = `SparkDSH-Windows-${version}.zip`;
   const zipPath = path.join(work, zipName);
-  sh("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", stage, zipPath]);
+  // Do not use ditto: it stores non-ASCII names without the UTF-8 flag (Windows
+  // shows them as mojibake or drops them) and adds __MACOSX entries. Every name in
+  // this package is ASCII, and python's zipfile writes them plainly.
+  sh("python3", [
+    "-c",
+    `
+import os, sys, zipfile
+stage, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+    for root, dirs, files in os.walk(stage):
+        dirs.sort()
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            archive.write(full, os.path.relpath(full, os.path.dirname(stage)))
+names = [i.filename for i in zipfile.ZipFile(out).infolist()]
+bad = [n for n in names if any(ord(ch) > 127 for ch in n)]
+if bad:
+    raise SystemExit("non-ASCII entry names: " + repr(bad))
+print("entries:", len(names))
+`,
+    stage,
+    zipPath,
+  ]);
 
   const bytes = fs.readFileSync(zipPath);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
