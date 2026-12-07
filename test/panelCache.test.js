@@ -54,3 +54,20 @@ test("the cache never grows without bound", async () => {
   for (let i = 0; i < 40; i += 1) await cached(`models:${i}`, 10_000, async () => i);
   assert.ok(cache.size <= 16, `size ${cache.size} must stay bounded`);
 });
+
+/**
+ * The panel once called `cached()` without ever defining it, so /models and
+ * /services both answered `cached is not defined` and the page showed an empty
+ * list. A call site is cheap to add and the failure is silent until a user opens
+ * the tab, so pin it: if the source calls it, the source must define it.
+ */
+test("the panel defines the scan cache it calls", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const file = path.join(import.meta.dirname, "..", "lib", "panelApi.js");
+  const source = fs.readFileSync(file, "utf8");
+  const calls = source.match(/\bcached\(/g) ?? [];
+  assert.ok(calls.length > 0, "the scan cache should be in use");
+  assert.match(source, /createScanCache\(/, "the helper it calls must exist");
+  assert.match(source, /const \{ cached, invalidate \} = createScanCache\(\)/, "and it must be wired into the routes");
+});
