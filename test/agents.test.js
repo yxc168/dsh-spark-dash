@@ -185,6 +185,51 @@ function yamlOk(file) {
 
 const read = (file) => fs.readFileSync(file, "utf8");
 
+test("makeDefault makes the written provider DSH's default model", () => {
+  const fx = buildHome();
+  try {
+    fs.appendFileSync(
+      fx.dsh,
+      `- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+`
+    );
+    const out = writeAgents({ ...PAYLOAD, agents: ["dsh"], makeDefault: true, home: fx.home });
+    assert.equal(out.results[0].status, "written", JSON.stringify(out, null, 2));
+    const text = read(fx.dsh);
+    assert.match(
+      text,
+      /- id: agent-default-model\n  name: "@deepseek-ai\/dsh-agent-default-model"\n  config:\n    provider: dgx-spark-local\n    model: Qwen4-35B-FP8/,
+      "the default points at our provider"
+    );
+    assert.equal((text.match(/^- id: agent-default-model/gm) ?? []).length, 1, "exactly one default entry");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("without makeDefault the existing default is left alone", () => {
+  const fx = buildHome();
+  try {
+    fs.appendFileSync(
+      fx.dsh,
+      `- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+`
+    );
+    writeAgents({ ...PAYLOAD, agents: ["dsh"], home: fx.home });
+    assert.match(read(fx.dsh), /provider: deepseek-account/, "the owner's default survives a provider write");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
 test("write replaces the local entry in all four agents", () => {
   const fx = buildHome();
   try {

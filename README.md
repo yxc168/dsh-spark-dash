@@ -69,6 +69,10 @@ tab, because it is the panel's session, not the harness's.
 
 ### Accounts and per-user token use (0.19.0)
 
+- **A member is usable the moment they sign in.** The host writes the running
+  model into their DSH profile and makes it the default model, so they can type a
+  message without a DeepSeek account. The Agents tab shows the target fields
+  read-only; every write is still preview → write → rollback underneath.
 - **Registration is an approval request.** A colleague signs up with a username
   and password; the owner sees the request under *Accounts → Waiting for
   approval* and clicks **Approve**. No invite codes.

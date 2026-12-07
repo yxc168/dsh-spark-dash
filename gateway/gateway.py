@@ -598,6 +598,24 @@ def chat_base_for(user: dict | None) -> str:
     return f"{PUBLIC_CHAT_BASE}/t/{chat_token_for(user)}/v1"
 
 
+_UPSTREAM_LOCK = threading.Lock()
+_UPSTREAM = {"at": 0.0, "base": None}
+
+
+def cached_engine_base(ttl: float = 5.0):
+    """The running engine, cached briefly: `docker ps` on every chat call would
+    add a subprocess to the first token of every answer."""
+    now = time.time()
+    with _UPSTREAM_LOCK:
+        if now - _UPSTREAM["at"] < ttl:
+            return _UPSTREAM["base"]
+    base = engine_base(recipe_entries())
+    with _UPSTREAM_LOCK:
+        _UPSTREAM["at"] = time.time()
+        _UPSTREAM["base"] = base
+    return base
+
+
 def usage_public(row: dict | None) -> dict:
     row = row or {}
     return {
@@ -684,7 +702,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         if not who:
             return self._send(401, {"ok": False, "error": "unknown or inactive key"})
-        upstream = engine_base(recipe_entries())
+        upstream = cached_engine_base()
         if not upstream:
             return self._send(503, {"ok": False, "error": "no engine is running on this Spark"})
         host, port = upstream[0], upstream[1]

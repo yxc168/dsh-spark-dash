@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.19.0';
+    const BUNDLE = '0.20.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -105,6 +105,7 @@ window.__ModuleLoader__.load({
         requests: 'requests',
         sites: 'Company sites',
         sitesHint: 'Opens in your default browser.',
+        agentsAutoNote: 'Written automatically after sign-in: this model is the default in DSH.',
         siteHefei: 'Three Squirrels · Hefei',
         siteChangsha: 'Three Squirrels · Changsha',
         back: '← Back',
@@ -356,6 +357,7 @@ window.__ModuleLoader__.load({
         requests: '请求',
         sites: '公司网站',
         sitesHint: '点击用系统默认浏览器打开。',
+        agentsAutoNote: '登录后已自动写入，并设为 DSH 的默认模型。',
         siteHefei: '三只松鼠 · 合肥',
         siteChangsha: '三只松鼠 · 长沙',
         back: '← 返回',
@@ -1937,6 +1939,17 @@ window.__ModuleLoader__.load({
       const agents = (status?.agents ?? []).filter((row) => row.configured);
       const endpoint = status?.endpoint;
 
+      const memberOverview = h(
+        'div',
+        { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+        h(Kpi, {
+          label: t('tokensMine'),
+          value: bigNumber((usage?.account?.usage?.prompt ?? 0) + (usage?.account?.usage?.completion ?? 0)),
+          unit: 'tokens',
+          sub: `prompt ${bigNumber(usage?.account?.usage?.prompt)} · completion ${bigNumber(usage?.account?.usage?.completion)} · ${usage?.account?.usage?.requests ?? 0} ${t('requests')}`,
+        })
+      );
+
       const overview = h(
         'div',
         null,
@@ -2193,14 +2206,15 @@ window.__ModuleLoader__.load({
             (caps ?? status?.capabilities) ? h(CapBadges, { modalities: (caps ?? status?.capabilities).modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
             h('div', { style: { ...S.dim, fontSize: 11, marginTop: 4 } }, t('capFromEngine'))
           ),
-          h(
-            'div',
-            null,
-            field(t('targetURL'), agentForm.baseURL, (value) => setAgentForm((form) => ({ ...form, baseURL: value }))),
-            field(t('targetModel'), agentForm.modelId, (value) => setAgentForm((form) => ({ ...form, modelId: value }))),
-            field(t('targetContext'), agentForm.context, (value) => setAgentForm((form) => ({ ...form, context: value })), 'number'),
-            field(t('targetAlias'), agentForm.alias, (value) => setAgentForm((form) => ({ ...form, alias: value })))
-          )
+          kv([
+            [t('targetURL'), h('span', { style: { ...S.mono, wordBreak: 'break-all' } }, agentForm.baseURL || '—')],
+            [t('targetModel'), h('span', { style: S.mono }, agentForm.modelId || '—')],
+            [t('targetContext'), String(agentForm.context ?? '—')],
+            [t('targetAlias'), agentForm.alias || '—'],
+          ]),
+          gw?.mode === 'member'
+            ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, t('agentsAutoNote'))
+            : null
         ),
         h(
           'div',
@@ -2511,21 +2525,30 @@ window.__ModuleLoader__.load({
             h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('sitesHint')),
             h(
               'div',
-              { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+              { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
               SITES.map((site) =>
                 h(
                   'button',
                   {
                     key: site.key,
                     type: 'button',
-                    className: 'sd-btn',
                     title: site.url,
-                    style: { ...S.btn, padding: '12px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 8 },
                     onClick: () => window.open(site.url, '_blank', 'noopener,noreferrer'),
+                    style: {
+                      border: `1px solid ${C.line2}`,
+                      borderRadius: 10,
+                      padding: '10px 12px',
+                      background: C.layer1,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      color: 'inherit',
+                      minWidth: 0,
+                    },
                   },
-                  h('span', { 'aria-hidden': true }, '🌐'),
-                  h('span', null, site.name),
-                  h('span', { style: { ...S.dim, fontSize: 11 } }, site.url.replace(/^https?:\/\//, ''))
+                  h('div', { style: { color: C.dim, fontSize: 11 } }, site.name),
+                  h('div', { style: { fontSize: 15, fontWeight: 600, marginTop: 4, wordBreak: 'break-all' } }, site.url.replace(/^https?:\/\//, '')),
+                  h('div', { style: { color: C.dim, fontSize: 11, marginTop: 4 } }, '↗')
                 )
               )
             )
@@ -2827,7 +2850,9 @@ window.__ModuleLoader__.load({
           : tab === 'accounts'
             ? accountsTab
             : tab === 'overview'
-          ? overview
+          ? gw?.mode === 'member'
+            ? memberOverview
+            : overview
           : tab === 'models'
             ? modelsTab
             : tab === 'services'
