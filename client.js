@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.6.0';
+    const BUNDLE = '0.7.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -97,6 +97,22 @@ window.__ModuleLoader__.load({
         switching: 'Switching… this stops the current engine',
         weights: 'weights',
         addRecipe: 'Add a recipe',
+        addSmallRecipe: 'Add a small-model recipe',
+        update: 'Update',
+        updateRunning: 'Updating…',
+        updateBehind: '{{n}} commit(s) behind upstream',
+        updateCurrent: 'up to date with upstream',
+        updateRestart: 'restart after syncing',
+        metrics: 'Resources',
+        memory: 'Memory',
+        disk: 'Disk',
+        power: 'Power',
+        temperature: 'Temp',
+        vram: 'VRAM (shared)',
+        perContainer: 'Per-container disk',
+        gpuUtil: 'GPU',
+        notReported: 'not reported',
+        noMetrics: 'no host metrics yet',
         addRecipeHint: 'Paste a GitHub recipe link, check it, then deploy.',
         check: 'Check',
         deploy: 'Deploy',
@@ -196,6 +212,22 @@ window.__ModuleLoader__.load({
         switching: '切换中… 会停掉当前引擎',
         weights: '权重',
         addRecipe: '添加配方',
+        addSmallRecipe: '添加小模型配方',
+        update: '更新',
+        updateRunning: '更新中…',
+        updateBehind: '落后上游 {{n}} 个提交',
+        updateCurrent: '已与上游一致',
+        updateRestart: '同步后重启',
+        metrics: '资源占用',
+        memory: '内存',
+        disk: '磁盘',
+        power: '功耗',
+        temperature: '温度',
+        vram: '显存（共享）',
+        perContainer: '容器磁盘',
+        gpuUtil: 'GPU',
+        notReported: '读不到',
+        noMetrics: '还没有主机指标',
         addRecipeHint: '粘贴 GitHub 配方链接，先检查再部署。',
         check: '检查',
         deploy: '部署',
@@ -348,6 +380,7 @@ window.__ModuleLoader__.load({
 
     const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
     const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
+    const gb = (mb) => (typeof mb === 'number' && Number.isFinite(mb) ? `${(mb / 1024).toFixed(1)} GB` : '—');
     const kb = (n) => (typeof n === 'number' ? `${Math.round(n / 1024)}K` : '—');
 
     async function api(path, options) {
@@ -372,7 +405,7 @@ window.__ModuleLoader__.load({
     }
 
     /** The model table. Its own component so a test can render it with fixtures. */
-    function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, delAsk, onDelete, capsOf }) {
+    function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, delAsk, onDelete, capsOf, onUpdate, updateBusy }) {
       return h(
         'table',
         { style: S.table },
@@ -416,6 +449,16 @@ window.__ModuleLoader__.load({
                       switchAsk === model.id ? t('switchAsk') : t('switch')
                     )
                   : null,
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: { ...S.btn, marginRight: 6 },
+                    disabled: busy,
+                    onClick: () => void onUpdate(model, false),
+                  },
+                  updateBusy === model.id ? t('updateRunning') : t('update')
+                ),
                 h(
                   'button',
                   {
@@ -480,6 +523,10 @@ window.__ModuleLoader__.load({
       const [services, setServices] = useState([]);
       const [servicesBusy, setServicesBusy] = useState(null);
       const [servicesError, setServicesError] = useState(null);
+      const [metrics, setMetrics] = useState(null);
+      const [metricsError, setMetricsError] = useState(null);
+      const [updateJob, setUpdateJob] = useState(null);
+      const [addKind, setAddKind] = useState('llm');
       const [delAsk, setDelAsk] = useState(null);
       const [delPlan, setDelPlan] = useState(null);
       const [delJob, setDelJob] = useState(null);
@@ -531,6 +578,18 @@ window.__ModuleLoader__.load({
           if (alive.current) setBusy(false);
         }
       }, [hostChoice]);
+
+      const loadMetrics = useCallback(async () => {
+        try {
+          const q = host ? `?host=${encodeURIComponent(host)}` : '';
+          const res = await api(`/spark-dash/api/metrics${q}`);
+          if (!alive.current) return;
+          setMetrics(res.ok ? res : null);
+          if (!res.ok) setMetricsError(res.error ?? 'cannot read metrics');
+        } catch (e) {
+          if (alive.current) setMetricsError(e?.message ?? String(e));
+        }
+      }, [host]);
 
       const loadModels = useCallback(async () => {
         setModelsBusy(true);
@@ -629,6 +688,22 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const doUpdate = async (model, restart) => {
+        setUpdateJob({ state: 'running', stages: [], modelId: model.id });
+        try {
+          const res = await api('/spark-dash/api/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, model, restart }),
+          });
+          if (res.job) setUpdateJob({ ...res.job, modelId: model.id });
+          if (!res.ok && res.error) setModelsError(res.error);
+        } catch (e) {
+          setModelsError(e?.message ?? String(e));
+          setUpdateJob(null);
+        }
+      };
+
       const askDelete = async (model) => {
         setDelAsk(model.id);
         setDelPlan(null);
@@ -709,6 +784,24 @@ window.__ModuleLoader__.load({
         return () => window.clearInterval(timer);
       }, [switchJob, load, loadModels]);
 
+      useEffect(() => {
+        if (!updateJob || updateJob.state !== 'running') return;
+        const timer = window.setInterval(async () => {
+          try {
+            const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(updateJob.id)}`);
+            if (!alive.current) return;
+            setUpdateJob({ ...res.job, modelId: updateJob.modelId });
+            if (res.job.state !== 'running') {
+              await loadModels();
+              await loadMetrics();
+            }
+          } catch {
+            /* keep the last known stages */
+          }
+        }, 2500);
+        return () => window.clearInterval(timer);
+      }, [updateJob, loadModels, loadMetrics]);
+
       // Poll a running deploy until it settles.
       useEffect(() => {
         if (!job || job.state !== 'running') return;
@@ -770,7 +863,8 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const checkPlan = async () => {
+      const checkPlan = async (kind = 'llm') => {
+        setAddKind(kind);
         setPlanBusy(true);
         setError(null);
         setPlan(null);
@@ -778,7 +872,7 @@ window.__ModuleLoader__.load({
           const res = await api('/spark-dash/api/deploy/plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ host, url: deployUrl }),
+            body: JSON.stringify({ host, url: deployUrl, kind }),
           });
           setPlan(res);
           if (!res.ok && res.error) setError(res.error);
@@ -789,14 +883,15 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const startDeploy = async () => {
+      const startDeploy = async (kind = 'llm') => {
+        setAddKind(kind);
         setJobBusy(true);
         setError(null);
         try {
           const res = await api('/spark-dash/api/deploy', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ host, url: deployUrl }),
+            body: JSON.stringify({ host, url: deployUrl, kind }),
           });
           if (res.job) setJob({ ...res.job, stages: res.job.stages ?? [] });
           if (!res.ok && res.error) setError(res.error);
@@ -850,6 +945,44 @@ window.__ModuleLoader__.load({
             h('span', { style: S.dim }, status?.reachable ? t('reachable') : t('unreachable')),
             status?.version ? h('span', { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t('version')} ${status.version}`) : null
           )
+        ),
+        section(
+          t('metrics'),
+          metrics
+            ? h(
+                'div',
+                null,
+                kv([
+                  [t('memory'), metrics.memory ? `${gb(metrics.memory.usedMb)} / ${gb(metrics.memory.totalMb)} (${gb(metrics.memory.availableMb)} free)` : t('notReported')],
+                  [t('disk'), metrics.disk ? `${gb(metrics.disk.usedKb / 1024)} / ${gb(metrics.disk.totalKb / 1024)}${metrics.disk.totalKb ? ` (${Math.round((metrics.disk.usedKb / metrics.disk.totalKb) * 100)}%)` : ''}` : t('notReported')],
+                  [t('gpuUtil'), metrics.gpu ? `${metrics.gpu.utilizationPct ?? '—'} %` : t('notReported')],
+                  [t('power'), metrics.gpu?.powerW != null ? `${metrics.gpu.powerW} W` : t('notReported')],
+                  [t('temperature'), metrics.gpu?.temperatureC != null ? `${metrics.gpu.temperatureC} °C` : t('notReported')],
+                  [t('vram'), t('notReported')],
+                ]),
+                (metrics.containers ?? []).length > 0
+                  ? h(
+                      'div',
+                      { style: { marginTop: 10 } },
+                      h('div', { style: S.h }, t('perContainer')),
+                      h(
+                        'table',
+                        { style: S.table },
+                        h('tbody', null,
+                          metrics.containers.slice(0, 10).map((container) =>
+                            h(
+                              'tr',
+                              { key: container.name },
+                              h('td', { style: S.td }, h('span', { style: S.mono }, container.name)),
+                              h('td', { style: S.td }, h('span', { style: S.dim }, `${container.size ?? '—'}${container.imageSize ? ` · image ${container.imageSize}` : ''}`))
+                            )
+                          )
+                        )
+                      )
+                    )
+                  : null
+              )
+            : h('div', { style: S.dim }, metricsError ? `${t('error')}: ${metricsError}` : t('noMetrics'))
         ),
         section(
           t('engines'),
@@ -971,7 +1104,7 @@ window.__ModuleLoader__.load({
                   )
                 )
               : h(ModelRows, {
-                  models,
+                  models: models.filter((model) => model.kind !== 'small'),
                   t,
                   switchAsk,
                   setSwitchAsk,
@@ -979,9 +1112,44 @@ window.__ModuleLoader__.load({
                   onSwitch: doSwitch,
                   delAsk,
                   onDelete: askDelete,
+                  onUpdate: doUpdate,
+                  updateBusy: updateJob?.state === 'running' ? updateJob.modelId : null,
                   capsOf: (model) => (status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null),
                 })
         ),
+        updateJob
+          ? section(
+              t('update'),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
+                h('span', { style: { ...S.dot(updateJob.state !== 'failed'), background: updateJob.state === 'running' ? C.warn : updateJob.state === 'done' ? C.okc : C.bad } }),
+                h('span', { style: S.mono }, updateJob.state === 'running' ? t('updateRunning') : `${updateJob.state}${updateJob.error ? ` · ${updateJob.error}` : ''}`)
+              ),
+              (updateJob.stages ?? []).map((stage, index) =>
+                h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 200)))
+              ),
+              updateJob.result?.needsRestart && updateJob.state === 'done'
+                ? h(
+                    'div',
+                    { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 } },
+                    h('span', { style: { color: C.warn } }, 'start.sh / compose changed — restart to take effect'),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: S.primary,
+                        onClick: () => {
+                          const model = models.find((m) => m.id === updateJob.modelId);
+                          if (model) void doUpdate(model, true);
+                        },
+                      },
+                      t('updateRestart')
+                    )
+                  )
+                : null
+            )
+          : null,
         delPlan && delPlan.ok
           ? section(
               t('removePlanTitle'),
@@ -1151,6 +1319,44 @@ window.__ModuleLoader__.load({
       const servicesTab = h(
         'div',
         null,
+        section(
+          t('addSmallRecipe'),
+          h('div', { style: { ...S.dim, marginBottom: 8 } }, t('addRecipeHint')),
+          field(t('deployURL'), deployUrl, setDeployUrl),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan('small'), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
+            h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy('small'), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
+          ),
+          job
+            ? h(
+                'div',
+                { style: { marginTop: 10 } },
+                (job.stages ?? []).map((stage, index) =>
+                  h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 140)))
+                )
+              )
+            : null
+        ),
+        models.filter((model) => model.kind === 'small').length > 0
+          ? section(
+              t('models'),
+              h(ModelRows, {
+                models: models.filter((model) => model.kind === 'small'),
+                t,
+                switchAsk,
+                setSwitchAsk,
+                busy: switchJob?.state === 'running' || updateJob?.state === 'running' || delJob?.state === 'running',
+                onSwitch: doSwitch,
+                delAsk,
+                onDelete: askDelete,
+                onUpdate: doUpdate,
+                updateBusy: updateJob?.state === 'running' ? updateJob.modelId : null,
+                capsOf: () => null,
+              })
+            )
+          : null,
         section(
           t('tabServices'),
           h('div', { style: { ...S.dim, marginBottom: 10 } }, t('servicesHint')),
