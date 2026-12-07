@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.12.4';
+    const BUNDLE = '0.13.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -39,6 +39,18 @@ window.__ModuleLoader__.load({
         tabAgents: 'Agents',
         tabBench: '128K bench',
         tabDevices: 'Devices',
+        usage: 'Usage',
+        usagePlatform: 'Spark total (cumulative)',
+        usageMine: 'My activity',
+        promptTokens: 'prompt tokens',
+        genTokens: 'generated tokens',
+        cacheHit: 'prefix-cache hit',
+        inFlight: 'in flight',
+        panelReads: 'panel reads',
+        logins: 'sign-ins',
+        lastLogin: 'last sign-in',
+        usageHint: 'Token totals are the whole engine: your agents talk to it directly, so they are shared. The figures under your account count this panel only.',
+        adminOnlyAction: 'only an admin can do this',
         gatewayAddress: 'Access address',
         gatewayAdmin: 'this machine is the admin',
         gatewayGuest: 'approved guest',
@@ -250,6 +262,18 @@ window.__ModuleLoader__.load({
         tabAgents: 'Agent',
         tabBench: '128K 基准',
         tabDevices: '设备',
+        usage: '用量统计',
+        usagePlatform: 'Spark 累计（整机）',
+        usageMine: '我的使用',
+        promptTokens: '提示 tokens',
+        genTokens: '生成 tokens',
+        cacheHit: '前缀缓存命中',
+        inFlight: '进行中',
+        panelReads: '面板读取',
+        logins: '登录次数',
+        lastLogin: '最近登录',
+        usageHint: 'Token 是整机累计：你的 agent 直连引擎，所以大家共享。下面“我的使用”只统计这个面板的操作。',
+        adminOnlyAction: '只有管理员能执行',
         gatewayAddress: '访问地址',
         gatewayAdmin: '本机是管理员',
         gatewayGuest: '已授权访客',
@@ -1075,6 +1099,8 @@ window.__ModuleLoader__.load({
       const [servicesNote, setServicesNote] = useState(null);
       const [serviceAsk, setServiceAsk] = useState(null);
       const [gw, setGw] = useState(null);
+      const [usage, setUsage] = useState(null);
+      const [usageError, setUsageError] = useState(null);
       const [pairName, setPairName] = useState('');
       const [pluginInfo, setPluginInfo] = useState(null);
       const [auth, setAuth] = useState(null);
@@ -1246,6 +1272,17 @@ window.__ModuleLoader__.load({
           if (res.mode === 'admin') setPairName((current) => current || '');
         } catch (e) {
           if (alive.current) setGw({ ok: false, mode: 'unpaired', error: e?.message ?? String(e) });
+        }
+      }, []);
+
+      const loadUsage = useCallback(async () => {
+        try {
+          const res = await api('/spark-dash/api/usage');
+          if (!alive.current) return;
+          if (res?.ok) setUsage(res);
+          else setUsageError(res?.error ?? 'cannot read usage');
+        } catch (e) {
+          if (alive.current) setUsageError(e?.message ?? String(e));
         }
       }, []);
 
@@ -1491,12 +1528,13 @@ window.__ModuleLoader__.load({
         // Without this the panel never learns it is the admin machine, and every
         // role-gated tab (devices, account) silently stays out of the list.
         void loadGateway();
+        void loadUsage();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, loadAll, checkPlugin, loadAuth, loadGateway]);
+      }, [open, loadAll, checkPlugin, loadAuth, loadGateway, loadUsage]);
 
       // A release can land while the panel is open; poll the channel so the lock
       // appears on its own instead of waiting for a manual check.
@@ -1674,6 +1712,42 @@ window.__ModuleLoader__.load({
         );
 
       const section = sectionEl;
+
+      /** 35067170 → 3507 万, so a token counter stays readable. */
+      const bigNumber = (value) => {
+        const n = Number(value);
+        if (!Number.isFinite(n)) return '—';
+        if (n >= 1e8) return `${(n / 1e8).toFixed(1)} 亿`;
+        if (n >= 1e4) return `${(n / 1e4).toFixed(0)} 万`;
+        return String(Math.round(n));
+      };
+
+      const usageSection = section(
+        t('usage'),
+        usage?.ok
+          ? h(
+              'div',
+              null,
+              kv([
+                [t('usagePlatform'), `prompt ${bigNumber(usage.engine?.promptTokens)} · ${t('genTokens')} ${bigNumber(usage.engine?.generationTokens)}`],
+                [
+                  t('cacheHit'),
+                  usage.engine?.cacheHitRate != null
+                    ? `${(usage.engine.cacheHitRate * 100).toFixed(1)}%（${bigNumber(usage.engine?.cachedPromptTokens)} / ${bigNumber(usage.engine?.promptTokens)}）`
+                    : '—',
+                ],
+                [t('inFlight'), `${usage.engine?.running ?? '—'} · ${t('panelReads')} ${usage.account?.panelReads ?? '—'}`],
+                [
+                  t('usageMine'),
+                  usage.account
+                    ? `${usage.account.name} · ${t('logins')} ${usage.account.logins ?? 0} · ${t('panelReads')} ${usage.account.panelReads ?? 0}`
+                    : '—',
+                ],
+              ]),
+              h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, t('usageHint'))
+            )
+          : h('div', { style: S.dim }, usageError ?? '—')
+      );
 
       const kv = kvRows;
 
@@ -2402,14 +2476,11 @@ window.__ModuleLoader__.load({
       // Nobody is known here: no account session, no owner token, no device approval.
       const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
 
-      const memberOnly = gw?.mode === 'member';
       const body =
         locked
           ? upgradeGate
           : needsAuth
           ? authGate
-          : memberOnly && tab !== 'models'
-          ? modelsTab
           : tab === 'accounts'
             ? accountsTab
             : tab === 'overview'
@@ -2489,7 +2560,11 @@ window.__ModuleLoader__.load({
             (needsAuth
               ? []
               : gw?.mode === 'member'
-              ? [['models', t('tabModels')]]
+              ? [
+                  ['overview', t('tabOverview')],
+                  ['models', t('tabModels')],
+                  ['agents', t('tabAgents')],
+                ]
               : gw?.mode === 'unpaired'
                 ? [['overview', t('tabOverview')]]
                 : [

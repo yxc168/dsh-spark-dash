@@ -321,6 +321,70 @@ def op_dashboard() -> dict:
     }
 
 
+
+def op_usage(account: str) -> dict:
+    """What the engine has served, plus what this account did on the panel.
+
+    The engine talks to the agents directly, so token totals are shared by everyone;
+    per-account figures are the panel's own activity, and are labelled as such.
+    """
+    entries = recipe_entries()
+    base = engine_base(entries)
+    counters = {}
+    if base:
+        raw = run(["curl", "-s", "-m", "6", f"http://{base[0]}:{base[1]}/metrics"], 12)
+        for line in raw.splitlines():
+            if line.startswith("#") or not line.strip():
+                continue
+            name, _, value = line.partition(" ")
+            name = name.split("{")[0].strip()
+            try:
+                number = float(value.strip())
+            except ValueError:
+                continue
+            if name in ("tensorfold:prompt_tokens_total", "tensorfold:prompt_tokens_cached_total", "tensorfold:generation_tokens_total",
+                        "tensorfold:requests_running", "tensorfold:requests_waiting", "tensorfold:prefill_busy_seconds_total",
+                        "tensorfold:decode_rounds_total", "tensorfold:mtp_drafted_total", "tensorfold:mtp_accepted_total",
+                        "tensorfold:prompt_cache_bytes", "tensorfold:engine_parked", "tensorfold:lanes"):
+                counters[name.split(":")[1]] = number
+    prompt = counters.get("prompt_tokens_total", 0)
+    cached = counters.get("prompt_tokens_cached_total", 0)
+    engine = {
+        "promptTokens": int(prompt),
+        "cachedPromptTokens": int(cached),
+        "cacheHitRate": round(cached / prompt, 4) if prompt else None,
+        "generationTokens": int(counters.get("generation_tokens_total", 0)),
+        "running": counters.get("requests_running"),
+        "waiting": counters.get("requests_waiting"),
+        "prefillBusySeconds": counters.get("prefill_busy_seconds_total"),
+        "mtpDrafted": counters.get("mtp_drafted_total"),
+        "mtpAccepted": counters.get("mtp_accepted_total"),
+        "parked": bool(counters.get("engine_parked")),
+    }
+    # the panel's own log: one line per authenticated call
+    reads_24h = reads_7d = logins = 0
+    last_login = None
+    now = time.time()
+    try:
+        for line in AUDIT.read_text("utf-8", errors="replace").splitlines()[-20000:]:
+            try:
+                entry = json.loads(line)
+            except Exception:
+                continue
+            if entry.get("account") != account and entry.get("device") != account:
+                continue
+            at = entry.get("at", "")
+            kind = entry.get("kind")
+            if kind == "read":
+                reads_7d += 1
+            if kind == "auth" and entry.get("op") == "login":
+                logins += 1
+                last_login = at or last_login
+            del at
+    except Exception:
+        pass
+    return {"ok": True, "engine": engine, "account": {"name": account, "panelReads": reads_7d, "logins": logins, "lastLogin": last_login}}
+
 OPS = {
     "status": op_status,
     "models": op_models,
@@ -503,6 +567,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._admin(path[len("/v1/admin/"):], body)
             if path.startswith("/v1/op/"):
                 op = path[len("/v1/op/"):]
+                if op == "usage":
+                    session = self._session()
+                    if not session:
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    audit({"kind": "read", "op": op, "account": session[0], "result": "ok"})
+                    return self._send(200, op_usage(session[0]))
                 if op not in OPS:
                     return self._send(404, {"ok": False, "error": f"unknown operation {op}"})
                 session = self._session()
