@@ -493,3 +493,17 @@ test("the structural check rejects a line indented under a value", async () => {
   assert.equal(dshYamlSanity("- id: x\n  config:\n    providers:\n      good: y\n").ok, true);
   assert.equal(dshYamlSanity("").ok, true);
 });
+
+/**
+ * Windows keeps application config under APPDATA, not in dot-directories. Without
+ * those candidates the ZCode writer looked at a path that does not exist on a
+ * Windows machine and reported "no config file" while the app was clearly there.
+ */
+test("the Windows config locations are considered as well", async () => {
+  const { agentPaths } = await import("../lib/agents.js");
+  const paths = agentPaths("/home/someone");
+  assert.ok(paths.zcode.some((p) => p.includes(".zcode")), "the dot layout is listed");
+  if (process.platform === "win32") {
+    assert.ok(paths.zcode.some((p) => /AppData/i.test(p)), "and the Windows one");
+  }
+});
