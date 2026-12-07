@@ -237,10 +237,18 @@ test("no button hardcodes a text colour", async () => {
       assert.match(style.color, /^var\(--dsw-alias-/, `${name}.color must be a theme token, got ${style.color}`);
     }
   }
-  assert.equal(styles.primary.color, "var(--dsw-alias-brand-primary)");
+  // A filled action uses the pair the design system ships: the fill and the
+  // foreground that belongs to it. Hardcoding either half is the bug.
+  assert.equal(styles.primary.background, "var(--dsw-alias-button-primary-fill)");
+  assert.equal(styles.primary.color, "var(--dsw-alias-label-primary-foreground)");
   assert.equal(styles.danger.color, "var(--dsw-alias-state-error-primary)");
-  assert.equal(styles.primary.background, "transparent", "a filled primary with fixed text is the bug");
   assert.equal(styles.danger.background, "transparent");
+  // nothing may invent a colour: borders and surfaces come from tokens too
+  for (const [name, style] of Object.entries(styles)) {
+    if (style && typeof style === "object" && typeof style.background === "string" && style.background.startsWith("#")) {
+      assert.fail(`${name}.background must be a theme token, got ${style.background}`);
+    }
+  }
 });
 
 /**

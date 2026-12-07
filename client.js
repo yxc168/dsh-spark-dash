@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.3';
+    const BUNDLE = '0.9.4';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -322,130 +322,6 @@ window.__ModuleLoader__.load({
     const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
 
     // ── style tokens ────────────────────────────────────────────────────────
-    const C = {
-      text: 'var(--dsw-alias-label-primary)',
-      dim: 'var(--dsw-alias-label-secondary)',
-      line: 'var(--dsw-alias-border-l1)',
-      layer1: 'var(--dsw-alias-bg-layer-1)',
-      layer2: 'var(--dsw-alias-bg-layer-2)',
-      overlay: 'var(--dsw-alias-bg-overlay)',
-      brand: 'var(--dsw-alias-brand-primary)',
-      okc: 'var(--dsw-alias-state-success-primary)',
-      warn: 'var(--dsw-alias-state-warn-primary)',
-      bad: 'var(--dsw-alias-state-error-primary)',
-    };
-    const S = {
-      sheet: {
-        position: 'fixed',
-        inset: 0,
-        zIndex: 60,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'rgba(0,0,0,0.34)',
-        pointerEvents: 'auto',
-      },
-      card: {
-        background: C.overlay,
-        color: C.text,
-        border: `1px solid ${C.line}`,
-        borderRadius: 16,
-        boxShadow: '0 30px 80px rgba(0,0,0,0.34)',
-        width: 'min(960px, calc(100vw - 40px))',
-        height: 'min(78vh, 760px)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        font: '13px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-      },
-      head: { display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: `1px solid ${C.line}` },
-      tabs: { display: 'flex', gap: 4, padding: '10px 14px 0', borderBottom: `1px solid ${C.line}` },
-      tab: (active) => ({
-        font: 'inherit',
-        padding: '6px 12px',
-        borderRadius: '8px 8px 0 0',
-        border: 'none',
-        borderBottom: active ? `2px solid ${C.brand}` : '2px solid transparent',
-        background: 'transparent',
-        color: active ? C.text : C.dim,
-        cursor: 'pointer',
-      }),
-      body: { padding: '16px 18px 22px', overflow: 'auto', flex: 1 },
-      btn: {
-        font: 'inherit',
-        padding: '4px 12px',
-        borderRadius: 8,
-        border: `1px solid ${C.line}`,
-        background: C.layer2,
-        color: C.text,
-        cursor: 'pointer',
-      },
-      // Text on a coloured fill is the one thing that cannot be theme-safe: the
-      // brand and error tokens are lighter in dark mode, so hardcoded white text
-      // disappears. These buttons are outlined instead, taking their colour from
-      // the same token — readable in both modes.
-      primary: {
-        font: 'inherit',
-        padding: '5px 14px',
-        borderRadius: 8,
-        border: `1px solid ${C.brand}`,
-        background: 'transparent',
-        color: C.brand,
-        fontWeight: 500,
-        cursor: 'pointer',
-      },
-      danger: {
-        font: 'inherit',
-        padding: '5px 14px',
-        borderRadius: 8,
-        border: `1px solid ${C.bad}`,
-        background: 'transparent',
-        color: C.bad,
-        fontWeight: 500,
-        cursor: 'pointer',
-      },
-      section: { marginBottom: 18 },
-      h: { fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.dim, marginBottom: 8 },
-      row: { display: 'flex', gap: 10, alignItems: 'baseline', padding: '3px 0', borderBottom: `1px solid transparent` },
-      key: { width: 120, flex: 'none', color: C.dim },
-      mono: { font: '12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' },
-      input: {
-        font: 'inherit',
-        padding: '5px 9px',
-        borderRadius: 8,
-        border: `1px solid ${C.line}`,
-        background: C.layer1,
-        color: C.text,
-        width: '100%',
-        boxSizing: 'border-box',
-      },
-      field: { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 },
-      label: { color: C.dim, fontSize: 12 },
-      dot: (ok) => ({ width: 7, height: 7, borderRadius: 99, display: 'inline-block', background: ok ? C.okc : C.bad }),
-      pill: (tone) => ({
-        display: 'inline-block',
-        padding: '0 7px',
-        borderRadius: 99,
-        fontSize: 11,
-        border: `1px solid ${tone}`,
-        color: tone,
-      }),
-      err: { color: C.bad, whiteSpace: 'pre-wrap' },
-      dim: { color: C.dim },
-      table: { width: '100%', borderCollapse: 'collapse' },
-      th: { textAlign: 'left', color: C.dim, fontWeight: 500, fontSize: 12, padding: '4px 6px', borderBottom: `1px solid ${C.line}` },
-      td: { padding: '4px 6px', borderBottom: `1px solid ${C.line}`, verticalAlign: 'top' },
-    };
-
-    /**
-     * A titled block. Rest args on purpose: a caller that passes three children
-     * (hint, error, table) must not have the last ones silently dropped — that bug
-     * once hid the whole model table while the data was arriving fine.
-     */
-    const sectionEl = (title, ...children) =>
-      h('div', { style: S.section }, h('div', { style: S.h }, title), children);
-
-    /** "0.8.0" -> "0.8": a patch-level client update needs no restart. */
     const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
 
     const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
@@ -460,8 +336,172 @@ window.__ModuleLoader__.load({
       return json;
     }
 
+    /**
+     * The host's own design tokens. These are the names dsh-context (the panel
+     * that looks native) uses: the mask for the scrim, shadow-lv3 for elevation,
+     * button-primary-fill + label-primary-foreground for a filled action, the
+     * mono family for numbers. Inventing colours is what made this panel look
+     * foreign; there is a token for nearly everything.
+     */
+    const C = {
+      text: 'var(--dsw-alias-label-primary)',
+      dim: 'var(--dsw-alias-label-secondary)',
+      tertiary: 'var(--dsw-alias-label-tertiary)',
+      dimmed: 'var(--dsw-alias-label-dimmed)',
+      line: 'var(--dsw-alias-border-l1)',
+      line2: 'var(--dsw-alias-border-l2)',
+      layer1: 'var(--dsw-alias-bg-layer-1)',
+      layer2: 'var(--dsw-alias-bg-layer-2)',
+      overlay: 'var(--dsw-alias-bg-overlay)',
+      brand: 'var(--dsw-alias-brand-primary)',
+      primaryFill: 'var(--dsw-alias-button-primary-fill)',
+      onPrimary: 'var(--dsw-alias-label-primary-foreground)',
+      hover: 'var(--dsw-alias-interactive-bg-hover)',
+      active: 'var(--dsw-alias-interactive-bg-active)',
+      mask: 'var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, 0.45))',
+      blur: 'var(--dsw-mask-blur, blur(2px))',
+      shadow: 'var(--dsw-shadow-lv3, 0 12px 32px rgba(0, 0, 0, 0.4))',
+      mono: 'var(--dsw-font-family-mono, ui-monospace, Menlo, monospace)',
+      okc: 'var(--dsw-alias-state-success-primary)',
+      warn: 'var(--dsw-alias-state-warn-primary)',
+      bad: 'var(--dsw-alias-state-error-primary)',
+    };
 
+    /** Hover, focus and disabled cannot be expressed inline; one small sheet does it. */
+    const PANEL_CSS = `
+      .sd-btn:hover:not(:disabled), .sd-tab:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .sd-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
+      .sd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .sd-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+      .sd-btn:focus-visible, .sd-input:focus-visible, .sd-tab:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 1px;
+      }
+      .sd-num { font-variant-numeric: tabular-nums; }
+    `;
 
+    function ensurePanelCss() {
+      if (typeof document === 'undefined' || document.getElementById('spark-dash-css')) return;
+      const style = document.createElement('style');
+      style.id = 'spark-dash-css';
+      style.textContent = PANEL_CSS;
+      document.head.appendChild(style);
+    }
+
+    const S = {
+      sheet: {
+        position: 'fixed',
+        inset: 0,
+        zIndex: 200,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: C.mask,
+        backdropFilter: C.blur,
+        pointerEvents: 'auto',
+      },
+      card: {
+        background: C.overlay,
+        color: C.text,
+        border: `1px solid ${C.line2}`,
+        borderRadius: 12,
+        boxShadow: C.shadow,
+        width: 'min(960px, calc(100vw - 40px))',
+        height: 'min(80vh, 800px)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        fontFamily: 'inherit',
+        fontSize: 13,
+        lineHeight: 1.6,
+      },
+      head: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: `1px solid ${C.line}` },
+      tabs: { display: 'flex', gap: 2, padding: '8px 12px 0', borderBottom: `1px solid ${C.line}` },
+      tab: (active) => ({
+        font: 'inherit',
+        padding: '6px 10px',
+        borderRadius: '6px 6px 0 0',
+        border: 'none',
+        borderBottom: active ? `2px solid ${C.brand}` : '2px solid transparent',
+        background: 'transparent',
+        color: active ? C.text : C.tertiary,
+        cursor: 'pointer',
+        fontSize: 13,
+      }),
+      body: { padding: '14px 16px 20px', overflow: 'auto', flex: 1 },
+      btn: {
+        font: 'inherit',
+        fontSize: 12.5,
+        padding: '4px 10px',
+        borderRadius: 6,
+        border: `1px solid ${C.line}`,
+        background: 'transparent',
+        color: C.dim,
+        cursor: 'pointer',
+      },
+      // A filled action uses the pair the design system ships for exactly this:
+      // fill + its matching foreground. The pairing is what makes it readable in
+      // both themes — the tokens change together.
+      primary: {
+        font: 'inherit',
+        fontSize: 12.5,
+        padding: '5px 12px',
+        borderRadius: 6,
+        border: '1px solid transparent',
+        background: C.primaryFill,
+        color: C.onPrimary,
+        fontWeight: 500,
+        cursor: 'pointer',
+      },
+      danger: {
+        font: 'inherit',
+        fontSize: 12.5,
+        padding: '5px 12px',
+        borderRadius: 6,
+        border: `1px solid ${C.bad}`,
+        background: 'transparent',
+        color: C.bad,
+        fontWeight: 500,
+        cursor: 'pointer',
+      },
+      input: {
+        font: 'inherit',
+        fontSize: 12.5,
+        padding: '5px 8px',
+        borderRadius: 6,
+        border: `1px solid ${C.line}`,
+        background: C.layer2,
+        color: C.text,
+        width: '100%',
+        boxSizing: 'border-box',
+      },
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: 12.5 },
+      th: { textAlign: 'left', padding: '6px 8px', color: C.tertiary, fontWeight: 500, fontSize: 11.5, borderBottom: `1px solid ${C.line}` },
+      td: { padding: '7px 8px', borderBottom: `1px solid ${C.line}`, verticalAlign: 'top' },
+      pill: (tone) => ({
+        display: 'inline-block',
+        padding: '0 6px',
+        borderRadius: 99,
+        fontSize: 11,
+        lineHeight: '17px',
+        color: tone ?? C.dim,
+        background: C.layer2,
+        border: `1px solid ${C.line2}`,
+      }),
+      dot: (ok) => ({ display: 'inline-block', width: 7, height: 7, borderRadius: 99, background: ok ? C.okc : C.bad }),
+      row: { display: 'flex', gap: 10, padding: '3px 0', alignItems: 'baseline' },
+      key: { minWidth: 92, flex: 'none', color: C.tertiary, fontSize: 12 },
+      mono: { fontFamily: C.mono, fontSize: 12, fontVariantNumeric: 'tabular-nums' },
+      dim: { color: C.dim, fontSize: 12 },
+      err: { color: C.bad, fontSize: 12 },
+      h: { fontWeight: 600, fontSize: 12.5, margin: '0 0 6px', color: C.text },
+      field: { display: 'flex', flexDirection: 'column', gap: 3, marginBottom: 10, maxWidth: 620 },
+      label: { color: C.tertiary, fontSize: 11.5 },
+    };
+
+    /** A titled block. Every child is kept — a dropped child once hid a whole table. */
+    const sectionEl = (title, ...children) =>
+      h('section', { style: { marginBottom: 16 } }, h('div', { style: S.h }, title), ...children);
 
     /** Label/value rows. Factory scope on purpose: slot-level components use it. */
     const kvRows = (pairs) =>
@@ -526,11 +566,10 @@ window.__ModuleLoader__.load({
         'div',
         {
           style: {
-            border: `1px solid ${S.line ?? 'var(--dsw-alias-border-l1)'}`,
-            borderColor: 'var(--dsw-alias-border-l1)',
+            border: `1px solid ${C.line2}`,
             borderRadius: 10,
             padding: '8px 10px',
-            background: 'var(--dsw-alias-bg-layer-1)',
+            background: C.layer1,
             minWidth: 0,
           },
         },
@@ -544,7 +583,7 @@ window.__ModuleLoader__.load({
         percentage != null && Number.isFinite(Number(percentage))
           ? h(
               'div',
-              { style: { height: 4, borderRadius: 99, background: 'var(--dsw-alias-bg-layer-2)', margin: '5px 0 3px', overflow: 'hidden' } },
+              { style: { height: 4, borderRadius: 99, background: C.layer2, margin: '5px 0 3px', overflow: 'hidden' } },
               h('div', {
                 style: {
                   width: `${Math.max(0, Math.min(100, Number(percentage)))}%`,
@@ -1189,6 +1228,7 @@ window.__ModuleLoader__.load({
             type,
             value: value ?? '',
             onChange: (event) => onChange(event.target.value),
+            className: 'sd-input',
             style: S.input,
             spellCheck: false,
           })
@@ -1285,8 +1325,8 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
-            h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
+            h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
+            h('button', { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
           ),
           plan
             ? h(
@@ -1332,7 +1372,7 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { style: { marginTop: 8 } },
-                    h('button', { type: 'button', style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t('refresh'))
+                    h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t('refresh'))
                   )
                 )
               : h(ModelRows, {
@@ -1409,10 +1449,10 @@ window.__ModuleLoader__.load({
                 { style: { display: 'flex', gap: 8, marginTop: 10 } },
                 h(
                   'button',
-                  { type: 'button', style: S.danger, disabled: delJob?.state === 'running', onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
+                  { type: 'button', className: 'sd-btn', style: S.danger, disabled: delJob?.state === 'running', onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
                   delJob?.state === 'running' ? t('removing') : t('removeConfirm')
                 ),
-                h('button', { type: 'button', style: S.btn, onClick: () => { setDelPlan(null); setDelAsk(null); setDelJob(null); } }, t('close'))
+                h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => { setDelPlan(null); setDelAsk(null); setDelJob(null); } }, t('close'))
               ),
               delJob
                 ? h(
@@ -1469,9 +1509,9 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' } },
-          h('button', { type: 'button', style: S.btn, onClick: () => void act('dryRun'), disabled: agentBusy != null }, agentBusy === 'dryRun' ? t('writing') : t('preview')),
-          h('button', { type: 'button', style: S.primary, onClick: () => void act('write'), disabled: agentBusy != null }, agentBusy === 'write' ? t('writing') : t('write')),
-          h('button', { type: 'button', style: S.btn, onClick: () => void act('remove'), disabled: agentBusy != null }, agentBusy === 'remove' ? t('writing') : t('rollback'))
+          h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void act('dryRun'), disabled: agentBusy != null }, agentBusy === 'dryRun' ? t('writing') : t('preview')),
+          h('button', { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void act('write'), disabled: agentBusy != null }, agentBusy === 'write' ? t('writing') : t('write')),
+          h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void act('remove'), disabled: agentBusy != null }, agentBusy === 'remove' ? t('writing') : t('rollback'))
         ),
         agentResult
           ? section(
@@ -1509,7 +1549,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: S.primary, onClick: () => void runBench(), disabled: benchBusy || !endpoint }, benchBusy ? t('benchRunning') : t('benchRun')),
+            h('button', { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void runBench(), disabled: benchBusy || !endpoint }, benchBusy ? t('benchRunning') : t('benchRun')),
             h('span', { style: S.dim }, t('benchHint'))
           ),
           benchError ? h('div', { style: S.err }, `${t('error')}: ${benchError}`) : null,
@@ -1558,8 +1598,8 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan('small'), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
-            h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy('small'), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
+            h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void checkPlan('small'), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
+            h('button', { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void startDeploy('small'), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
           ),
           job
             ? h(
@@ -1630,7 +1670,7 @@ window.__ModuleLoader__.load({
                         ),
                         h(
                           'button',
-                          { type: 'button', style: S.btn, disabled: servicesBusy != null, onClick: () => void serviceAct(service, 'delete') },
+                          { type: 'button', className: 'sd-btn', style: S.btn, disabled: servicesBusy != null, onClick: () => void serviceAct(service, 'delete') },
                           t('remove')
                         )
                       )
@@ -1681,8 +1721,8 @@ window.__ModuleLoader__.load({
                 )
               : null,
             h('span', { style: { flex: 1 } }),
-            h('button', { type: 'button', style: S.btn, onClick: () => { void load(); void loadHistory(); }, disabled: busy }, t('refresh')),
-            h('button', { type: 'button', style: S.btn, onClick: () => setOpen(false) }, t('close'))
+            h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => { void load(); void loadHistory(); }, disabled: busy }, t('refresh')),
+            h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => setOpen(false) }, t('close'))
           ),
           h(
             'div',
