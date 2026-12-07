@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
 *.log
+
+# build inputs and outputs: hundreds of MB, published to our own host instead
+windows-wrapper/*.exe

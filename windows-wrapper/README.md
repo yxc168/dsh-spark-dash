@@ -15,11 +15,26 @@
    `https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe`
 3. 从插件仓库取最新的 `install.ps1`（示例命令，PowerShell）：
    `iwr https://ai.cangjiyuncang.cn/spark-dash-dist/windows/install.ps1 -OutFile install.ps1`
-4. 在本目录打开命令行，执行：
+4. 编译（macOS 上也能做，不必用 Windows）：
    ```
    makensis installer.nsi
    ```
-   产出 `SparkDSH-Setup.exe`（约 290 MB）。
+   产出 `SparkDSH-Setup.exe`（约 286 MB）。
+
+   brew 装的 NSIS 目录结构和官方不同，若报 `reading stub ... Stubs/zlib-x86-unicode`，
+   先做一个兼容目录再编译：
+   ```
+   D=$(brew --prefix)/opt/makensis/share/nsis
+   mkdir -p /tmp/nsis-compat && for d in Stubs Plugins Include Contrib Bin; do ln -s "$D/$d" /tmp/nsis-compat/$d; done
+   NSISDIR=/tmp/nsis-compat makensis -V3 installer.nsi
+   ```
+
+## 已发布的安装包
+
+```
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新）
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.12.1.exe    （版本化）
+```
 
 ## 发给同事怎么用
 
