@@ -8,7 +8,7 @@ from a GitHub recipe link, point the AI agents on your Mac at it, and benchmark
 
 | Tool | What it does |
 |---|---|
-| `spark_deploy` | GitHub recipe link → clone on the Mac → sync to the Spark → run its `start.sh` → wait for `/v1/models` → one real completion |
+| `spark_deploy` | GitHub recipe link → clone on the Mac → sync to the Spark → run its `start.sh` → wait for `/v1/models` → one real completion. `planOnly: true` stops after the sync and reports the model, image, port and context a deploy would use |
 | `spark_write_agents` | Writes the model's parameters into the local `dsh`, `zcode`, `hermes` and `mimo` configs, replacing the previous local entry, with a backup and a residue audit |
 | `spark_bench_128k` | Prefill tokens/s (time to first token) and decode tokens/s, both from a fresh 128K-token prompt |
 | `spark_status` | Containers on the Spark, which endpoint answers with which model id, and which agents are wired to it |

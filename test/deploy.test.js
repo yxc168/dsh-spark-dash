@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  CLONE_MIRRORS,
+  GITHUB_URL_RE,
+  planFromConfigScript,
+  planFromEnv,
+  planFromRecipeFiles,
+  planFromStartScript,
+} from "../lib/deploy.js";
+
+/**
+ * Recipe introspection. A wrong plan here means the deploy waits on the wrong
+ * port for twenty minutes, so the parsers are checked against the shapes real
+ * MiaAI-Lab recipes actually ship.
+ */
+
+const ENV = `# Qwen4 on a Spark
+MODEL=RadixArk/Qwen4-35B-A3B-NVFP4
+MODEL_REVISION=main
+IMAGE=vllm/vllm-openai:qwen4-arm64-cu132
+SERVED_MODEL_NAME=Qwen4-35B-A3B
+MAX_MODEL_LEN=262144
+PORT=8888
+CONTAINER_NAME=qwen4-35b-a3b
+`;
+
+test("the env template yields model, image, served name, context and port", () => {
+  const plan = planFromEnv(ENV);
+  assert.equal(plan.model, "RadixArk/Qwen4-35B-A3B-NVFP4");
+  assert.equal(plan.revision, "main");
+  assert.equal(plan.image, "vllm/vllm-openai:qwen4-arm64-cu132");
+  assert.equal(plan.servedModelName, "Qwen4-35B-A3B");
+  assert.equal(plan.contextLength, 262144);
+  assert.equal(plan.port, 8888);
+  assert.equal(plan.containerName, "qwen4-35b-a3b");
+});
+
+test("quoted values and export prefixes are read, not mangled", () => {
+  const plan = planFromEnv('export MODEL="org/name"\nSERVED_MODEL_NAME=\'quoted\'\nHOST_PORT=8000\n');
+  assert.equal(plan.model, "org/name");
+  assert.equal(plan.servedModelName, "quoted");
+  assert.equal(plan.port, 8000);
+});
+
+test("a missing env template falls back to the start script", () => {
+  const script = `docker run --gpus all -p 0.0.0.0:8888:8888 \\
+    vllm/vllm-openai:tag --model org/name --served-model-name Qwen4-35B-A3B --max-model-len 262144
+`;
+  const plan = planFromStartScript(script);
+  assert.equal(plan.servedModelName, "Qwen4-35B-A3B");
+  assert.equal(plan.contextLength, 262144);
+  assert.equal(plan.port, 8888);
+});
+
+test("nonsense ports are refused instead of guessed", () => {
+  assert.equal(planFromEnv("PORT=not-a-port\n").port, null);
+  assert.equal(planFromEnv("PORT=99999\n").port, null);
+  assert.equal(planFromEnv("").port, null);
+});
+
+test("only https GitHub repository links are accepted", () => {
+  assert.ok(GITHUB_URL_RE.test("https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark"));
+  assert.ok(GITHUB_URL_RE.test("https://github.com/owner/repo.git"));
+  assert.ok(!GITHUB_URL_RE.test("http://github.com/owner/repo"), "http is refused");
+  assert.ok(!GITHUB_URL_RE.test("https://gitlab.com/owner/repo"));
+  assert.ok(!GITHUB_URL_RE.test("https://github.com/owner"), "a bare owner is not a repo");
+  assert.ok(!GITHUB_URL_RE.test("https://github.com/owner/repo;rm -rf /"), "no shell metacharacters ride along");
+});
+
+test("the mirror fallback list stays https and ordered", () => {
+  assert.ok(CLONE_MIRRORS.length > 0);
+  for (const mirror of CLONE_MIRRORS) assert.match(mirror, /^https:\/\/[a-z0-9.-]+\/$/);
+});
+
+/**
+ * A recipe that keeps its plan in `scripts/config.sh` with conditional defaults
+ * is the shape TensorFold recipes ship. Text matching picks the wrong branch
+ * (the `CYBER=1` block comes first), so the plan must come from the recipe's own
+ * shell resolution.
+ */
+const CONFIG_SH = `#!/usr/bin/env bash
+IMAGE="\${IMAGE:-tensorfold:source}"
+CONTAINER_NAME="\${CONTAINER_NAME:-qwen4-35b-a3b-fp8}"
+CYBER="\${CYBER:-0}"
+MODEL_PRECISION="\${MODEL_PRECISION:-fp8}"
+if [[ "$CYBER" == "1" ]]; then
+  MODEL_ID="\${MODEL_ID:-Blackfrost-AI/Cyber-Frost-35B-FP8}"
+  SERVED_NAME="\${SERVED_NAME:-Cyber-Frost-35B-FP8}"
+else
+  case "$MODEL_PRECISION" in
+    fp8)
+      MODEL_ID="\${MODEL_ID:-Qwen/Qwen4-35B-A3B-FP8}"
+      SERVED_NAME="\${SERVED_NAME:-Qwen4-35B-FP8}"
+      ;;
+    bf16)
+      MODEL_ID="\${MODEL_ID:-Qwen/Qwen4-35B-A3B}"
+      SERVED_NAME="\${SERVED_NAME:-Qwen4-35B-BF16}"
+      ;;
+  esac
+fi
+PORT="\${PORT:-8888}"
+CONTEXT="\${CONTEXT:-524288}"
+`;
+
+test("config.sh is evaluated, so the default branch wins over the first match", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-config-"));
+  try {
+    fs.mkdirSync(path.join(dir, "scripts"));
+    fs.writeFileSync(path.join(dir, "scripts", "config.sh"), CONFIG_SH);
+    const { plan, error } = await planFromConfigScript(dir);
+    assert.equal(error, null, String(error));
+    assert.equal(plan.model, "Qwen/Qwen4-35B-A3B-FP8");
+    assert.equal(plan.servedModelName, "Qwen4-35B-FP8");
+    assert.equal(plan.port, 8888);
+    assert.equal(plan.contextLength, 524288);
+    assert.equal(plan.image, "tensorfold:source");
+    assert.equal(plan.containerName, "qwen4-35b-a3b-fp8");
+
+    const merged = await planFromRecipeFiles(dir);
+    assert.deepEqual(merged.sources, ["config.sh"]);
+    assert.equal(merged.plan.servedModelName, "Qwen4-35B-FP8");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an env template still wins when there is no config.sh", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-env-"));
+  try {
+    fs.writeFileSync(path.join(dir, ".env.example"), ENV);
+    const merged = await planFromRecipeFiles(dir);
+    assert.deepEqual(merged.sources, [".env.example"]);
+    assert.equal(merged.plan.model, "RadixArk/Qwen4-35B-A3B-NVFP4");
+    assert.equal(merged.plan.port, 8888);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a recipe with no config at all still yields a plan object", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-empty-"));
+  try {
+    const merged = await planFromRecipeFiles(dir);
+    assert.deepEqual(merged.sources, []);
+    assert.equal(merged.plan.model, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

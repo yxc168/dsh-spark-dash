@@ -198,6 +198,10 @@ export function apply(ctx, config = {}) {
         url: { type: "string", description: "https://github.com/<owner>/<repo> — the recipe repository." },
         host: { type: "string", description: "SSH alias. Omit for the configured default host." },
         readyTimeoutMinutes: { type: "integer", description: "How long to wait for the engine to answer. Defaults to 20." },
+        planOnly: {
+          type: "boolean",
+          description: "Clone the recipe and sync it to the Spark, then stop before starting anything. Use it to see the model, image and port a deploy would use without interrupting the engine that is already running.",
+        },
       },
     },
     output: {
@@ -205,6 +209,7 @@ export function apply(ctx, config = {}) {
         type: "object",
         properties: {
           ok: { type: "boolean" },
+          planOnly: { type: "boolean" },
           slug: { type: "string" },
           endpoint: { type: "object", properties: { baseURL: { type: "string" }, model: { type: "string" }, port: { type: "integer" } } },
           plan: { type: "object" },
@@ -213,7 +218,8 @@ export function apply(ctx, config = {}) {
         },
       },
       render: (_args, value) => {
-        const lines = [`${value.ok ? "Deployed" : "Deploy failed"}: ${value.slug ?? ""}`];
+        const headline = value.planOnly ? "Recipe ready to deploy (nothing started)" : value.ok ? "Deployed" : "Deploy failed";
+        const lines = [`${headline}: ${value.slug ?? ""}`];
         for (const stage of value.stages ?? []) lines.push(`  ${stage.ok ? "ok  " : "FAIL"} ${stage.name}: ${stage.detail.slice(0, 200)}`);
         if (value.endpoint?.baseURL) lines.push(`Endpoint: ${value.endpoint.baseURL} (model ${value.endpoint.model ?? "unknown"})`);
         if (value.error) lines.push(`Error: ${value.error}`);
@@ -230,11 +236,13 @@ export function apply(ctx, config = {}) {
           url: String(args?.url ?? "").trim(),
           host,
           config: { ...cfg, readyTimeoutMs: Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 20 * 60_000 },
+          planOnly: Boolean(args?.planOnly),
         },
         { signal: exec?.signal }
       );
       return {
         ok: Boolean(result.ok),
+        planOnly: Boolean(result.planOnly),
         slug: result.slug ?? "",
         endpoint: result.endpoint
           ? {

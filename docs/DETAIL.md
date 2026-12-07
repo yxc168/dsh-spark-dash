@@ -15,9 +15,12 @@ using it.
    network, so the recipe is cloned here: direct first, through the configured
    proxy, then through GitHub mirrors (`gh-proxy.com`, `ghfast.top`,
    `ghproxy.net`). An existing checkout is pulled instead of re-cloned.
-2. **Read the plan.** `.env.example` supplies the model repository, image,
-   served model name, context length and port; `start.sh` fills the gaps when a
-   recipe has no env template. A missing `.env` is created from `.env.example`.
+2. **Read the plan.** Recipes disagree on where they keep their defaults: an
+   `.env.example`, a `scripts/config.sh` of `${VAR:-default}` lines with
+   conditional branches, or nothing but `docker run` flags. The config script is
+   *sourced* in a throwaway shell first — text matching reads the wrong branch of
+   an `if CYBER=1` — then env files, then `start.sh` flags. A missing `.env` is
+   created from `.env.example`.
 3. **Sync.** `rsync -a --delete` (excluding `.git`) to
    `<deployRoot>/<slug>/recipe` on the Spark.
 4. **Start.** `LC_ALL=C SKIP_PULL=1 HF_ENDPOINT=… nohup ./start.sh`, then poll
@@ -25,6 +28,10 @@ using it.
    recipe's own log tail is returned instead of a guess.
 5. **Prove it.** One real chat completion; the tool only reports success when a
    token comes back.
+
+`planOnly: true` runs steps 1–3 and stops: it reports the parsed plan and the
+directory the recipe reached, so a deploy's size and port can be checked without
+interrupting the engine that is already serving.
 
 ### `spark_write_agents` — the model, in your agents
 
