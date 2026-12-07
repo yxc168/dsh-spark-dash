@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.15.0';
+    const BUNDLE = '0.15.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -98,7 +98,7 @@ window.__ModuleLoader__.load({
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
         feedbackSent: 'report sent',
-        feedbackHint: 'Sends the version, platform, last error and agent write result. Credentials are stripped before it leaves this machine.',
+        feedbackHint: 'Sends the version, platform, last error, agent write result, every plugin copy on disk and the config files it can find. Credentials are stripped before it leaves this machine.',
         feedbackList: 'Problem reports',
         noFeedback: 'no report yet',
         sendDiagnostics: 'Send diagnostics',
@@ -331,7 +331,7 @@ window.__ModuleLoader__.load({
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
         feedbackSent: '反馈已发送',
-        feedbackHint: '会上传版本号、平台、最近一次错误和 agent 写入结果；凭据会在上传前被抹掉。',
+        feedbackHint: '会上传版本号、平台、最近一次错误、agent 写入结果、机器上所有插件副本和能找到的配置文件内容；凭据会在上传前被抹掉。',
         feedbackList: '问题反馈',
         noFeedback: '还没有反馈',
         sendDiagnostics: '发送诊断',
