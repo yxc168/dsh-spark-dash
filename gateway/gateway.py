@@ -50,6 +50,10 @@ SESSIONS = STATE / "sessions.json"
 PORT = int(os.environ.get("SPARK_DASH_GATEWAY_PORT", "8011"))
 BIND = os.environ.get("SPARK_DASH_GATEWAY_BIND", "127.0.0.1")
 DEFAULT_TTL_DAYS = int(os.environ.get("SPARK_DASH_GATEWAY_TTL_DAYS", "30"))
+# The chat API an agent must be pointed at. This is deliberately NOT the gateway
+# URL: the gateway serves /v1/op and /v1/auth, not /v1/chat/completions, so an
+# agent configured with it would look written and never appear in its model list.
+CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.160:8081/v1")
 MAX_PENDING = 20
 READ_OPS = ("status", "models", "capabilities", "metrics", "dashboard")
 
@@ -219,7 +223,7 @@ def op_status() -> dict:
             "reachable": payload is not None,
             "port": running[0]["port"],
         }
-    return {"ok": True, "models": [e["servedModelName"] for e in entries], "running": running[0]["servedModelName"] if running else None, "engine": engine}
+    return {"ok": True, "models": [e["servedModelName"] for e in entries], "running": running[0]["servedModelName"] if running else None, "engine": engine, "chatBaseURL": CHAT_BASE_URL}
 
 
 def op_models() -> dict:
@@ -239,7 +243,7 @@ def op_models() -> dict:
                 "ready": state in ("running", "exited"),
             }
         )
-    return {"ok": True, "models": models}
+    return {"ok": True, "models": models, "chatBaseURL": CHAT_BASE_URL}
 
 
 def op_capabilities() -> dict:
@@ -265,6 +269,7 @@ def op_capabilities() -> dict:
     return {
         "ok": True,
         "modelId": item.get("id"),
+        "chatBaseURL": CHAT_BASE_URL,
         "modalities": modalities,
         "contextLength": item.get("context_length") or item.get("max_model_len"),
         "limits": {k: limits.get(k) for k in ("max_images_per_request", "max_videos_per_request", "context_window", "max_output_tokens", "tools")},
@@ -383,7 +388,7 @@ def op_usage(account: str) -> dict:
             del at
     except Exception:
         pass
-    return {"ok": True, "engine": engine, "account": {"name": account, "panelReads": reads_7d, "logins": logins, "lastLogin": last_login}}
+    return {"ok": True, "engine": engine, "chatBaseURL": CHAT_BASE_URL, "account": {"name": account, "panelReads": reads_7d, "logins": logins, "lastLogin": last_login}}
 
 OPS = {
     "status": op_status,
