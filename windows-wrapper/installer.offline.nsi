@@ -38,8 +38,15 @@ Section "install"
   IfFileExists "$LOCALAPPDATA\Programs\DeepSeek Harness\${APP_EXE}" 0 +2
     Exec '"$LOCALAPPDATA\Programs\DeepSeek Harness\${APP_EXE}"'
 
+  ; On failure keep the payload and say where the log is: deleting the evidence
+  ; makes a failed install impossible to diagnose on a colleague's machine.
+  StrCmp $1 0 cleanup
+    MessageBox MB_ICONEXCLAMATION "The plugin installer reported an error ($1). Log: %TEMP%\spark-dash-install.log"
+    Goto done
+  cleanup:
   Delete "$TEMP\SparkDSH-setup\plugin.tgz"
   Delete "$TEMP\SparkDSH-setup\bootstrap.ps1"
   Delete "$TEMP\SparkDSH-setup\dsh-latest-windows-x64.exe"
   RMDir "$TEMP\SparkDSH-setup"
+  done:
 SectionEnd
