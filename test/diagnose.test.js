@@ -45,6 +45,8 @@ test("the roots cover the dot layouts and stay deduplicated", () => {
 
 test("a report carries no secret values, only presence flags", () => {
   const out = collectDiagnostics({ home: os.homedir(), cwd: process.cwd() });
-  assert.equal(typeof out.env.QWEN_API_KEY, "boolean");
-  assert.equal(typeof out.env.DEEPSEEK_API_KEY, "boolean");
+  // the names avoid "api_key": the gateway drops such keys as credentials
+  assert.equal(typeof out.env.sparkKeyConfigured, "boolean");
+  assert.equal(typeof out.env.deepseekKeyConfigured, "boolean");
+  assert.doesNotMatch(JSON.stringify(Object.keys(out.env)), /api_?key|token|secret/i);
 });
