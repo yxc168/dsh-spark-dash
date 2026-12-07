@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.14';
+    const BUNDLE = '0.10.16';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -1272,12 +1272,25 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!open) return;
         loadAll();
+        // Every open re-checks the channel: a release published while the panel was
+        // closed must lock the panel on the next look, without anyone pressing refresh.
+        void checkPlugin();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, loadAll]);
+      }, [open, loadAll, checkPlugin]);
+
+      // A release can land while the panel is open; poll the channel so the lock
+      // appears on its own instead of waiting for a manual check.
+      useEffect(() => {
+        if (!open) return;
+        const timer = window.setInterval(() => {
+          if (!document.hidden) void checkPlugin();
+        }, 60_000);
+        return () => window.clearInterval(timer);
+      }, [open, checkPlugin]);
 
       // The dashboard is live data: keep it fresh while the page stays open.
       useEffect(() => {
@@ -2115,7 +2128,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.head },
-            h('h2', { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, t('title')),
+            h('h2', { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t('title')} · ${BUNDLE}`),
             status?.host?.alias
               ? h(
                   'select',

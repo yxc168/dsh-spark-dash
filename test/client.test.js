@@ -387,3 +387,18 @@ test("the upgrade lock replaces the body and hides the tabs", async () => {
   assert.match(source, /locked\s*\n\s*\?\s*upgradeGate/, "the gate replaces the body");
   assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
 });
+
+/**
+ * Opening the panel must re-check the channel by itself. The first version of the
+ * forced-upgrade lock only appeared after the user pressed refresh, which defeats
+ * "forced": a colleague would sit on an old version until they happened to click.
+ */
+test("opening the panel checks the channel without a manual refresh", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  const openEffect = /if \(!open\) return;\s*\n\s*loadAll\(\);([\s\S]{0,400})/.exec(source);
+  assert.ok(openEffect, "the open effect must exist");
+  assert.match(openEffect[1], /void checkPlugin\(\);/, "the open effect must call checkPlugin");
+  assert.match(source, /setInterval\(\(\) => \{[\s\S]{0,120}void checkPlugin\(\);[\s\S]{0,120}\}, 60_000\)/, "and poll while it stays open");
+});
