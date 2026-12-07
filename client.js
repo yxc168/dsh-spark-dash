@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
         loading: 'Loading…',
         error: 'Error',
         tabOverview: 'Overview',
+        tabModels: 'Models',
         tabAgents: 'Agents',
         tabBench: '128K bench',
         tabDeploy: 'Deploy',
@@ -81,6 +82,15 @@ window.__ModuleLoader__.load({
         model: 'Model',
         image: 'Image',
         portHint: 'port',
+        modelsEmpty: 'No model recipe found on this Spark.',
+        modelReady: 'ready',
+        modelRunning: 'running',
+        modelBlocked: 'blocked',
+        modelsHint: 'Everything already on the box: weights and image present, so a switch needs no download. Switching stops the engine that holds the port first.',
+        switch: 'Switch',
+        switchAsk: 'Switch?',
+        switching: 'Switching… this stops the current engine',
+        weights: 'weights',
       },
       zh: {
         title: 'Spark 管理',
@@ -90,6 +100,7 @@ window.__ModuleLoader__.load({
         loading: '加载中…',
         error: '错误',
         tabOverview: '概览',
+        tabModels: '模型',
         tabAgents: 'Agent',
         tabBench: '128K 基准',
         tabDeploy: '部署',
@@ -144,6 +155,15 @@ window.__ModuleLoader__.load({
         model: '模型',
         image: '镜像',
         portHint: '端口',
+        modelsEmpty: '这台 spark 上没有可用的模型配方。',
+        modelReady: '就绪',
+        modelRunning: '运行中',
+        modelBlocked: '不可用',
+        modelsHint: '权重和镜像都已在机器上，切换不需要下载。切换会先停掉占用端口的那个引擎。',
+        switch: '切换',
+        switchAsk: '确认切换？',
+        switching: '切换中… 会停掉当前引擎',
+        weights: '权重',
       },
     };
 
@@ -310,6 +330,12 @@ window.__ModuleLoader__.load({
       const [benchBusy, setBenchBusy] = useState(false);
       const [benchError, setBenchError] = useState(null);
 
+      const [models, setModels] = useState([]);
+      const [modelsBusy, setModelsBusy] = useState(false);
+      const [modelsError, setModelsError] = useState(null);
+      const [switchAsk, setSwitchAsk] = useState(null);
+      const [switchJob, setSwitchJob] = useState(null);
+
       const [deployUrl, setDeployUrl] = useState('');
       const [plan, setPlan] = useState(null);
       const [planBusy, setPlanBusy] = useState(false);
@@ -358,6 +384,40 @@ window.__ModuleLoader__.load({
         }
       }, [hostChoice]);
 
+      const loadModels = useCallback(async () => {
+        setModelsBusy(true);
+        setModelsError(null);
+        try {
+          const q = hostChoice ? `?host=${encodeURIComponent(hostChoice)}` : '';
+          const res = await api(`/spark-dash/api/models${q}`);
+          if (!alive.current) return;
+          setModels(res.models ?? []);
+          if (!res.ok && res.error) setModelsError(res.error);
+        } catch (e) {
+          if (alive.current) setModelsError(e?.message ?? String(e));
+        } finally {
+          if (alive.current) setModelsBusy(false);
+        }
+      }, [hostChoice]);
+
+      const doSwitch = async (model) => {
+        setSwitchAsk(null);
+        setSwitchJob({ state: 'running', stages: [] });
+        setModelsError(null);
+        try {
+          const res = await api('/spark-dash/api/switch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host: hostChoice, id: model.id, model }),
+          });
+          if (res.job) setSwitchJob(res.job);
+          if (!res.ok && res.error) setModelsError(res.error);
+        } catch (e) {
+          setModelsError(e?.message ?? String(e));
+          setSwitchJob(null);
+        }
+      };
+
       const loadHistory = useCallback(async () => {
         try {
           const res = await api('/spark-dash/api/bench');
@@ -378,12 +438,32 @@ window.__ModuleLoader__.load({
         if (!open) return;
         void load();
         void loadHistory();
+        void loadModels();
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open, load, loadHistory]);
+      }, [open, load, loadHistory, loadModels]);
+
+      // Poll a running switch until it settles, then refresh what it changed.
+      useEffect(() => {
+        if (!switchJob || switchJob.state !== 'running') return;
+        const timer = window.setInterval(async () => {
+          try {
+            const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(switchJob.id)}`);
+            if (!alive.current) return;
+            setSwitchJob(res.job);
+            if (res.job.state !== 'running') {
+              await load();
+              await loadModels();
+            }
+          } catch {
+            /* keep the last known stages */
+          }
+        }, 2500);
+        return () => window.clearInterval(timer);
+      }, [switchJob, load, loadModels]);
 
       // Poll a running deploy until it settles.
       useEffect(() => {
@@ -586,6 +666,78 @@ window.__ModuleLoader__.load({
         )
       );
 
+      const modelsTab = h(
+        'div',
+        null,
+        section(
+          t('tabModels'),
+          h('div', { style: { ...S.dim, marginBottom: 10 } }, t('modelsHint')),
+          modelsError ? h('div', { style: S.err }, `${t('error')}: ${modelsError}`) : null,
+          modelsBusy && models.length === 0
+            ? h('div', { style: S.dim }, t('loading'))
+            : models.length === 0
+              ? h('div', { style: S.dim }, t('modelsEmpty'))
+              : h(
+                  'table',
+                  { style: S.table },
+                  h('thead', null, h('tr', null, [t('model'), t('portHint'), t('context'), t('weights'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+                  h(
+                    'tbody',
+                    null,
+                    models.map((model) => {
+                      const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
+                      const label = model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
+                      const busy = switchJob?.state === 'running';
+                      return h(
+                        'tr',
+                        { key: model.id },
+                        h(
+                          'td',
+                          { style: S.td },
+                          h('div', { style: S.mono }, model.servedModelName || model.id),
+                          h('div', { style: { ...S.dim, fontSize: 11 } }, `${model.containerName || '—'} · ${model.image || '—'}${model.blocker ? ` · ${model.blocker}` : ''}`)
+                        ),
+                        h('td', { style: S.td }, h('span', { style: S.mono }, String(model.port ?? '—'))),
+                        h('td', { style: S.td }, h('span', { style: S.mono }, model.contextLength ? kb(model.contextLength) : '—')),
+                        h('td', { style: S.td }, h('span', { style: S.mono }, model.weightsSize || '—')),
+                        h(
+                          'td',
+                          { style: { ...S.td, whiteSpace: 'nowrap' } },
+                          h('span', { style: { ...S.pill(tone), marginRight: 8 } }, label),
+                          model.ready && !model.running
+                            ? h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  style: S.btn,
+                                  disabled: busy,
+                                  onClick: () => (switchAsk === model.id ? void doSwitch(model) : setSwitchAsk(model.id)),
+                                },
+                                switchAsk === model.id ? t('switchAsk') : t('switch')
+                              )
+                            : null
+                        )
+                      );
+                    })
+                  )
+                )
+        ),
+        switchJob
+          ? section(
+              t('result'),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
+                h('span', { style: S.dot(switchJob.state !== 'failed') }),
+                h('span', { style: S.mono }, switchJob.state === 'running' ? t('switching') : `${switchJob.state}${switchJob.error ? ` · ${switchJob.error}` : ''}`)
+              ),
+              (switchJob.stages ?? []).map((stage, index) =>
+                h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+              )
+            )
+          : null
+      );
+
       const agentsTab = h(
         'div',
         null,
@@ -743,7 +895,8 @@ window.__ModuleLoader__.load({
         return { ...S.dot(state !== 'failed'), background: state === 'running' ? C.warn : state === 'done' ? C.okc : C.bad };
       }
 
-      const body = tab === 'overview' ? overview : tab === 'agents' ? agentsTab : tab === 'bench' ? benchTab : deployTab;
+      const body =
+        tab === 'overview' ? overview : tab === 'models' ? modelsTab : tab === 'agents' ? agentsTab : tab === 'bench' ? benchTab : deployTab;
 
       return h(
         'div',
@@ -778,6 +931,7 @@ window.__ModuleLoader__.load({
             { style: S.tabs },
             [
               ['overview', t('tabOverview')],
+              ['models', t('tabModels')],
               ['agents', t('tabAgents')],
               ['bench', t('tabBench')],
               ['deploy', t('tabDeploy')],

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
+import { scanModels, switchModel } from "./lib/catalog.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
 import { candidateEndpoints, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
@@ -272,6 +273,121 @@ export function apply(ctx, config = {}) {
           : {},
         plan: result.plan ?? {},
         stages: result.stages ?? [],
+        error: result.error ?? "",
+      };
+    },
+  });
+
+  // ── spark_models ──────────────────────────────────────────────────────────
+  ctx.tools.register({
+    name: "spark_models",
+    description:
+      "List the models that are already on the Spark and can start right now — the recipe directory, its served model id, port and context, whether its image and weights are present, and whether it is the one currently serving. Pass switchTo to start one of them: the model holding its port is stopped first, then the recipe is launched and waited on.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        host: { type: "string", description: "SSH alias. Omit for the configured default host." },
+        switchTo: {
+          type: "string",
+          description: "Served model id (for example Qwen4-35B-FP8) or the recipe directory to start. Omit to only list.",
+        },
+        timeoutMinutes: { type: "integer", description: "How long to wait for the switched-to engine to answer. Defaults to 20." },
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          host: { type: "string" },
+          models: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                servedModelName: { type: "string" },
+                dir: { type: "string" },
+                port: { type: "integer" },
+                contextLength: { type: "integer" },
+                containerName: { type: "string" },
+                image: { type: "string" },
+                weightsSize: { type: "string" },
+                ready: { type: "boolean" },
+                running: { type: "boolean" },
+                blocker: { type: "string" },
+              },
+            },
+          },
+          switched: { type: "boolean" },
+          endpoint: { type: "object", properties: { baseURL: { type: "string" }, model: { type: "string" }, port: { type: "integer" } } },
+          error: { type: "string" },
+        },
+      },
+      render: (_args, value) => {
+        if (!value.models?.length) return text(`No model recipe found on ${value.host ?? "the Spark"}${value.error ? ` — ${value.error}` : ""}`);
+        const lines = [`Models on ${value.host} (${value.models.filter((m) => m.ready).length} ready)`];
+        for (const model of value.models) {
+          const state = model.running ? "RUNNING" : model.ready ? "ready  " : "blocked";
+          const detail = model.running || model.ready
+            ? `${model.servedModelName ?? "?"} · :${model.port ?? "?"} · ${model.contextLength ? `${Math.round(model.contextLength / 1024)}K` : "?"} ctx · ${model.weightsSize ?? "?"}`
+            : `${model.servedModelName ?? "?"} — ${model.blocker ?? "not ready"}`;
+          lines.push(`  ${state} ${detail}`);
+        }
+        if (value.switched) {
+          lines.push(`Switched to ${value.endpoint?.model ?? "?"} at ${value.endpoint?.baseURL ?? "?"}`);
+        } else if (value.error) {
+          lines.push(`Switch failed: ${value.error}`);
+        }
+        return text(lines.join("\n"));
+      },
+    },
+    timeoutMs: 1_500_000,
+    async execute(args) {
+      const host = resolveHost(args?.host, cfg);
+      if (!host) return { ok: false, host: String(args?.host ?? cfg.defaultHost ?? ""), models: [], switched: false, endpoint: {}, error: "no such SSH host" };
+      const scan = await scanModels(host);
+      const shape = (model) => ({
+        id: model.id,
+        servedModelName: model.servedModelName ?? "",
+        dir: model.dir,
+        ...(model.port ? { port: model.port } : {}),
+        ...(model.contextLength ? { contextLength: model.contextLength } : {}),
+        containerName: model.containerName ?? "",
+        image: model.image ?? "",
+        weightsSize: model.weightsSize ?? "",
+        ready: Boolean(model.ready),
+        running: Boolean(model.running),
+        ...(model.blocker ? { blocker: model.blocker } : {}),
+      });
+      const models = (scan.models ?? []).map(shape);
+      if (!scan.ok) return { ok: false, host: host.alias, models: [], switched: false, endpoint: {}, error: scan.error ?? "scan failed" };
+      const wanted = String(args?.switchTo ?? "").trim();
+      if (!wanted) return { ok: true, host: host.alias, models, switched: false, endpoint: {} };
+
+      const target = (scan.models ?? []).find(
+        (model) => model.servedModelName === wanted || model.id === wanted || model.dir === wanted || (model.containerName && model.containerName === wanted)
+      );
+      if (!target) return { ok: true, host: host.alias, models, switched: false, endpoint: {}, error: `no model matches "${wanted}"` };
+      if (!target.ready) return { ok: true, host: host.alias, models, switched: false, endpoint: {}, error: target.blocker ?? "not ready" };
+      if (target.running) {
+        return { ok: true, host: host.alias, models, switched: true, endpoint: { baseURL: `http://${host.host}:${target.port}/v1`, model: target.servedModelName ?? "", ...(target.port ? { port: target.port } : {}) } };
+      }
+      const minutes = Number(args?.timeoutMinutes);
+      const result = await switchModel({
+        host,
+        model: target,
+        timeoutMs: Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 20 * 60_000,
+      });
+      return {
+        ok: Boolean(result.ok),
+        host: host.alias,
+        models,
+        switched: Boolean(result.ok),
+        endpoint: result.ok
+          ? { baseURL: result.endpoint.baseURL, model: result.endpoint.model ?? "", ...(result.endpoint.port ? { port: result.endpoint.port } : {}) }
+          : {},
         error: result.error ?? "",
       };
     },

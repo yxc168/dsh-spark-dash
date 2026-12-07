@@ -84,8 +84,10 @@ It opens a sheet with four tabs: **Overview** (hosts, engine containers, the
 answering endpoint with its model, context and discovery path, and what each
 agent points at), **Agents** (target URL/model/context, then preview, write or
 roll back), **128K bench** (run it, read both rates plus the last runs) and
-**Deploy** (paste a recipe link, check it without touching the running engine,
-or deploy with live stage progress).
+**Models** (what is already on the box: weights and image both present, with a
+switch that stops the engine holding the port first) and **Deploy** (paste a
+recipe link, check it without touching the running engine, or deploy with live
+stage progress).
 
 Three implementation facts worth keeping:
 
@@ -96,6 +98,9 @@ Three implementation facts worth keeping:
 - The write form is seeded from the endpoint that actually answered. A LAN
   address is the tempting default and the wrong one whenever this Mac is away
   from home.
+- Readiness is decided from the filesystem and `docker images`, never by running
+  `start.sh`. A recipe that does not implement `DRY_RUN` treats it as "go", and a
+  second engine on the same box competes for the memory the first one needs.
 
 ## What it deliberately does not do
 

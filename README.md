@@ -12,6 +12,7 @@ from a GitHub recipe link, point the AI agents on your Mac at it, and benchmark
 | `spark_write_agents` | Writes the model's parameters into the local `dsh`, `zcode`, `hermes` and `mimo` configs, replacing the previous local entry, with a backup and a residue audit |
 | `spark_bench_128k` | Prefill tokens/s (time to first token) and decode tokens/s, both from a fresh 128K-token prompt |
 | `spark_status` | Containers on the Spark, which endpoint answers with which model id, and which agents are wired to it |
+| `spark_models` | Every model **already on the box** (weights + image present, so nothing to download), with a `switchTo` that stops whatever holds the port and starts the chosen one |
 
 ## Install
 
@@ -55,6 +56,7 @@ functions the tools use:
 | Tab | What it does |
 |---|---|
 | **Overview** | host picker (falls back to whichever host answers), engine containers, the endpoint that answers with its model id and context **and how it was found** (LAN or the Spark's own frp mapping), what each agent currently points at |
+| **Models** | everything already on the box — weights and image present — with its port, context and size, which one is running, and a **Switch** button that stops the engine holding the port and starts the chosen one |
 | **Agents** | the target base URL / model id / context, then **preview → write → roll back**; the preview is a dry run and every write can be reverted from here |
 | **128K bench** | run the measurement, see prefill / decode / TTFT with the prompt size the server counted, and the last runs |
 | **Deploy** | paste a recipe link, **check only** (clone + sync, starts nothing) or deploy with live stage progress |
@@ -72,6 +74,9 @@ prevents.
   `ctx.get('webServer')` is not guaranteed to resolve.
 - Reinstalling a linked checkout does not re-import changed modules when the
   version is unchanged — bump `version` in `package.json` to force a reload.
+- Model detection **never runs `start.sh`**: a recipe that ignores `DRY_RUN` will
+  happily start a second engine and eat the memory of the one already serving
+  (learned the hard way). The scan only sources the recipe's config files.
 
 ## Use it
 
