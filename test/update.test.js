@@ -24,6 +24,7 @@ test("documentation and tests alone do not force a restart", () => {
 test("the Mac checkout is named after the repo, not after the recipe folder", () => {
   const a = cloneDirFor({ dir: "/home/u/spark-deploy/Qwen4-35B-FP8-DGX-Spark/recipe" });
   const b = cloneDirFor({ dir: "/home/u/recipes/Qwen4-35B-FP8-DGX-Spark" });
-  assert.match(a, /recipes\/Qwen4-35B-FP8-DGX-Spark$/);
+  assert.equal(path.dirname(a).endsWith("recipes"), true, `got ${a}`);
+  assert.equal(path.basename(a), "Qwen4-35B-FP8-DGX-Spark");
   assert.equal(a, b, "both layouts point at the same checkout");
 });

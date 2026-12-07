@@ -12,8 +12,19 @@ import { test } from "node:test";
 function withTempHome() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-session-"));
   const previous = process.env.HOME;
+  const previousState = process.env.SPARK_DASH_HOME;
   process.env.HOME = dir;
-  return { dir, restore: () => { process.env.HOME = previous; fs.rmSync(dir, { recursive: true, force: true }); } };
+  // os.homedir() ignores HOME on Windows; the state root honours this instead
+  process.env.SPARK_DASH_HOME = path.join(dir, ".dsh", "spark-dash");
+  return {
+    dir,
+    restore: () => {
+      process.env.HOME = previous;
+      if (previousState === undefined) delete process.env.SPARK_DASH_HOME;
+      else process.env.SPARK_DASH_HOME = previousState;
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 const fresh = () => import(`../lib/gateway.js?session=${Math.random().toString(36).slice(2)}`);
