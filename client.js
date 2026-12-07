@@ -19,7 +19,9 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.5.7';
+    const BUNDLE = '0.5.8';
+    /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
+    const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
       en: {
         title: 'Spark dash',
@@ -93,6 +95,7 @@ window.__ModuleLoader__.load({
         switchAsk: 'Switch?',
         switching: 'Switching… this stops the current engine',
         weights: 'weights',
+        hostStale: 'Host module {{host}} is older than this page ({{page}}) — quit and reopen DeepSeek Harness to load the new logic.',
       },
       zh: {
         title: 'Spark 管理',
@@ -166,6 +169,7 @@ window.__ModuleLoader__.load({
         switchAsk: '确认切换？',
         switching: '切换中… 会停掉当前引擎',
         weights: '权重',
+        hostStale: 'Host 模块是 {{host}}，本页是 {{page}} —— 完全退出（Cmd+Q）再打开 DeepSeek Harness 才会加载新逻辑。',
       },
     };
 
@@ -1017,6 +1021,22 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.body },
+            status?.version && status.version !== BUNDLE
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      marginBottom: 12,
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${C.warn}`,
+                      color: C.warn,
+                      fontSize: 12,
+                    },
+                  },
+                  fill(t('hostStale'), { host: status.version, page: BUNDLE })
+                )
+              : null,
             error ? h('div', { style: { ...S.err, marginBottom: 12 } }, `${t('error')}: ${error}`) : null,
             busy && !status ? h('div', { style: S.dim }, t('loading')) : body
           )
@@ -1026,7 +1046,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
-      __internals: { ModelRows, DICT, section: sectionEl },
+      __internals: { ModelRows, DICT, section: sectionEl, fill },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));

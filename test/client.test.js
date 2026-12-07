@@ -202,3 +202,15 @@ test("section keeps all of its children", async () => {
   assert.ok(text.includes("hint"), "the first child survives");
   assert.ok(text.includes("table"), "a child after a null survives too");
 });
+
+/**
+ * The stale-module notice interpolates its two versions. A missed substitution
+ * would show raw `{{host}}` to the user at the exact moment they need the hint.
+ */
+test("the stale-module notice fills both versions", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const out = mod.__internals.fill(mod.__internals.DICT.zh.hostStale, { host: "0.5.5", page: "0.5.8" });
+  assert.ok(out.includes("0.5.5") && out.includes("0.5.8"), out);
+  assert.ok(!out.includes("{{"), "no placeholder survives");
+});
