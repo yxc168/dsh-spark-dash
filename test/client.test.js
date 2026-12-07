@@ -85,16 +85,15 @@ test("it registers the sidebar trigger and the overlay page", async () => {
   const { ctx, registered, injected } = fakeCtx();
   mod.apply(ctx);
 
-  assert.deepEqual(
-    registered.map((entry) => entry.options.name),
-    ["sidebar.footer.action", "shell.overlay"]
-  );
-  assert.deepEqual(
-    registered.map((entry) => entry.options.id),
-    ["spark-dash-open", "spark-dash-panel"]
-  );
+  const ids = registered.map((entry) => entry.options.id);
+  assert.ok(ids.includes("spark-dash-open"), "the sidebar trigger is registered");
+  assert.ok(ids.includes("spark-dash-panel"), "the page is registered");
+  // A version-stamped, render-nothing occupant: it lets slot inspection answer
+  // "which bundle is the browser running".
+  assert.ok(ids.some((id) => /^spark-dash-probe-/.test(id)), "the version probe is registered");
+  assert.equal(registered[0].options.name, "sidebar.footer.action");
   for (const entry of registered) assert.equal(typeof entry.component, "function", `${entry.options.id} has a component`);
-  assert.deepEqual(injected, ["sidebar.footer.action", "shell.overlay"]);
+  assert.deepEqual(injected, ["sidebar.footer.action", "shell.overlay", "shell.overlay"], "two seats plus the probe");
 });
 
 /** Render a recorded element until it is plain data, so runtime errors surface. */

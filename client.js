@@ -18,6 +18,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
+    /** Bump when the bundle's behaviour changes: the live page reports it. */
+    const BUNDLE = '0.5.4';
     const DICT = {
       en: {
         title: 'Spark dash',
@@ -331,6 +333,7 @@ window.__ModuleLoader__.load({
       const [benchError, setBenchError] = useState(null);
 
       const [models, setModels] = useState([]);
+      const [modelsDebug, setModelsDebug] = useState(null);
       const [modelsBusy, setModelsBusy] = useState(false);
       const [modelsError, setModelsError] = useState(null);
       const [switchAsk, setSwitchAsk] = useState(null);
@@ -391,12 +394,31 @@ window.__ModuleLoader__.load({
           // Use the host the status view resolved, not the raw choice: without an
           // explicit pick the default could be an unreachable LAN address.
           const q = host ? `?host=${encodeURIComponent(host)}` : '';
-          const res = await api(`/spark-dash/api/models${q}`);
+          const url = `/spark-dash/api/models${q}`;
+          // Keep the raw outcome visible: when this tab is empty, the one thing
+          // worth knowing is what the request actually returned.
+          const raw = await fetch(url, { headers: { Accept: 'application/json' } });
+          const text = await raw.text();
+          if (alive.current) setModelsDebug(`${url} → HTTP ${raw.status} · ${text.slice(0, 160)}`);
+          let res = null;
+          try {
+            res = JSON.parse(text);
+          } catch {
+            res = null;
+          }
           if (!alive.current) return;
+          if (!res) {
+            setModels([]);
+            setModelsError('the server did not answer with JSON (see the line below)');
+            return;
+          }
           setModels(res.models ?? []);
           if (!res.ok && res.error) setModelsError(res.error);
         } catch (e) {
-          if (alive.current) setModelsError(e?.message ?? String(e));
+          if (alive.current) {
+            setModelsError(e?.message ?? String(e));
+            setModelsDebug(`fetch failed: ${e?.name ?? 'Error'} · ${e?.message ?? e}`);
+          }
         } finally {
           if (alive.current) setModelsBusy(false);
         }
@@ -724,6 +746,9 @@ window.__ModuleLoader__.load({
                   )
                 )
         ),
+        modelsDebug
+          ? h('div', { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: 'anywhere' } }, modelsDebug)
+          : null,
         switchJob
           ? section(
               t('result'),
@@ -978,6 +1003,12 @@ window.__ModuleLoader__.load({
         );
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) => h(SparkPage, { ...props, t }))
+        );
+        // Diagnostic occupant: renders nothing, but its id carries the bundle
+        // version, so "which page is the browser running" is answerable without a
+        // screenshot.
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: `spark-dash-probe-${BUNDLE}`, order: 99 }, () => null)
         );
       },
     };
