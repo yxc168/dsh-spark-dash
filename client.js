@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.4';
+    const BUNDLE = '0.9.5';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -821,6 +821,7 @@ window.__ModuleLoader__.load({
       const [services, setServices] = useState([]);
       const [servicesBusy, setServicesBusy] = useState(null);
       const [servicesError, setServicesError] = useState(null);
+      const [servicesNote, setServicesNote] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [dashError, setDashError] = useState(null);
       const [updateJob, setUpdateJob] = useState(null);
@@ -977,7 +978,9 @@ window.__ModuleLoader__.load({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ host, service, action }),
           });
+          setServicesNote(`${action} · ${res.detail ?? ''}${res.error ? ` · ${res.error}` : ''}`.replace(/ · $/, ''));
           if (!res.ok) setServicesError(res.error ?? res.detail ?? 'action failed');
+          else setServicesError(null);
           await loadServices();
         } catch (e) {
           setServicesError(e?.message ?? String(e));
@@ -1633,6 +1636,7 @@ window.__ModuleLoader__.load({
           t('tabServices'),
           h('div', { style: { ...S.dim, marginBottom: 10 } }, t('servicesHint')),
           servicesError ? h('div', { style: S.err }, `${t('error')}: ${servicesError}`) : null,
+          servicesNote ? h('div', { style: { ...S.dim, fontSize: 11, marginBottom: 8 } }, servicesNote) : null,
           services.length === 0
             ? h('div', { style: S.dim }, t('servicesEmpty'))
             : h(
