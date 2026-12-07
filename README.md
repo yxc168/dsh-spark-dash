@@ -91,6 +91,11 @@ prevents.
 → spark_bench_128k     (prefill + decode at 131072 tokens)
 ```
 
+## Getting it onto a colleague's Windows machine
+
+See [docs/WINDOWS-INTEGRATION.md](docs/WINDOWS-INTEGRATION.md): a wrapper installer that
+needs no DSH source build, or a source build with the plugin pre-installed.
+
 ## Distribution and updates (no GitHub on the client)
 
 The colleagues' machines cannot reach GitHub, so neither the bundled installer nor

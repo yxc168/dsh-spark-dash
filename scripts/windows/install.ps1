@@ -24,7 +24,24 @@ if (-not (Test-Path $dshHome)) {
   exit 1
 }
 $profilesDir = Join-Path $dshHome 'profiles'
-if (-not (Test-Path $profilesDir)) { Say 'ERROR: .dsh\profiles is missing. Start DeepSeek Harness once first.'; exit 1 }
+if (-not (Test-Path $profilesDir)) {
+  # A freshly installed DSH has no profile until the app runs once. Start it,
+  # wait for the profile to appear, then carry on -- that is what makes this
+  # script usable from a bundled installer on a clean machine.
+  Say 'no profile yet: starting DeepSeek Harness once so it creates one...'
+  $exe = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match 'Harness' -and $_.FullName -notmatch 'uninstall' } |
+    Select-Object -First 1
+  if (-not $exe) { Say 'ERROR: DeepSeek Harness was not found under %LOCALAPPDATA%\Programs. Install it first.'; exit 1 }
+  Say ('launching ' + $exe.FullName)
+  Start-Process -FilePath $exe.FullName | Out-Null
+  for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 2
+    if (Test-Path $profilesDir) { break }
+  }
+  if (-not (Test-Path $profilesDir)) { Say 'ERROR: the profile still does not exist; start DeepSeek Harness once by hand and rerun.'; exit 1 }
+  Say 'profile created'
+}
 
 $candidates = Get-ChildItem $profilesDir -Directory | ForEach-Object {
   [pscustomobject]@{ Name = $_.Name; Path = $_.FullName; HasPkg = (Test-Path (Join-Path $_.FullName 'package.json')) }

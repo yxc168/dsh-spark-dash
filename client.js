@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.7';
+    const BUNDLE = '0.10.8';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -67,6 +67,9 @@ window.__ModuleLoader__.load({
         updateDone: 'installed — restart DSH to take effect',
         checkUpdate: 'Check for updates',
         updateChannel: 'channel',
+        rollbackTo: 'Roll back',
+        rollbackDone: 'rolled back — restart DSH to take effect',
+        sourceTree: 'running from a source checkout: self-update is disabled',
         tabDeploy: 'Deploy',
         host: 'Host',
         unreachable: 'unreachable',
@@ -240,6 +243,9 @@ window.__ModuleLoader__.load({
         updateDone: '已安装 —— 重启 DSH 生效',
         checkUpdate: '检查更新',
         updateChannel: '分发通道',
+        rollbackTo: '回滚',
+        rollbackDone: '已回滚 —— 重启 DSH 生效',
+        sourceTree: '当前从源码目录运行，自更新已禁用',
         tabDeploy: '部署',
         host: '主机',
         unreachable: '连不上',
