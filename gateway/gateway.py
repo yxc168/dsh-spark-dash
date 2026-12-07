@@ -273,8 +273,17 @@ def op_capabilities() -> dict:
 
 def op_metrics() -> dict:
     mem = free_mb(run(["free", "-m"]).splitlines()[1]) if run(["free", "-m"]).splitlines() else []
+    # Parse fields, not digits: the device name (/dev/nvme0n1p2) contains digits and
+    # a whole-line regex would report "0 1 2" as the capacity.
     disk_line = run(["df", "-Pk", str(HOME)]).splitlines()
-    disk = [int(x) for x in re.findall(r"\d+", disk_line[1])[:3]] if len(disk_line) > 1 else []
+    disk = []
+    if len(disk_line) > 1:
+        parts = disk_line[1].split()
+        if len(parts) >= 4:
+            try:
+                disk = [int(parts[1]), int(parts[2]), int(parts[3])]
+            except ValueError:
+                disk = []
     gpu_raw = run(["nvidia-smi", "--query-gpu=utilization.gpu,power.draw,temperature.gpu", "--format=csv,noheader,nounits"], 8)
     gpu = None
     if gpu_raw and not gpu_raw.startswith("__error__"):
