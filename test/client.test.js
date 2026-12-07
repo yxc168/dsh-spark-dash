@@ -476,3 +476,18 @@ test("password inputs can be revealed", async () => {
   assert.match(source, /showPassword:/, "and labels the switch");
   assert.ok(source.includes("h(PasswordField, {") || source.includes("h(PasswordField,"), "forms use it");
 });
+
+/**
+ * The usage section renders with `kv`, and it was defined before `kv` existed --
+ * a temporal-dead-zone error that only appears at render time, when the page is
+ * already open. Assert the definition order rather than the symptom.
+ */
+test("the usage section is defined after the helpers it uses", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  const kvAt = source.indexOf("const kv = kvRows;");
+  const usageAt = source.indexOf("const usageSection = section(");
+  assert.ok(kvAt > 0 && usageAt > 0, "both must exist");
+  assert.ok(kvAt < usageAt, "kv must be initialized before usageSection renders with it");
+});

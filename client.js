@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.13.0';
+    const BUNDLE = '0.13.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -1713,6 +1713,8 @@ window.__ModuleLoader__.load({
 
       const section = sectionEl;
 
+      const kv = kvRows;
+
       /** 35067170 → 3507 万, so a token counter stays readable. */
       const bigNumber = (value) => {
         const n = Number(value);
@@ -1748,8 +1750,6 @@ window.__ModuleLoader__.load({
             )
           : h('div', { style: S.dim }, usageError ?? '—')
       );
-
-      const kv = kvRows;
 
       const agents = (status?.agents ?? []).filter((row) => row.configured);
       const endpoint = status?.endpoint;
