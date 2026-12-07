@@ -359,26 +359,25 @@ test("a dashboard with no data yet shows a state, not a broken tree", async () =
 });
 
 /**
- * The version bar was once built and then dropped: the expression was inserted as
- * a statement, so nothing rendered and the update button never appeared anywhere.
- * A computed-but-unrendered element is invisible to every other test, so pin the
- * two facts that matter — it is built, and it is placed in the rendered tree.
+ * The upgrade action lives in the header next to refresh. It was once built as a
+ * standalone expression and never rendered, and later sat in a bar under the tabs
+ * where it was easy to miss; both failures are the same class -- an action a user
+ * cannot find. Pin it where it is now.
  */
-test("the version bar is rendered, not merely computed", async () => {
+test("the upgrade action is in the header, next to refresh", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
-  assert.match(source, /const pluginSection = h\(/, "the bar must be built");
-  assert.match(source, /pluginSection,\s*\n\s*status\?\.version/, "and placed inside the body");
-  assert.doesNotMatch(source, /bodyWithUpdate/, "the body must not be rendered twice");
+  assert.doesNotMatch(source, /pluginSection/, "the old under-tabs bar is gone");
+  // the button is rendered immediately above the refresh button in the header
+  assert.match(source, /pluginInfo\?\.ok && pluginInfo\.newer && pluginInfo\.installed !== false/, "only a positive answer offers the button");
+  // compare positions: the header's refresh is the one that reloads everything
+  const upgradeAt = source.indexOf("t('upgradeNow')");
+  const headerRefreshAt = source.indexOf("void load(); void loadHistory();");
+  assert.ok(upgradeAt > 0, "the upgrade button must exist");
+  assert.ok(headerRefreshAt > upgradeAt, "it must sit before the refresh button in the header");
 });
 
-/**
- * A newer version must lock the panel: the tabs are hidden and the only action is
- * the update. Two things are easy to get wrong here and both are pinned below --
- * the lock has to replace the body, and it must never fire on a channel error
- * (a network hiccup would otherwise make the panel unusable).
- */
 test("the upgrade lock replaces the body and hides the tabs", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
