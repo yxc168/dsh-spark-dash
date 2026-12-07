@@ -89,6 +89,8 @@ if bad:
   // A portable install keeps the plugin outside a profile, where the plugin's own
   // updater cannot reach it; this script replaces it in place.
   sh("scp", ["-o", "ConnectTimeout=10", path.join(ROOT, "scripts", "windows", "upgrade.ps1"), `${DR}:${REMOTE}/windows/upgrade.ps1`]);
+  // collects every environment fact in one run and uploads it
+  sh("scp", ["-o", "ConnectTimeout=10", path.join(ROOT, "scripts", "windows", "doctor.ps1"), `${DR}:${REMOTE}/windows/doctor.ps1`]);
 
   const publishedAt = new Date().toISOString();
   const channel = {
