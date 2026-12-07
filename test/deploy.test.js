@@ -108,7 +108,8 @@ PORT="\${PORT:-8888}"
 CONTEXT="\${CONTEXT:-524288}"
 `;
 
-test("config.sh is evaluated, so the default branch wins over the first match", async () => {
+// the recipe shell script needs a POSIX sh, which the Windows runner lacks
+test("config.sh is evaluated, so the default branch wins over the first match", { skip: process.platform === "win32" }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recipe-config-"));
   try {
     fs.mkdirSync(path.join(dir, "scripts"));

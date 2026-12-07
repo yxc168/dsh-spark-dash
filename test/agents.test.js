@@ -174,9 +174,11 @@ function buildHome() {
 
 function yamlOk(file) {
   try {
-    execFileSync("/usr/bin/ruby", ["-ryaml", "-e", "YAML.load_file(ARGV[0]); puts 'ok'", file], { stdio: "pipe" });
+    execFileSync("ruby", ["-ryaml", "-e", "YAML.load_file(ARGV[0]); puts 'ok'", file], { stdio: "pipe" });
     return true;
-  } catch {
+  } catch (error) {
+    // no ruby (Windows): the parser is unavailable, so the assertion is skipped
+    if (error?.code === "ENOENT") return null;
     return false;
   }
 }
@@ -199,12 +201,14 @@ test("write replaces the local entry in all four agents", () => {
     assert.doesNotMatch(dsh, /old-local-model/);
     assert.equal(dsh.split("dgx-spark-local:").length - 1, 1);
     assert.match(dsh, /remote-model/, "public provider must survive");
-    assert.ok(yamlOk(fx.dsh), "dsh stays valid YAML");
+    const dshYaml = yamlOk(fx.dsh);
+    if (dshYaml !== null) assert.ok(dshYaml, "dsh stays valid YAML");
 
     const hermes = read(fx.hermes);
     assert.doesNotMatch(hermes, /old-local-model/);
     assert.match(hermes, /https:\/\/api\.example\.com/, "public provider must survive");
-    assert.ok(yamlOk(fx.hermes), "hermes stays valid YAML");
+    const hermesYaml = yamlOk(fx.hermes);
+    if (hermesYaml !== null) assert.ok(hermesYaml, "hermes stays valid YAML");
     assert.match(hermes, /default: Qwen4-35B-FP8/);
     assert.match(hermes, /terminal:/, "unrelated sections survive");
 
@@ -320,7 +324,8 @@ test("a real Hermes config without model_aliases is still written and cleaned", 
     const hermes = out.results.find((r) => r.agent === "hermes");
     assert.equal(hermes.status, "written", JSON.stringify(hermes));
     assert.equal(hermes.localEntries, 1);
-    assert.ok(yamlOk(fx.hermes), "created section keeps the file valid YAML");
+    const createdYaml = yamlOk(fx.hermes);
+    if (createdYaml !== null) assert.ok(createdYaml, "created section keeps the file valid YAML");
     assert.match(read(fx.hermes), /^model:\n  default: /m, "the endpoint block is created");
 
     const removed = writeAgents({ mode: "remove", agents: ["hermes"], home: fx.home });

@@ -13,12 +13,17 @@ import { test } from "node:test";
 
 function withTempHome() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-gw-"));
+  // os.homedir() ignores HOME on Windows, so point the state at the fixture directly
   const previous = process.env.HOME;
+  const previousState = process.env.SPARK_DASH_HOME;
   process.env.HOME = dir;
+  process.env.SPARK_DASH_HOME = path.join(dir, ".dsh", "spark-dash");
   return {
     dir,
     restore: () => {
       process.env.HOME = previous;
+      if (previousState === undefined) delete process.env.SPARK_DASH_HOME;
+      else process.env.SPARK_DASH_HOME = previousState;
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
