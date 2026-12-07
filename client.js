@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.15.2';
+    const BUNDLE = '0.15.3';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
+        checkFailed: 'update check failed',
         feedbackSent: 'report sent',
         feedbackHint: 'Sends the version, platform, last error, agent write result, every plugin copy on disk and the config files it can find. Credentials are stripped before it leaves this machine.',
         feedbackList: 'Problem reports',
@@ -330,6 +331,7 @@ window.__ModuleLoader__.load({
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
+        checkFailed: '检查更新失败',
         feedbackSent: '反馈已发送',
         feedbackHint: '会上传版本号、平台、最近一次错误、agent 写入结果、机器上所有插件副本和能找到的配置文件内容；凭据会在上传前被抹掉。',
         feedbackList: '问题反馈',
@@ -1785,6 +1787,38 @@ window.__ModuleLoader__.load({
         if (n >= 1e4) return `${(n / 1e4).toFixed(0)} 万`;
         return String(Math.round(n));
       };
+
+      // The header button can be clipped in a narrow window, so the same action also
+      // lives at the top of the overview with its state written out in words.
+      const versionSection = section(
+        t('version'),
+        pluginInfo?.ok
+          ? pluginInfo.newer
+            ? h(
+                'div',
+                { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                h('span', { style: S.mono }, `v${pluginInfo.running ?? BUNDLE}`),
+                h('span', { style: S.dim }, '→'),
+                h('span', { style: { ...S.mono, color: C.bad, fontWeight: 600 } }, `v${pluginInfo.latest}`),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: { ...S.primary, background: C.bad },
+                    disabled: pluginBusy,
+                    onClick: () => void applyPluginUpdate(),
+                  },
+                  pluginBusy ? t('updating') : `${t('updateNow')} v${pluginInfo.latest}`
+                )
+              )
+            : h('span', { style: S.dim }, `${t('upToDate')} · v${pluginInfo.running ?? BUNDLE}`)
+          : h(
+              'span',
+              { style: { ...S.dim, color: C.bad } },
+              `${t('checkFailed')}: ${pluginInfo?.error ?? 'no response'} `,
+              h('button', { type: 'button', style: S.btn, onClick: () => void checkPlugin() }, t('checkUpdate'))
+            )
+      );
 
       const usageSection = section(
         t('usage'),
