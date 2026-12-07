@@ -113,3 +113,19 @@ test("published ports are read from docker's port strings", () => {
   assert.deepEqual(publishedPorts("8888/tcp"), [8888]);
   assert.deepEqual(publishedPorts(""), []);
 });
+
+/**
+ * A recipe the user filed as a small model keeps that classification: the Spark
+ * copy has no `.git`, so a marker file is the only durable record of intent.
+ */
+test("the kind marker outranks the name heuristic", () => {
+  // Distinct containers and ports: two rows describing one container are deduped.
+  const row = (name, marker, container) =>
+    ["REC", `/home/u/spark-deploy/${container}/recipe`, name, "8010", "16384", container, "tensorfold:source", "/cache", "org/m", "1", "1G", marker].join("\t");
+  const models = parseScan(
+    [row("plain-chat-name", "small", "c1"), row("paddle-ocr-thing", "", "c2"), "__IMAGES__", "tensorfold:source", "__RUNNING__", ""].join("\n")
+  );
+  const byName = Object.fromEntries(models.map((m) => [m.servedModelName, m]));
+  assert.equal(byName["plain-chat-name"].kind, "small", "the marker wins");
+  assert.equal(byName["paddle-ocr-thing"].kind, "small", "the name heuristic still applies without one");
+});
