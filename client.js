@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.20.2';
+    const BUNDLE = '0.21.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -106,6 +106,12 @@ window.__ModuleLoader__.load({
         sites: 'Company sites',
         sitesHint: 'Opens in your default browser.',
         agentsAutoNote: 'Written automatically after sign-in: this model is the default in DSH.',
+        agentsPick: 'Pick a model, write it to your agents',
+        agentsPickHint: 'One card per model. Pick the running one and it is written to DSH, ZCode, Hermes and MiMo in one go.',
+        writeToAgent: 'Write to agents',
+        switchFirst: 'Switch to this model first (Models tab)',
+        runningNow: 'running',
+        notRunning: 'not running',
         siteHefei: 'Three Squirrels · Hefei',
         siteChangsha: 'Three Squirrels · Changsha',
         back: '← Back',
@@ -358,6 +364,12 @@ window.__ModuleLoader__.load({
         sites: '公司网站',
         sitesHint: '点击用系统默认浏览器打开。',
         agentsAutoNote: '登录后已自动写入，并设为 DSH 的默认模型。',
+        agentsPick: '选一个模型，写入 Agent',
+        agentsPickHint: '一个模型一张卡片。选正在运行的那个，一键写进 DSH、ZCode、Hermes 和 MiMo。',
+        writeToAgent: '写入 Agent',
+        switchFirst: '先在「模型」页切换到这个模型',
+        runningNow: '运行中',
+        notRunning: '未运行',
         siteHefei: '三只松鼠 · 合肥',
         siteChangsha: '三只松鼠 · 长沙',
         back: '← 返回',
@@ -819,25 +831,6 @@ window.__ModuleLoader__.load({
             )
           : null,
         sub ? h('div', { style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere' } }, sub) : null
-      );
-    }
-
-    /** A label/value card for text values (a URL, a model id) beside the numeric Kpi. */
-    function InfoCard({ label, value, sub, tone }) {
-      return h(
-        'div',
-        {
-          style: {
-            border: `1px solid ${C.line2}`,
-            borderRadius: 10,
-            padding: '8px 10px',
-            background: C.layer1,
-            minWidth: 0,
-          },
-        },
-        h('div', { style: { color: C.dim, fontSize: 11 } }, label),
-        h('div', { style: { fontSize: 13, fontWeight: 600, marginTop: 3, color: tone ?? C.text, wordBreak: 'break-all', lineHeight: 1.4 } }, value ?? '—'),
-        sub ? h('div', { style: { color: C.dim, fontSize: 11, marginTop: 3, wordBreak: 'break-all' } }, sub) : null
       );
     }
 
@@ -1774,7 +1767,7 @@ window.__ModuleLoader__.load({
         return () => window.clearInterval(timer);
       }, [job]);
 
-      const act = async (action) => {
+      const act = async (action, override = {}) => {
         setAgentBusy(action);
         setError(null);
         try {
@@ -1784,10 +1777,10 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({
               action,
               host,
-              baseURL: agentForm.baseURL,
-              modelId: agentForm.modelId,
-              context: Number(agentForm.context) || undefined,
-              alias: agentForm.alias || undefined,
+              baseURL: override.baseURL ?? agentForm.baseURL,
+              modelId: override.modelId ?? agentForm.modelId,
+              context: override.context ?? (Number(agentForm.context) || undefined),
+              alias: override.alias ?? (agentForm.alias || undefined),
               modalities: (caps ?? status?.capabilities)?.modalities,
             }),
           });
@@ -2213,69 +2206,90 @@ window.__ModuleLoader__.load({
           : null
       );
 
+      const llmModels = (models ?? []).filter((model) => model.kind !== 'small');
+      const writeModel = (model) =>
+        act('write', {
+          modelId: model.servedModelName ?? model.id,
+          baseURL: status?.endpoint?.baseURL ?? agentForm.baseURL,
+          context: model.contextLength ?? undefined,
+        });
+
       const agentsTab = h(
         'div',
         null,
         section(
-          t('target'),
-          h(
-            'div',
-            { style: { marginBottom: 10 } },
-            h('span', { style: S.dim }, `${t('capabilities')}: `),
-            (caps ?? status?.capabilities) ? h(CapBadges, { modalities: (caps ?? status?.capabilities).modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
-            h('div', { style: { ...S.dim, fontSize: 11, marginTop: 4 } }, t('capFromEngine'))
-          ),
-          h(
-            'div',
-            { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
-            h(InfoCard, { label: t('targetURL'), value: agentForm.baseURL || '—' }),
-            h(InfoCard, { label: t('targetModel'), value: agentForm.modelId || '—' }),
-            h(InfoCard, { label: t('targetContext'), value: String(agentForm.context ?? '—') }),
-            h(InfoCard, { label: t('targetAlias'), value: agentForm.alias || '—' })
-          ),
+          t('agentsPick'),
+          h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('agentsPickHint')),
+          llmModels.length === 0
+            ? h(
+                'div',
+                null,
+                h('div', { style: S.dim }, t('modelsEmpty')),
+                h(
+                  'div',
+                  { style: { marginTop: 8 } },
+                  h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t('refresh'))
+                )
+              )
+            : h(
+                'div',
+                { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+                llmModels.map((model) => {
+                  const name = model.servedModelName ?? model.id;
+                  const usable = Boolean(model.running) && Boolean(status?.endpoint?.baseURL ?? agentForm.baseURL);
+                  return h(
+                    'div',
+                    {
+                      key: model.id ?? name,
+                      style: {
+                        border: `1px solid ${usable ? C.brand : C.line2}`,
+                        borderRadius: 10,
+                        padding: '10px 12px',
+                        background: C.layer1,
+                        minWidth: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      },
+                    },
+                    h('div', { style: { fontSize: 14, fontWeight: 600, wordBreak: 'break-all' } }, name),
+                    h('div', { style: { color: model.running ? C.okc : C.dim, fontSize: 11 } }, model.running ? t('runningNow') : t('notRunning')),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'sd-btn sd-btn-primary',
+                        style: { ...S.primary, marginTop: 'auto' },
+                        disabled: !usable || agentBusy != null,
+                        title: usable ? t('writeToAgent') : t('switchFirst'),
+                        onClick: () => void writeModel(model),
+                      },
+                      agentBusy === 'write' ? t('writing') : t('writeToAgent')
+                    )
+                  );
+                })
+              ),
+          agentResult
+            ? h(
+                'div',
+                { style: { marginTop: 10, fontSize: 12, color: (agentResult.results ?? []).some((row) => row.status === 'error') ? C.bad : C.okc } },
+                (agentResult.results ?? [])
+                  .map((row) => `${row.agent} ${row.status === 'error' ? '✗' : row.status === 'noop' ? '·' : '✓'}`)
+                  .join('   '),
+                (agentResult.results ?? []).some((row) => row.status === 'error')
+                  ? h('span', { style: { ...S.dim, marginLeft: 8 } }, (agentResult.results ?? []).find((row) => row.status === 'error')?.error ?? '')
+                  : null
+              )
+            : null,
           gw?.mode === 'member'
-            ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, t('agentsAutoNote'))
+            ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('agentsAutoNote'))
             : null
         ),
         h(
           'div',
-          { style: { display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' } },
-          h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void act('dryRun'), disabled: agentBusy != null }, agentBusy === 'dryRun' ? t('writing') : t('preview')),
-          h('button', { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void act('write'), disabled: agentBusy != null }, agentBusy === 'write' ? t('writing') : t('write')),
-          h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void act('remove'), disabled: agentBusy != null }, agentBusy === 'remove' ? t('writing') : t('rollback'))
-        ),
-        agentResult
-          ? section(
-              t('result'),
-              h(
-                'div',
-                { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
-                (agentResult.results ?? []).map((row) =>
-                  h(InfoCard, {
-                    key: row.agent,
-                    label: row.agent,
-                    value: row.status,
-                    tone: row.status === 'error' ? C.bad : row.status === 'written' || row.status === 'present' || row.status === 'removed' ? C.okc : undefined,
-                    sub: [
-                      `${row.localEntries ?? 0} ${t('entries')} · ${row.residue ?? 0} ${t('residue')}`,
-                      row.syntaxOk === false ? `${t('syntax')}: ${t('bad')}` : null,
-                      row.error ?? row.reason ?? null,
-                      (row.files ?? [])[0],
-                    ]
-                      .filter(Boolean)
-                      .join(' · '),
-                  })
-                )
-              ),
-              (agentResult.results ?? []).some((row) => row.status === 'error')
-                ? h(
-                    'div',
-                    { style: { marginTop: 8 } },
-                    h('button', { type: 'button', style: S.primary, disabled: feedbackBusy, onClick: () => void sendFeedback('agent write error') }, t('sendDiagnostics'))
-                  )
-                : null
-            )
-          : null
+          { style: { display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' } },
+          h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void act('remove'), disabled: agentBusy != null }, t('rollback'))
+        )
       );
 
       const benchTab = h(

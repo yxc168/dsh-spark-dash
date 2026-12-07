@@ -57,7 +57,7 @@ use:
 |---|---|
 | **Overview** | a live dashboard — decode tokens/s, GPU utilisation and temperature, power draw, 24h/31d energy, unified memory with its OOM risk, disk, context, slots/queue, TTFT — read from sparkDash's own snapshot over SSH, falling back to the engine counters when sparkDash is not running; plus engine containers, the answering endpoint (and how it was found), and what each agent points at |
 | **Models** | everything already on the box — weights and image present — with its port, context and size, which one is running, and a **Switch** button that stops the engine holding the port and starts the chosen one |
-| **Agents** | the target base URL / model id / context, then **preview → write → roll back**; the preview is a dry run and every write can be reverted from here |
+| **Agents** | one card per model; the running one is written into DSH, ZCode, Hermes and MiMo with one click, and one rollback undoes it |
 | **128K bench** | run the measurement, see prefill / decode / TTFT with the prompt size the server counted, and the last runs |
 | **Deploy** | paste a recipe link, **check only** (clone + sync, starts nothing) or deploy with live stage progress |
 | **Company sites** | the two warehouse web apps (Three Squirrels Hefei / Changsha); a click opens the default browser |
@@ -71,8 +71,8 @@ tab, because it is the panel's session, not the harness's.
 
 - **A member is usable the moment they sign in.** The host writes the running
   model into their DSH profile and makes it the default model, so they can type a
-  message without a DeepSeek account. The Agents tab shows the target fields
-  read-only; every write is still preview → write → rollback underneath.
+  message without a DeepSeek account. The Agents tab is a grid of model cards — the running one is written with a
+  click, and the parameters behind it stay out of the way.
 - **Registration is an approval request.** A colleague signs up with a username
   and password; the owner sees the request under *Accounts → Waiting for
   approval* and clicks **Approve**. No invite codes.
