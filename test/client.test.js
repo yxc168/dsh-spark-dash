@@ -372,3 +372,19 @@ test("the version bar is rendered, not merely computed", async () => {
   assert.match(source, /pluginSection,\s*\n\s*status\?\.version/, "and placed inside the body");
   assert.doesNotMatch(source, /bodyWithUpdate/, "the body must not be rendered twice");
 });
+
+/**
+ * A newer version must lock the panel: the tabs are hidden and the only action is
+ * the update. Two things are easy to get wrong here and both are pinned below --
+ * the lock has to replace the body, and it must never fire on a channel error
+ * (a network hiccup would otherwise make the panel unusable).
+ */
+test("the upgrade lock replaces the body and hides the tabs", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer locks");
+  assert.match(source, /const locked = upgradeNeeded \|\| restartNeeded/);
+  assert.match(source, /locked\s*\n\s*\?\s*upgradeGate/, "the gate replaces the body");
+  assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
+});

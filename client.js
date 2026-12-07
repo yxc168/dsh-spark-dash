@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.12';
+    const BUNDLE = '0.10.13';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -68,6 +68,12 @@ window.__ModuleLoader__.load({
         checkUpdate: 'Check for updates',
         updateChannel: 'channel',
         rollbackTo: 'Roll back',
+        mustUpgrade: 'A newer version is required',
+        mustUpgradeHint: 'This panel stays locked until the update is installed and DeepSeek Harness is restarted. Running tasks are not interrupted; the new code takes effect next launch.',
+        upgradeNow: 'Update now',
+        upgradeInstalled: 'Update installed — quit DeepSeek Harness completely and open it again',
+        upgradeLocked: 'The panel is locked until you restart DeepSeek Harness',
+        upgradeFailed: 'Update failed',
         rollbackDone: 'rolled back — restart DSH to take effect',
         sourceTree: 'running from a source checkout: self-update is disabled',
         tabDeploy: 'Deploy',
@@ -244,6 +250,12 @@ window.__ModuleLoader__.load({
         checkUpdate: '检查更新',
         updateChannel: '分发通道',
         rollbackTo: '回滚',
+        mustUpgrade: '必须升级到新版本',
+        mustUpgradeHint: '这个面板会一直锁住，直到更新安装完成并重启 DeepSeek Harness。正在运行的任务不会被打断；新代码在下次启动生效。',
+        upgradeNow: '立即升级',
+        upgradeInstalled: '已安装更新 —— 请完全退出 DeepSeek Harness 再打开',
+        upgradeLocked: '重启 DeepSeek Harness 后解锁',
+        upgradeFailed: '升级失败',
         rollbackDone: '已回滚 —— 重启 DSH 生效',
         sourceTree: '当前从源码目录运行，自更新已禁用',
         tabDeploy: '部署',
@@ -2029,6 +2041,54 @@ window.__ModuleLoader__.load({
         )
       );
 
+      // A new version locks the panel: the tabs stay out of reach until the update
+      // is installed and DSH is restarted. Only a version the channel positively
+      // reports as newer can lock it -- an unreachable channel never does.
+      const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
+      const restartNeeded = Boolean(pluginInfo?.pendingRestart);
+      const locked = upgradeNeeded || restartNeeded;
+      const upgradeGate = h(
+        'div',
+        { style: { padding: '18px 4px', textAlign: 'left' } },
+        h(
+          'div',
+          { style: { fontSize: 18, fontWeight: 600, marginBottom: 8, color: upgradeNeeded ? C.bad : C.warn } },
+          upgradeNeeded ? `${t('mustUpgrade')} v${pluginInfo.latest}` : t('upgradeInstalled')
+        ),
+        h('div', { style: { ...S.dim, marginBottom: 10 } }, t('mustUpgradeHint')),
+        kv([
+          [t('pluginVersion'), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` → v${pluginInfo.latest}` : ''}`],
+          [t('updateChannel'), 'ai.cangjiyuncang.cn/spark-dash-dist'],
+        ]),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' } },
+          upgradeNeeded
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  style: { ...S.primary, background: C.bad, padding: '8px 18px', fontSize: 14 },
+                  disabled: pluginBusy,
+                  onClick: () => void applyPluginUpdate(),
+                },
+                pluginBusy ? t('updating') : t('upgradeNow')
+              )
+            : h('div', { style: { color: C.okc, fontWeight: 600 } }, t('upgradeLocked')),
+          pluginInfo?.backup ? h('button', { type: 'button', style: S.btn, onClick: async () => {
+            setPluginBusy(true);
+            try {
+              const res = await api('/spark-dash/api/plugin/rollback', { method: 'POST' });
+              setPluginNote(res.ok ? { tone: 'ok', text: `${t('rollbackDone')} → v${res.restored}` } : { tone: 'bad', text: res.error ?? '' });
+              await checkPlugin();
+            } finally {
+              setPluginBusy(false);
+            }
+          } }, `${t('rollbackTo')} v${pluginInfo.backup}`) : null
+        ),
+        pluginNote ? h('div', { style: { marginTop: 10, color: pluginNote.tone === 'ok' ? C.okc : C.bad } }, pluginNote.text) : null
+      );
+
       // Always visible under the tabs: the version line is the only way a user
       // learns that a newer plugin exists, so it must not hide inside one tab.
       const pluginSection = h(
@@ -2085,7 +2145,9 @@ window.__ModuleLoader__.load({
       );
 
       const body =
-        gw?.mode === 'unpaired'
+        locked
+          ? upgradeGate
+          : gw?.mode === 'unpaired'
           ? gateTab
           : tab === 'devices'
             ? devicesTab
@@ -2127,7 +2189,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => { void load(); void loadHistory(); }, disabled: busy }, t('refresh')),
             h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => setOpen(false) }, t('close'))
           ),
-          h(
+          locked
+            ? null
+            : h(
             'div',
             { style: S.tabs },
             (gw?.mode === 'guest'
