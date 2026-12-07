@@ -24,3 +24,32 @@ test("a build suffix never makes a version newer", () => {
   assert.equal(isNewer("0.10.1-rc.5", "0.10.1"), false);
   assert.equal(isNewer("0.10.1", "0.10.1-rc.5"), false);
 });
+
+/**
+ * The Windows installer pins the profile dependency to a local tarball, so pnpm
+ * links `node_modules/dsh-spark-dash` into `.dsh-plugins/…`. Node resolves that link
+ * when it loads the module, and the self-updater then believed it lived outside the
+ * profile and refused to update. The resolver must find the link that points back.
+ */
+test("the install directory is found through a profile symlink", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { resolvePluginDir, isInstalledCopy } = await import("../lib/update-channel.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "symlink-home-"));
+  try {
+    const real = path.join(home, ".dsh-plugins", "dsh-spark-dash-9.9.9");
+    fs.mkdirSync(path.join(real, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(real, "package.json"), JSON.stringify({ name: "dsh-spark-dash", version: "9.9.9" }));
+    const profileModules = path.join(home, ".dsh", "profiles", "desktop", "node_modules");
+    fs.mkdirSync(profileModules, { recursive: true });
+    const link = path.join(profileModules, "dsh-spark-dash");
+    fs.symlinkSync(real, link, "dir");
+
+    const resolved = resolvePluginDir(path.join(real, "lib"), home);
+    assert.equal(resolved, link, "the profile link, not the tarball directory");
+    assert.equal(isInstalledCopy(resolved), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

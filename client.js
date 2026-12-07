@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.14.3';
+    const BUNDLE = '0.14.4';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -1411,6 +1411,12 @@ window.__ModuleLoader__.load({
               summary,
               error: error ?? null,
               agentResult,
+              // the upgrade outcome lives in a small note, and that is exactly the
+              // text a "the update failed" report needs
+              pluginNote: pluginNote?.text ?? null,
+              pluginInfo: pluginInfo
+                ? { running: pluginInfo.running, latest: pluginInfo.latest, newer: pluginInfo.newer, error: pluginInfo.error ?? null }
+                : null,
               userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
             }),
           });
