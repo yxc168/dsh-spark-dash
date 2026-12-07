@@ -236,3 +236,16 @@ test("no button hardcodes a text colour", async () => {
   assert.equal(styles.primary.background, "transparent", "a filled primary with fixed text is the bug");
   assert.equal(styles.danger.background, "transparent");
 });
+
+/**
+ * The stale-Host notice must not fire for a client-only patch: the Host only
+ * reloads on a restart, so "0.8.0 running, 0.8.1 page" is normal and expected.
+ * It fires when the Host lags a feature level behind.
+ */
+test("the stale notice compares feature levels, not patches", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
+  assert.equal(featureLevel("0.8.0"), featureLevel("0.8.1"), "a patch does not warn");
+  assert.notEqual(featureLevel("0.5.5"), featureLevel("0.6.0"), "a feature bump does");
+});

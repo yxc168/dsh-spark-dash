@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.8.1';
+    const BUNDLE = '0.8.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -394,6 +394,9 @@ window.__ModuleLoader__.load({
      */
     const sectionEl = (title, ...children) =>
       h('div', { style: S.section }, h('div', { style: S.h }, title), children);
+
+    /** "0.8.0" -> "0.8": a patch-level client update needs no restart. */
+    const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
 
     const tps = (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—');
     const secs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : '—');
@@ -1501,7 +1504,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.body },
-            status?.version && status.version !== BUNDLE
+            status?.version && featureLevel(status.version) !== featureLevel(BUNDLE)
               ? h(
                   'div',
                   {
