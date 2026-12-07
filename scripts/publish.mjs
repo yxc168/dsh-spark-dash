@@ -86,6 +86,9 @@ if bad:
   sh("scp", ["-o", "ConnectTimeout=10", tgzPath, `${DR}:${REMOTE}/packages/${tgzName}`]);
   sh("scp", ["-o", "ConnectTimeout=10", zipPath, `${DR}:${REMOTE}/windows/${zipName}`]);
   sh("scp", ["-o", "ConnectTimeout=10", path.join(ROOT, "scripts", "windows", "install.ps1"), `${DR}:${REMOTE}/windows/install.ps1`]);
+  // A portable install keeps the plugin outside a profile, where the plugin's own
+  // updater cannot reach it; this script replaces it in place.
+  sh("scp", ["-o", "ConnectTimeout=10", path.join(ROOT, "scripts", "windows", "upgrade.ps1"), `${DR}:${REMOTE}/windows/upgrade.ps1`]);
 
   const publishedAt = new Date().toISOString();
   const channel = {
@@ -106,6 +109,7 @@ if bad:
     publishedAt,
     notes: NOTES,
     install: "one line: irm https://ai.cangjiyuncang.cn/spark-dash-dist/windows/install.ps1 | iex",
+    upgrade: "force update: irm https://ai.cangjiyuncang.cn/spark-dash-dist/windows/upgrade.ps1 | iex",
     manifest: "windows/latest.json",
   };
   const channelFile = path.join(work, "latest.json");
