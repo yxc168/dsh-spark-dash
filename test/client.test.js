@@ -145,13 +145,17 @@ test("a closed page renders nothing, an open one starts at the account gate", as
   assert.ok(text.includes("signIn") || text.includes("signUp"), "the gate is the first screen");
 });
 
-test("the member tab bar includes the account entry", async () => {
+test("members get overview, agents and company sites — no models, no account tab", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
-  assert.match(source, /\['accounts', t\('account'\)\]/, "members can reach their account");
-  assert.match(source, /AccountChip\(\{ auth, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account tab");
+  const memberBlock = source.slice(source.indexOf("gw?.mode === 'member'"), source.indexOf("gw?.mode === 'unpaired'"));
+  assert.match(memberBlock, /\['agents', t\('tabAgents'\)\]/, "a member can still write their agents");
+  assert.match(memberBlock, /\['sites', t\('sites'\)\]/, "the company sites tab is there");
+  assert.doesNotMatch(memberBlock, /\['models'/, "model switching is the owner's job");
+  assert.match(source, /AccountChip\(\{ auth, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
+  assert.doesNotMatch(source, /h\(AccountChip, \{ \.\.\.props/, "and not into the sidebar slot either");
 });
 
 /**

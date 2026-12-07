@@ -12,8 +12,11 @@ Two kinds of caller:
   admin     holds the admin token, which is generated on the Spark at install
             time and never leaves the owner's machine. Only the admin may list,
             approve, reject or revoke devices.
-  member    an account created with an invite code. It may call the read
-            operations and nothing else; each call is appended to audit.log.
+  member    an account created by asking the owner for approval. It may call
+            the read operations and nothing else; each call is appended to
+            audit.log. It also gets a private chat URL (`/t/<token>/v1`), and
+            everything the engine serves through that URL is counted per
+            account — the only way token use can be attributed to one person.
 
 Transport is HTTPS with a self-signed certificate; clients pin the certificate
 fingerprint, which the owner hands out together with the access address. That
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -55,6 +59,13 @@ DEFAULT_TTL_DAYS = int(os.environ.get("SPARK_DASH_GATEWAY_TTL_DAYS", "30"))
 # URL: the gateway serves /v1/op and /v1/auth, not /v1/chat/completions, so an
 # agent configured with it would look written and never appear in its model list.
 CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.160:8081/v1")
+# A member's agents talk through this gateway, not the engine directly: the token
+# in the path is what makes "who spent these tokens" answerable. The public base
+# must be the address the agents can actually reach.
+PUBLIC_CHAT_BASE = os.environ.get("SPARK_DASH_PUBLIC_CHAT_BASE", "https://ai.cangjiyuncang.cn/spark-dash-gateway")
+USAGE = STATE / "usage.json"
+USAGE_LOCK = threading.Lock()
+PROXY_TIMEOUT = int(os.environ.get("SPARK_DASH_PROXY_TIMEOUT", "600"))
 MAX_PENDING = 20
 READ_OPS = ("status", "models", "capabilities", "metrics", "dashboard")
 
@@ -210,7 +221,7 @@ def free_mb(line: str) -> list[int]:
 
 
 # ── the read-only operations ───────────────────────────────────────────────
-def op_status() -> dict:
+def op_status(chat_base: str | None = None) -> dict:
     entries = recipe_entries()
     containers = {c["name"]: c for c in docker_ps()}
     running = [e for e in entries if e["containerName"] and containers.get(e["containerName"], {}).get("state") == "running"]
@@ -224,10 +235,10 @@ def op_status() -> dict:
             "reachable": payload is not None,
             "port": running[0]["port"],
         }
-    return {"ok": True, "models": [e["servedModelName"] for e in entries], "running": running[0]["servedModelName"] if running else None, "engine": engine, "chatBaseURL": CHAT_BASE_URL}
+    return {"ok": True, "models": [e["servedModelName"] for e in entries], "running": running[0]["servedModelName"] if running else None, "engine": engine, "chatBaseURL": chat_base or CHAT_BASE_URL}
 
 
-def op_models() -> dict:
+def op_models(chat_base: str | None = None) -> dict:
     entries = recipe_entries()
     containers = {c["name"]: c for c in docker_ps()}
     models = []
@@ -244,10 +255,10 @@ def op_models() -> dict:
                 "ready": state in ("running", "exited"),
             }
         )
-    return {"ok": True, "models": models, "chatBaseURL": CHAT_BASE_URL}
+    return {"ok": True, "models": models, "chatBaseURL": chat_base or CHAT_BASE_URL}
 
 
-def op_capabilities() -> dict:
+def op_capabilities(chat_base: str | None = None) -> dict:
     entries = recipe_entries()
     base = engine_base(entries)
     if not base:
@@ -270,7 +281,7 @@ def op_capabilities() -> dict:
     return {
         "ok": True,
         "modelId": item.get("id"),
-        "chatBaseURL": CHAT_BASE_URL,
+        "chatBaseURL": chat_base or CHAT_BASE_URL,
         "modalities": modalities,
         "contextLength": item.get("context_length") or item.get("max_model_len"),
         "limits": {k: limits.get(k) for k in ("max_images_per_request", "max_videos_per_request", "context_window", "max_output_tokens", "tools")},
@@ -389,7 +400,18 @@ def op_usage(account: str) -> dict:
             del at
     except Exception:
         pass
-    return {"ok": True, "engine": engine, "chatBaseURL": CHAT_BASE_URL, "account": {"name": account, "panelReads": reads_7d, "logins": logins, "lastLogin": last_login}}
+    return {
+        "ok": True,
+        "engine": engine,
+        "chatBaseURL": CHAT_BASE_URL,
+        "account": {
+            "name": account,
+            "panelReads": reads_7d,
+            "logins": logins,
+            "lastLogin": last_login,
+            "usage": usage_public(load_usage().get(account)),
+        },
+    }
 
 OPS = {
     "status": op_status,
@@ -529,6 +551,63 @@ def register_device(user: dict, device_id: str, device_name: str, max_devices: i
     return user
 
 
+# ── per-account token accounting ───────────────────────────────────────────
+def load_usage() -> dict:
+    return _read_json(USAGE, {})
+
+
+def add_usage(username: str, prompt_tokens: int, completion_tokens: int) -> None:
+    """Fold one served request into the account's totals, plus a per-day split.
+
+    The engine's own counters are global; this file is the only place that can
+    say *which account* spent them, so it is written for every proxied call and
+    left alone when the engine answers through another path.
+    """
+    prompt_tokens = max(0, int(prompt_tokens or 0))
+    completion_tokens = max(0, int(completion_tokens or 0))
+    if prompt_tokens == 0 and completion_tokens == 0:
+        return
+    with USAGE_LOCK:
+        usage = load_usage()
+        row = usage.setdefault(username, {"prompt": 0, "completion": 0, "requests": 0, "lastAt": 0, "days": {}})
+        row["prompt"] += prompt_tokens
+        row["completion"] += completion_tokens
+        row["requests"] += 1
+        row["lastAt"] = int(time.time())
+        day = time.strftime("%Y-%m-%d")
+        bucket = row.setdefault("days", {}).setdefault(day, {"prompt": 0, "completion": 0, "requests": 0})
+        bucket["prompt"] += prompt_tokens
+        bucket["completion"] += completion_tokens
+        bucket["requests"] += 1
+        usage[username] = row
+        _write_json(USAGE, usage)
+
+
+def chat_token_for(user: dict) -> str:
+    """A stable secret that names the account, used as the chat path segment."""
+    token = user.get("chatToken")
+    if not token:
+        token = secrets.token_urlsafe(24)
+        user["chatToken"] = token
+    return token
+
+
+def chat_base_for(user: dict | None) -> str:
+    if not user:
+        return CHAT_BASE_URL
+    return f"{PUBLIC_CHAT_BASE}/t/{chat_token_for(user)}/v1"
+
+
+def usage_public(row: dict | None) -> dict:
+    row = row or {}
+    return {
+        "prompt": int(row.get("prompt", 0)),
+        "completion": int(row.get("completion", 0)),
+        "requests": int(row.get("requests", 0)),
+        "lastAt": row.get("lastAt") or None,
+    }
+
+
 # ── http layer ─────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "spark-dash-gateway/1.0"
@@ -566,6 +645,10 @@ class Handler(BaseHTTPRequestHandler):
         user = users.get(row["username"])
         if not user or user.get("status") != "active":
             return None
+        if not user.get("chatToken"):
+            user["chatToken"] = secrets.token_urlsafe(24)
+            users[row["username"]] = user
+            save_users(users)
         return row["username"], user, row
 
     def _is_admin(self) -> bool:
@@ -574,6 +657,102 @@ class Handler(BaseHTTPRequestHandler):
             return True
         who = self._session()
         return bool(who and who[1].get("role") == "admin")
+
+    def _send_raw(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _count(self, username: str, usage) -> None:
+        if isinstance(usage, dict):
+            add_usage(username, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+
+    def _proxy_chat(self, token: str, rest: str, body: dict) -> None:
+        """Relay one model call and fold its token usage into the account.
+
+        The engine has no idea who is calling it: it serves one keyless API. The
+        token in the path is the account, so counting here is the only honest
+        per-user number. A request counts only after the engine answers.
+        """
+        users = load_users()
+        who = next(
+            (name for name, row in users.items() if row.get("chatToken") == token and row.get("status") == "active"),
+            None,
+        )
+        if not who:
+            return self._send(401, {"ok": False, "error": "unknown or inactive key"})
+        upstream = engine_base(recipe_entries())
+        if not upstream:
+            return self._send(503, {"ok": False, "error": "no engine is running on this Spark"})
+        host, port = upstream[0], upstream[1]
+        if rest.rstrip("/") == "/v1/models":
+            conn = http.client.HTTPConnection(host, port, timeout=30)
+            try:
+                conn.request("GET", "/v1/models")
+                resp = conn.getresponse()
+                self._send_raw(resp.status, resp.read(), resp.getheader("Content-Type") or "application/json")
+            finally:
+                conn.close()
+            return
+        payload = body if isinstance(body, dict) else {}
+        stream = bool(payload.get("stream"))
+        if stream:
+            # vLLM only reports usage on a stream when asked to; an agent that
+            # never asks would otherwise look like it used nothing.
+            options = payload.get("stream_options") or {}
+            options["include_usage"] = True
+            payload["stream_options"] = options
+        conn = http.client.HTTPConnection(host, port, timeout=PROXY_TIMEOUT)
+        try:
+            conn.request(
+                "POST",
+                rest,
+                body=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream" if stream else "application/json",
+                },
+            )
+            resp = conn.getresponse()
+            if not stream:
+                data = resp.read()
+                usage = None
+                try:
+                    usage = json.loads(data).get("usage")
+                except Exception:
+                    usage = None
+                self._count(who, usage)
+                self._send_raw(resp.status, data, resp.getheader("Content-Type") or "application/json")
+                return
+            self.send_response(resp.status)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            usage = None
+            try:
+                while True:
+                    line = resp.readline()
+                    if not line:
+                        break
+                    if line.startswith(b"data:") and b"usage" in line:
+                        try:
+                            found = json.loads(line[5:].strip().decode("utf-8")).get("usage")
+                            if isinstance(found, dict):
+                                usage = found
+                        except Exception:
+                            pass
+                    self.wfile.write(f"{len(line):X}\r\n".encode("ascii") + line + b"\r\n")
+                    self.wfile.flush()
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+            finally:
+                self._count(who, usage)
+        finally:
+            conn.close()
 
     def do_GET(self):  # noqa: N802 - http.server API
         path = self.path.split("?")[0]
@@ -595,12 +774,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        match = re.match(r"^/t/([A-Za-z0-9_-]{16,})/(v1/.*)$", path)
+        if match:
+            return self._proxy_chat(match.group(1), "/" + match.group(2), {})
         self._send(404, {"ok": False, "error": "not found; POST /v1/... for the API"})
 
     def do_POST(self):  # noqa: N802 - http.server API
         path = self.path.split("?")[0]
         body = self._body()
         try:
+            match = re.match(r"^/t/([A-Za-z0-9_-]{16,})/(v1/.*)$", path)
+            if match:
+                return self._proxy_chat(match.group(1), "/" + match.group(2), body)
             if path == "/v1/feedback":
                 session = self._session()
                 FEEDBACK.mkdir(parents=True, exist_ok=True)
@@ -631,6 +816,8 @@ class Handler(BaseHTTPRequestHandler):
                     audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
                     return self._send(401, {"ok": False, "error": "sign in first"})
                 audit({"kind": "read", "op": op, "account": session[0], "result": "ok"})
+                if op in ("status", "models", "capabilities"):
+                    return self._send(200, OPS[op](chat_base_for(session[1])))
                 return self._send(200, OPS[op]())
             return self._send(404, {"ok": False, "error": "not found"})
         except Exception as error:  # noqa: BLE001
@@ -678,7 +865,13 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"ok": False, "error": f"unknown auth action {action}"})
 
     def _register(self, body):
-        code = str(body.get("invite") or "").strip().upper()
+        """A registration is a request, not an account: the owner approves it.
+
+        Invite codes were one indirection too many — the owner had to mint a
+        code, hand it over, and the new colleague had to guess where it goes.
+        Asking for approval is the same act with one step fewer, and it shows
+        the applicant in the owner's own list.
+        """
         username = str(body.get("username") or "").strip()
         password = str(body.get("password") or "")
         device_id = str(body.get("deviceId") or "").strip()[:64]
@@ -686,29 +879,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": "username must be 2-32 letters, digits, dots or dashes"})
         if len(password) < 8:
             return self._send(400, {"ok": False, "error": "password needs at least 8 characters"})
-        invites = load_invites()
-        row = invites.get(code)
-        if not row:
-            return self._send(403, {"ok": False, "error": "invite code is not valid"})
-        if row.get("usedBy"):
-            return self._send(403, {"ok": False, "error": "invite code was already used"})
-        if row.get("expiresAt", 0) < time.time():
-            return self._send(403, {"ok": False, "error": "invite code expired"})
         users = load_users()
         if username in users:
+            row = users[username]
+            if row.get("status") == "rejected":
+                return self._send(409, {"ok": False, "error": "这个用户名被拒绝过，请让管理员删除后再注册"})
             return self._send(409, {"ok": False, "error": "that username is taken"})
         salt, digest = hash_password(password)
-        user = {"salt": salt, "hash": digest, "role": "member", "status": "active", "createdAt": int(time.time())}
+        user = {
+            "salt": salt,
+            "hash": digest,
+            "role": "member",
+            "status": "pending",
+            "createdAt": int(time.time()),
+            "requestedFrom": self.client_address[0],
+        }
         user = register_device(user, device_id or "unknown", str(body.get("deviceName") or "")[:60])
         users[username] = user
         save_users(users)
-        row["usedBy"] = username
-        row["usedAt"] = int(time.time())
-        invites[code] = row
-        _write_json(INVITES, invites)
-        session = issue_session(username, device_id or "unknown")
-        audit({"kind": "auth", "op": "register", "account": username, "invite": code})
-        return self._send(200, {"ok": True, "username": username, "role": "member", **session})
+        audit({"kind": "auth", "op": "register-pending", "account": username, "ip": self.client_address[0]})
+        return self._send(200, {"ok": True, "pending": True, "username": username})
 
     def _login(self, body):
         username = str(body.get("username") or "").strip()
@@ -723,17 +913,22 @@ class Handler(BaseHTTPRequestHandler):
         user = reset_lock_if_expired(username, user)
         if user.get("lockedUntil", 0) > time.time():
             return self._send(429, {"ok": False, "error": "too many attempts; try again later"})
-        if user.get("status") != "active":
-            return self._send(403, {"ok": False, "error": "this account is disabled"})
         if not verify_password(password, user.get("salt", ""), user.get("hash", "")):
             register_failure(username, user)
             users[username] = user
             save_users(users)
             audit({"kind": "auth", "op": "login-failed", "account": username, "ip": self.client_address[0]})
             return self._send(403, {"ok": False, "error": "wrong username or password"})
+        if user.get("status") == "pending":
+            return self._send(403, {"ok": False, "pending": True, "error": "账号正在等待管理员审核，通过后即可登录"})
+        if user.get("status") == "rejected":
+            return self._send(403, {"ok": False, "error": "注册未通过审核，请联系管理员"})
+        if user.get("status") != "active":
+            return self._send(403, {"ok": False, "error": "this account is disabled"})
         user.pop("failures", None)
         user.pop("lockedUntil", None)
         user["lastLoginAt"] = int(time.time())
+        chat_token_for(user)
         user = register_device(user, device_id, str(body.get("deviceName") or "")[:60])
         users[username] = user
         save_users(users)
@@ -762,6 +957,16 @@ class Handler(BaseHTTPRequestHandler):
             users = load_users()
             action = str(body.get("action") or "list")
             target = str(body.get("username") or "").strip()
+            if action in ("approve", "reject"):
+                if target not in users:
+                    return self._send(404, {"ok": False, "error": "unknown account"})
+                users[target]["status"] = "active" if action == "approve" else "rejected"
+                users[target]["decidedAt"] = int(time.time())
+                if action == "approve":
+                    chat_token_for(users[target])
+                save_users(users)
+                audit({"kind": "admin", "op": f"account-{action}", "account": target})
+                return self._send(200, {"ok": True})
             if action in ("disable", "enable"):
                 if target not in users:
                     return self._send(404, {"ok": False, "error": "unknown account"})
@@ -807,7 +1012,13 @@ class Handler(BaseHTTPRequestHandler):
                     _write_json(SESSIONS, sessions)
                     audit({"kind": "admin", "op": "account-deleted", "account": target})
                 return self._send(200, {"ok": True})
-            return self._send(200, {"ok": True, "accounts": [user_public(name, row) for name, row in sorted(users.items())]})
+            usage = load_usage()
+            rows = []
+            for name, row in sorted(users.items()):
+                item = user_public(name, row)
+                item["usage"] = usage_public(usage.get(name))
+                rows.append(item)
+            return self._send(200, {"ok": True, "accounts": rows})
         if op == "feedback":
             FEEDBACK.mkdir(parents=True, exist_ok=True)
             rows = []

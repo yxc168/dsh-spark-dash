@@ -50,8 +50,8 @@ without a second copy of the address or key.
 ## The management page
 
 The sidebar footer gains a **⚡ Spark** button (icon only in the collapsed rail).
-It opens a full sheet with four tabs, all fed by the Host through the same
-functions the tools use:
+It opens a full sheet, all fed by the Host through the same functions the tools
+use:
 
 | Tab | What it does |
 |---|---|
@@ -60,6 +60,29 @@ functions the tools use:
 | **Agents** | the target base URL / model id / context, then **preview → write → roll back**; the preview is a dry run and every write can be reverted from here |
 | **128K bench** | run the measurement, see prefill / decode / TTFT with the prompt size the server counted, and the last runs |
 | **Deploy** | paste a recipe link, **check only** (clone + sync, starts nothing) or deploy with live stage progress |
+| **Company sites** | the two warehouse web apps (Three Squirrels Hefei / Changsha); a click opens the default browser |
+
+Who sees what: the **owner's machine** (admin token) gets every tab. A **member**
+gets Overview, Agents and Company sites — no model switching, no deploy, and the
+account page lives behind the chip in the panel's own status bar rather than a
+tab, because it is the panel's session, not the harness's.
+
+### Accounts and per-user token use (0.19.0)
+
+- **Registration is an approval request.** A colleague signs up with a username
+  and password; the owner sees the request under *Accounts → Waiting for
+  approval* and clicks **Approve**. No invite codes.
+- **Tokens are counted per account.** A member's agents are pointed at a private
+  path through the gateway — `https://ai.cangjiyuncang.cn/spark-dash-gateway/t/<token>/v1`.
+  The gateway relays the call to the engine and folds the `usage` it returns into
+  that account's totals, so *Overview → My tokens* and the admin account list show
+  prompt / completion / requests per person. Traffic that bypasses the gateway
+  (the owner's direct SSH path, a hand-written script) is counted by the engine's
+  global metrics only.
+- The gateway that serves this is `gateway/gateway.py` on the Spark
+  (`spark-dash-gateway.service`, state in `~/.spark-dash-gateway/`). Its nginx
+  mount must keep `proxy_buffering off` and a long read timeout, or streaming
+  answers are cut.
 
 The endpoint the page seeds into the write form is the one that actually
 answered — writing a LAN address that this Mac cannot reach is the fastest way

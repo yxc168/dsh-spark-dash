@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.18.1';
+    const BUNDLE = '0.19.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -82,12 +82,9 @@ window.__ModuleLoader__.load({
         quitHintWin: 'right-click the DeepSeek Harness icon in the notification area and choose Quit',
         badgeUpdate: 'update',
         signIn: 'Sign in',
-        signUp: 'Register with an invite',
+        signUp: 'Request an account',
         username: 'Username',
         password: 'Password',
-        inviteCode: 'Invite code',
-        inviteUsed: 'used',
-        inviteFree: 'usable',
         signedInAs: 'signed in as',
         signOut: 'Sign out',
         loginFailed: 'Sign-in failed',
@@ -97,8 +94,21 @@ window.__ModuleLoader__.load({
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
-        signInHint: 'Sign in or register with an invite code',
-        memberAccountHint: 'Your account is created with an invite code from the owner.',
+        signInHint: 'Sign in, or ask the owner to approve a new account',
+        memberAccountHint: 'The owner approves your account before you can sign in.',
+        pendingNote: 'Registration sent. The owner approves it; then sign in with the same username and password.',
+        pendingList: 'Waiting for approval',
+        noPending: 'no pending request',
+        approve: 'Approve',
+        reject: 'Reject',
+        tokensMine: 'My tokens',
+        requests: 'requests',
+        sites: 'Company sites',
+        sitesHint: 'Opens in your default browser.',
+        siteHefei: 'Three Squirrels · Hefei',
+        siteChangsha: 'Three Squirrels · Changsha',
+        back: '← Back',
+        usageAttribution: 'Token counts cover requests that go through the plugin gateway.',
         connecting: 'connecting to the authorisation gateway…',
         retry: 'Retry',
         restartApp: 'Restart DSH',
@@ -123,10 +133,6 @@ window.__ModuleLoader__.load({
         createAdminHint: 'Only an admin can do this. The new account can administer invitations and accounts.',
         createdAdmin: 'admin account created',
         accounts: 'Accounts',
-        invites: 'Invite codes',
-        newInvite: 'Create an invite',
-        inviteHint: 'Send the code to a colleague; it works once, for 24 hours.',
-        noInvites: 'no invite code yet',
         role: 'role',
         status: 'status',
         disable: 'Disable',
@@ -327,12 +333,9 @@ window.__ModuleLoader__.load({
         quitHintWin: '在右下角通知区域右键 DeepSeek Harness 图标 → 退出（Quit）',
         badgeUpdate: '可升级',
         signIn: '登录',
-        signUp: '用邀请码注册',
+        signUp: '申请账号',
         username: '用户名',
         password: '密码',
-        inviteCode: '邀请码',
-        inviteUsed: '已使用',
-        inviteFree: '可用',
         signedInAs: '当前账号',
         signOut: '退出登录',
         loginFailed: '登录失败',
@@ -342,8 +345,21 @@ window.__ModuleLoader__.load({
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
-        signInHint: '登录，或用邀请码注册',
-        memberAccountHint: '账号由管理员用邀请码开通；忘记密码可让管理员重置。',
+        signInHint: '登录，或申请账号等管理员审核',
+        memberAccountHint: '账号由管理员审核通过后即可登录；忘记密码可让管理员重置。',
+        pendingNote: '注册已提交，管理员审核通过后用同一账号密码登录即可。',
+        pendingList: '待审核',
+        noPending: '没有待审核的账号',
+        approve: '通过',
+        reject: '拒绝',
+        tokensMine: '我的 token',
+        requests: '请求',
+        sites: '公司网站',
+        sitesHint: '点击用系统默认浏览器打开。',
+        siteHefei: '三只松鼠 · 合肥',
+        siteChangsha: '三只松鼠 · 长沙',
+        back: '← 返回',
+        usageAttribution: 'token 统计只覆盖经过插件网关的请求。',
         connecting: '正在连接授权网关…',
         retry: '重试',
         restartApp: '重启 DSH',
@@ -368,10 +384,6 @@ window.__ModuleLoader__.load({
         createAdminHint: '只有管理员能操作。新账号可以管理邀请码和其他账号。',
         createdAdmin: '管理员账号已创建',
         accounts: '账号列表',
-        invites: '邀请码',
-        newInvite: '生成邀请码',
-        inviteHint: '把邀请码发给同事；24 小时内有效，只能使用一次。',
-        noInvites: '还没有生成邀请码',
         role: '角色',
         status: '状态',
         disable: '禁用',
@@ -1168,11 +1180,11 @@ window.__ModuleLoader__.load({
       const [pluginInfo, setPluginInfo] = useState(null);
       const [auth, setAuth] = useState(null);
       const [authMode, setAuthMode] = useState('login');
-      const [authForm, setAuthForm] = useState({ username: '', password: '', invite: '' });
+      const [authForm, setAuthForm] = useState({ username: '', password: '' });
       const [authBusy, setAuthBusy] = useState(false);
       const [authError, setAuthError] = useState(null);
+      const [registerNote, setRegisterNote] = useState(null);
       const [accounts, setAccounts] = useState([]);
-      const [invites, setInvites] = useState([]);
       const [sessions, setSessions] = useState([]);
       const [feedbackBusy, setFeedbackBusy] = useState(false);
       const [feedbackNote, setFeedbackNote] = useState(null);
@@ -1377,14 +1389,19 @@ window.__ModuleLoader__.load({
               action: authMode,
               username: authForm.username,
               password: authForm.password,
-              invite: authForm.invite,
             }),
           });
           if (!res.ok) {
             setAuthError(res.error ?? t('loginFailed'));
             return;
           }
-          setAuthForm({ username: '', password: '', invite: '' });
+          if (res.pending) {
+            setRegisterNote(t('pendingNote'));
+            setAuthMode('login');
+            setAuthForm({ username: '', password: '' });
+            return;
+          }
+          setAuthForm({ username: '', password: '' });
           await loadAuth();
           await load();
           await checkPlugin();
@@ -1403,14 +1420,12 @@ window.__ModuleLoader__.load({
       const loadAccounts = useCallback(async () => {
         const call = async (op, args = {}) =>
           api('/spark-dash/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, args }) });
-        const [acc, inv, ses] = await Promise.all([
+        const [acc, ses] = await Promise.all([
           call('accounts', { action: 'list' }),
-          call('invites', { action: 'list' }),
           call('sessions', { action: 'list' }),
         ]);
         if (!alive.current) return;
         setAccounts(acc.accounts ?? []);
-        setInvites(inv.invites ?? []);
         setSessions(ses.sessions ?? []);
         if (!acc.ok && acc.error) setAccountNote({ tone: 'bad', text: acc.error });
       }, []);
@@ -1902,13 +1917,19 @@ window.__ModuleLoader__.load({
                 ],
                 [t('inFlight'), `${usage.engine?.running ?? '—'} · ${t('panelReads')} ${usage.account?.panelReads ?? '—'}`],
                 [
+                  t('tokensMine'),
+                  usage.account?.usage
+                    ? `prompt ${bigNumber(usage.account.usage.prompt)} · ${t('genTokens')} ${bigNumber(usage.account.usage.completion)} · ${t('requests')} ${usage.account.usage.requests ?? 0}`
+                    : '—',
+                ],
+                [
                   t('usageMine'),
                   usage.account
                     ? `${usage.account.name} · ${t('logins')} ${usage.account.logins ?? 0} · ${t('panelReads')} ${usage.account.panelReads ?? 0}`
                     : '—',
                 ],
               ]),
-              h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, t('usageHint'))
+              h('div', { style: { ...S.dim, fontSize: 11, marginTop: 6 } }, `${t('usageHint')} ${t('usageAttribution')}`)
             )
           : h('div', { style: S.dim }, usageError ?? '—')
       );
@@ -2404,12 +2425,10 @@ window.__ModuleLoader__.load({
         { style: { maxWidth: 460, padding: '12px 4px' } },
         h('div', { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, authMode === 'login' ? t('signIn') : t('signUp')),
         h('div', { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t('updateChannel')}：${auth?.config ?? gw?.baseURL ?? 'ai.cangjiyuncang.cn/spark-dash-gateway'}`),
-        authMode === 'login'
-          ? null
-          : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
         field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
         h(PasswordField, { label: t('password'), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
         authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
+        registerNote ? h('div', { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, registerNote) : null,
         h(
           'div',
           { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
@@ -2475,16 +2494,58 @@ window.__ModuleLoader__.load({
           )
         : null;
 
-      // Account administration (admin only): invite codes and the account list.
+      // Company sites: the two warehouses' own web apps. They open in the
+      // browser, not in a panel iframe — the colleague is going to work there.
+      const SITES = [
+        { key: 'hf', name: t('siteHefei'), url: 'https://songshu-hf.cangjiyuncang.cn' },
+        { key: 'cs', name: t('siteChangsha'), url: 'https://songshu.cangjiyuncang.cn' },
+      ];
+      const sitesTab = h(
+        'div',
+        null,
+        section(
+          t('sites'),
+          h(
+            'div',
+            null,
+            h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t('sitesHint')),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+              SITES.map((site) =>
+                h(
+                  'button',
+                  {
+                    key: site.key,
+                    type: 'button',
+                    className: 'sd-btn',
+                    title: site.url,
+                    style: { ...S.btn, padding: '12px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 8 },
+                    onClick: () => window.open(site.url, '_blank', 'noopener,noreferrer'),
+                  },
+                  h('span', { 'aria-hidden': true }, '🌐'),
+                  h('span', null, site.name),
+                  h('span', { style: { ...S.dim, fontSize: 11 } }, site.url.replace(/^https?:\/\//, ''))
+                )
+              )
+            )
+          )
+        )
+      );
+
+      // Account administration (admin only): pending approvals and the account list.
       // A member sees only their own identity, password and sign-out; the admin
       // sections would 403 for them and read as breakage.
       const memberAccountTab = h(
         'div',
         null,
+        h('button', { type: 'button', style: { ...S.btn, marginBottom: 10 }, onClick: () => setTab('overview') }, t('back')),
         section(
           t('account'),
-          h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } },
+          h('div', { style: { ...S.dim, marginBottom: 6, fontSize: 12 } },
             `${t('signedInAs')}：${auth?.session?.username ?? '—'}（${auth?.session?.role ?? 'member'}）`),
+          h('div', { style: { ...S.mono, marginBottom: 10, fontSize: 12 } },
+            `${t('tokensMine')}：prompt ${bigNumber(usage?.account?.usage?.prompt)} · ${t('genTokens')} ${bigNumber(usage?.account?.usage?.completion)} · ${t('requests')} ${usage?.account?.usage?.requests ?? 0}`),
           passwordSection,
           h('button', { type: 'button', style: { ...S.btn, marginTop: 8 }, onClick: () => void submitAuth('logout') }, t('signOut'))
         ),
@@ -2494,6 +2555,7 @@ window.__ModuleLoader__.load({
       const accountsTab = h(
         'div',
         null,
+        h('button', { type: 'button', style: { ...S.btn, marginBottom: 10 }, onClick: () => setTab('overview') }, t('back')),
         auth?.ok
           ? h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } },
               `${t('signedInAs')}：${auth.session.username}（${auth.session.role}）`)
@@ -2501,12 +2563,10 @@ window.__ModuleLoader__.load({
               t('signIn'),
               h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } },
                 '这台机器已有管理员令牌，可以直接管理；登录后改用你的账号身份（会话 30 天）。'),
-              authMode === 'login'
-                ? null
-                : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
               field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
               h(PasswordField, { label: t('password'), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
               authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
+              registerNote ? h('div', { style: { marginBottom: 8, color: C.okc, fontSize: 12 } }, registerNote) : null,
               h(
                 'div',
                 { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
@@ -2515,34 +2575,25 @@ window.__ModuleLoader__.load({
               )
             ),
         section(
-          t('invites'),
-          h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('inviteHint')),
-          h('button', { type: 'button', style: S.primary, onClick: () => void accountAct('invites', { action: 'create' }) }, t('newInvite')),
-          accountNote ? h('div', { style: { marginTop: 8, color: accountNote.tone === 'ok' ? C.okc : C.bad } }, accountNote.text) : null,
-          (invites ?? []).length === 0
-            ? h('div', { style: { ...S.dim, marginTop: 8 } }, t('noInvites'))
+          t('pendingList'),
+          (accounts ?? []).filter((row) => row.status === 'pending').length === 0
+            ? h('div', { style: S.dim }, t('noPending'))
             : h(
-                'table',
-                { style: { ...S.table, marginTop: 8 } },
-                h('thead', null, h('tr', null, [t('inviteCode'), t('status'), t('expires'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
-                h(
-                  'tbody',
-                  null,
-                  invites.map((row) =>
+                'div',
+                null,
+                (accounts ?? [])
+                  .filter((row) => row.status === 'pending')
+                  .map((row) =>
                     h(
-                      'tr',
-                      { key: row.code },
-                      h('td', { style: S.td }, h('span', { style: { ...S.mono, letterSpacing: 1 } }, row.code)),
-                      h('td', { style: S.td }, h('span', { style: S.dim }, row.usedBy ? `${t('signedInAs')} ${row.usedBy}` : t('noPending') === '' ? '' : '可用')),
-                      h('td', { style: S.td }, h('span', { style: S.mono }, new Date((row.expiresAt ?? 0) * 1000).toLocaleString())),
-                      h(
-                        'td',
-                        { style: S.td },
-                        h('button', { type: 'button', style: S.btn, onClick: () => void accountAct('invites', { action: 'revoke', code: row.code }) }, '×')
-                      )
+                      'div',
+                      { key: row.username, style: { display: 'flex', gap: 10, alignItems: 'center', padding: '6px 0' } },
+                      h('span', { style: S.mono }, row.username),
+                      h('span', { style: { ...S.dim, fontSize: 11 } }, row.createdAt ? new Date(row.createdAt * 1000).toLocaleString() : ''),
+                      h('span', { style: { flex: 1 } }),
+                      h('button', { type: 'button', style: { ...S.primary, padding: '2px 10px' }, onClick: () => void accountAct('accounts', { action: 'approve', username: row.username }) }, t('approve')),
+                      h('button', { type: 'button', style: { ...S.btn, padding: '2px 10px' }, onClick: () => void accountAct('accounts', { action: 'reject', username: row.username }) }, t('reject'))
                     )
                   )
-                )
               )
         ),
         section(
@@ -2550,17 +2601,18 @@ window.__ModuleLoader__.load({
           h(
             'table',
             { style: S.table },
-            h('thead', null, h('tr', null, [t('username'), t('role'), t('status'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+            h('thead', null, h('tr', null, [t('username'), t('role'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
             h(
               'tbody',
               null,
-              (accounts ?? []).map((row) =>
+              (accounts ?? []).filter((row) => row.status !== 'pending').map((row) =>
                 h(
                   'tr',
                   { key: row.username },
                   h('td', { style: S.td }, h('span', { style: S.mono }, row.username)),
                   h('td', { style: S.td }, h('span', { style: S.dim }, row.role)),
                   h('td', { style: S.td }, h('span', { style: { ...S.dim, color: row.status === 'active' ? C.okc : C.bad } }, row.status)),
+                  h('td', { style: S.td }, h('span', { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} · ${row.usage?.requests ?? 0}`)),
                   h(
                     'td',
                     { style: { ...S.td, whiteSpace: 'nowrap' } },
@@ -2782,7 +2834,9 @@ window.__ModuleLoader__.load({
               ? servicesTab
               : tab === 'agents'
                 ? agentsTab
-                : benchTab;
+                : tab === 'sites'
+                  ? sitesTab
+                  : benchTab;
 
       return h(
         'div',
@@ -2873,9 +2927,8 @@ window.__ModuleLoader__.load({
               : gw?.mode === 'member'
               ? [
                   ['overview', t('tabOverview')],
-                  ['models', t('tabModels')],
                   ['agents', t('tabAgents')],
-                  ['accounts', t('account')],
+                  ['sites', t('sites')],
                 ]
               : gw?.mode === 'unpaired'
                 ? [['overview', t('tabOverview')]]
@@ -2885,7 +2938,7 @@ window.__ModuleLoader__.load({
                     ['services', t('tabServices')],
                     ['agents', t('tabAgents')],
                     ['bench', t('tabBench')],
-                    ...(auth?.session?.role === 'admin' || (gw?.mode === 'admin' && !auth?.ok) ? [['accounts', t('account')]] : []),
+                    ['sites', t('sites')],
                   ]
             ).map(([id, label]) =>
               h(
