@@ -549,3 +549,68 @@ test("the DSH provider block stays minimal for cross-version compatibility", asy
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+/**
+ * The Windows report showed three separate defects: ZCode was marked failed while it
+ * had written fine (two config files, one provider), Hermes failed on a config with
+ * no providers section, and DSH wrote into ~/.dsh while the app reads APPDATA.
+ */
+test("a ZCode write with one provider in two files is not a failure", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-two-"));
+  try {
+    fs.mkdirSync(path.join(home, ".zcode/v2"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".zcode/v2/config.json"), JSON.stringify({ provider: {} }));
+    fs.writeFileSync(path.join(home, ".zcode/v2/provider_config.json"), JSON.stringify({ provider: {} }));
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["zcode"], home });
+    assert.equal(out.results[0].status, "written", JSON.stringify(out.results[0]).slice(0, 300));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a Hermes config without a providers section is extended, not failed", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-noprov-"));
+  try {
+    fs.mkdirSync(path.join(home, ".hermes"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".hermes/config.yaml"), "model_aliases:\n  default: something\n");
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["hermes"], home });
+    const row = out.results.find((r) => r.agent === "hermes");
+    assert.equal(row.status, "written", row.error ?? "");
+    const text = fs.readFileSync(path.join(home, ".hermes/config.yaml"), "utf8");
+    assert.match(text, /providers:/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a Windows APPDATA profile patch is found and written", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "win-home-"));
+  const appData = fs.mkdtempSync(path.join(os.tmpdir(), "win-appdata-"));
+  const previous = process.env.APPDATA;
+  process.env.APPDATA = appData;
+  try {
+    const profile = path.join(appData, "@deepseek-ai", "deepseek-harness", "profiles", "desktop");
+    fs.mkdirSync(profile, { recursive: true });
+    const patch = path.join(profile, "cordis.patch.yml");
+    fs.writeFileSync(patch, "- id: llm-pi-ai\n  config:\n    providers:\n      other:\n        baseURL: http://10.0.0.1/v1\n");
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["dsh"], home });
+    const row = out.results.find((r) => r.agent === "dsh");
+    assert.ok(row.files.includes(patch), "the app profile is one of the targets");
+    assert.equal(row.status, "written");
+    assert.match(fs.readFileSync(patch, "utf8"), /dgx-spark-local:/);
+  } finally {
+    if (previous === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previous;
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(appData, { recursive: true, force: true });
+  }
+});

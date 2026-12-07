@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.14.1';
+    const BUNDLE = '0.14.2';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -102,6 +102,10 @@ window.__ModuleLoader__.load({
         feedbackList: 'Problem reports',
         noFeedback: 'no report yet',
         sendDiagnostics: 'Send diagnostics',
+        feedbackTitle: 'Report a problem',
+        feedbackPlaceholder: 'What went wrong? (optional, but it helps)',
+        feedbackSubmit: 'Send',
+        cancel: 'Cancel',
         showPassword: 'Show',
         hidePassword: 'Hide',
         createAdminHint: 'Only an admin can do this. The new account can administer invitations and accounts.',
@@ -331,6 +335,10 @@ window.__ModuleLoader__.load({
         feedbackList: '问题反馈',
         noFeedback: '还没有反馈',
         sendDiagnostics: '发送诊断',
+        feedbackTitle: '反馈问题',
+        feedbackPlaceholder: '发生了什么？（可留空，但写了更容易定位）',
+        feedbackSubmit: '提交',
+        cancel: '取消',
         showPassword: '显示',
         hidePassword: '隐藏',
         createAdminHint: '只有管理员能操作。新账号可以管理邀请码和其他账号。',
@@ -1126,6 +1134,8 @@ window.__ModuleLoader__.load({
       const [feedbackBusy, setFeedbackBusy] = useState(false);
       const [feedbackNote, setFeedbackNote] = useState(null);
       const [feedbackList, setFeedbackList] = useState([]);
+      const [feedbackOpen, setFeedbackOpen] = useState(false);
+      const [feedbackText, setFeedbackText] = useState('');
       const [adminForm, setAdminForm] = useState({ username: '', password: '' });
       const [accountNote, setAccountNote] = useState(null);
       const [pwForm, setPwForm] = useState({ current: '', next: '' });
@@ -2553,6 +2563,56 @@ window.__ModuleLoader__.load({
       // Nobody is known here: no account session, no owner token, no device approval.
       const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
 
+      const feedbackDialog = feedbackOpen
+        ? h(
+            'div',
+            {
+              style: {
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(0,0,0,0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 10,
+              },
+            },
+            h(
+              'div',
+              { style: { ...S.card, width: 420, maxWidth: '90vw', display: 'flex', flexDirection: 'column', gap: 8 } },
+              h('div', { style: { fontWeight: 600 } }, t('feedbackTitle')),
+              h('textarea', {
+                value: feedbackText,
+                onChange: (event) => setFeedbackText(event.target.value),
+                placeholder: t('feedbackPlaceholder'),
+                rows: 5,
+                style: { ...S.input, width: '100%', resize: 'vertical' },
+              }),
+              h('div', { style: { ...S.dim, fontSize: 11 } }, t('feedbackHint')),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+                h('button', { type: 'button', style: S.btn, onClick: () => setFeedbackOpen(false) }, t('cancel')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: S.primary,
+                    disabled: feedbackBusy,
+                    onClick: async () => {
+                      const text = feedbackText.trim();
+                      setFeedbackOpen(false);
+                      setFeedbackText('');
+                      await sendFeedback(text || 'manual report');
+                    },
+                  },
+                  t('feedbackSubmit')
+                )
+              )
+            )
+          )
+        : null;
+
       const body =
         locked
           ? upgradeGate
@@ -2576,6 +2636,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: S.card, role: 'dialog', 'aria-modal': true, 'aria-label': t('title') },
+          feedbackDialog,
           h(
             'div',
             { style: S.head },
@@ -2634,7 +2695,7 @@ window.__ModuleLoader__.load({
                 style: S.btn,
                 disabled: feedbackBusy,
                 title: t('feedbackHint'),
-                onClick: () => void sendFeedback('manual report'),
+                onClick: () => setFeedbackOpen(true),
               },
               t('feedback')
             ),
