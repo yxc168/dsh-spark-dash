@@ -247,14 +247,17 @@ test("remove leaves no local entry and no orphan alias", () => {
   }
 });
 
-test("a missing agent is skipped, not failed", () => {
+test("an agent without a config is skipped, except DSH which is created", () => {
   const fx = buildHome();
   try {
     fs.rmSync(path.join(fx.home, ".dsh"), { recursive: true, force: true });
+    fs.rmSync(path.join(fx.home, ".hermes"), { recursive: true, force: true });
     const out = writeAgents({ ...PAYLOAD, home: fx.home });
     assert.equal(out.ok, true);
-    const dsh = out.results.find((r) => r.agent === "dsh");
-    assert.equal(dsh.status, "skipped");
+    // DSH ships without a patch file and must get one; agents that were never
+    // installed are skipped rather than created out of nowhere.
+    assert.equal(out.results.find((r) => r.agent === "dsh").status, "written");
+    assert.equal(out.results.find((r) => r.agent === "hermes").status, "skipped");
     assert.equal(out.results.find((r) => r.agent === "zcode").status, "written");
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
@@ -437,4 +440,56 @@ test("the single local provider is replaceable even with no template left", () =
   } finally {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
+});
+
+/**
+ * The DSH patch file is edited line by line, so a wrong splice yields YAML that
+ * looks plausible and cannot be parsed — and on Windows the ruby-based check is
+ * unavailable, so the write reported success for a file DSH could not load.
+ * Two shapes caused it: a fresh machine with no file, and `providers: {}`.
+ */
+test("a fresh DSH machine gets a valid patch file instead of a skip", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-fresh-"));
+  try {
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["dsh"], home });
+    const result = out.results.find((row) => row.agent === "dsh");
+    assert.equal(result.status, "written");
+    assert.equal(result.syntaxOk, true);
+    const text = fs.readFileSync(path.join(home, ".dsh/profiles/desktop/cordis.patch.yml"), "utf8");
+    assert.match(text, /providers:\n\s+dgx-spark-local:/, "the provider is a block mapping");
+    assert.match(text, /baseURL: http:\/\/139\.196\.44\.160:8081\/v1/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a flow-style providers map is rewritten as a block, not appended to", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-flow-"));
+  try {
+    const file = path.join(home, ".dsh/profiles/desktop/cordis.patch.yml");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "- id: llm-pi-ai\n  config:\n    providers: {}\n");
+    const out = writeAgents({ baseURL: "http://139.196.44.160:8081/v1", modelId: "Qwen4-35B-FP8", context: 524288, agents: ["dsh"], home });
+    const result = out.results.find((row) => row.agent === "dsh");
+    assert.equal(result.status, "written");
+    assert.equal(result.syntaxOk, true);
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(text, /providers: \{\}/, "the flow map is gone");
+    assert.match(text, /^  config:\n    providers:\n {6}dgx-spark-local:/m);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the structural check rejects a line indented under a value", async () => {
+  const { dshYamlSanity } = await import("../lib/agents.js");
+  assert.equal(dshYamlSanity("- id: x\n  config:\n    providers: {}\n      bad: y\n").ok, false);
+  assert.equal(dshYamlSanity("- id: x\n  config:\n    providers:\n      good: y\n").ok, true);
+  assert.equal(dshYamlSanity("").ok, true);
 });
