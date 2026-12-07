@@ -479,6 +479,7 @@ def op_usage(account: str) -> dict:
             "logins": logins,
             "lastLogin": last_login,
             "usage": usage_public(load_usage().get(account)),
+            "days": usage_days(load_usage().get(account)),
         },
     }
 
@@ -513,6 +514,29 @@ def verify_password(password: str, salt_hex: str, hash_hex: str) -> bool:
     except Exception:
         return False
     return hmac.compare_digest(expected, hash_hex)
+
+
+def usage_days(row: dict | None, days: int = 7) -> list[dict]:
+    """The last `days` days of one account, oldest first, quiet days as zero.
+
+    The panel draws these as the 7-day trend on the token card (REQ-009). A sparse
+    map would make a silent day look like a gap in the list rather than a zero.
+    """
+    buckets = (row or {}).get("days") or {}
+    now = time.time()
+    out = []
+    for offset in range(days - 1, -1, -1):
+        day = time.strftime("%Y-%m-%d", time.localtime(now - offset * 86400))
+        bucket = buckets.get(day) or {}
+        out.append(
+            {
+                "day": day,
+                "prompt": int(bucket.get("prompt", 0)),
+                "completion": int(bucket.get("completion", 0)),
+                "requests": int(bucket.get("requests", 0)),
+            }
+        )
+    return out
 
 
 def load_users() -> dict:

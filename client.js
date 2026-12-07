@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.28.0";
+  var BUNDLE = "0.29.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -125,6 +125,9 @@
       requests: "requests",
       sites: "Company sites",
       sitesHint: "Opens in your default browser.",
+      trendShow: "7-day trend",
+      trendHide: "Hide trend",
+      trendTitle: "Tokens per day, last 7 days",
       sitesEmpty: "No site card yet. The owner can add the first one below.",
       sitesAdmin: "Maintain these cards",
       siteName: "Name",
@@ -393,6 +396,9 @@
       requests: "\u8BF7\u6C42",
       sites: "\u516C\u53F8\u7F51\u7AD9",
       sitesHint: "\u70B9\u51FB\u7528\u7CFB\u7EDF\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u3002",
+      trendShow: "7 \u5929\u8D70\u52BF",
+      trendHide: "\u6536\u8D77\u8D70\u52BF",
+      trendTitle: "\u6700\u8FD1 7 \u5929\u6BCF\u5929\u7684 tokens",
       sitesEmpty: "\u8FD8\u6CA1\u6709\u7F51\u7AD9\u5361\u7247\uFF1B\u7BA1\u7406\u5458\u53EF\u5728\u4E0B\u9762\u6DFB\u52A0\u7B2C\u4E00\u5F20\u3002",
       sitesAdmin: "\u7EF4\u62A4\u7F51\u7AD9\u5361\u7247",
       siteName: "\u540D\u79F0",
@@ -2344,6 +2350,49 @@
   }
 
   // src/client/tabs/overview.js
+  var dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
+  function usageSparkline(days, t) {
+    const points = (days ?? []).map((row) => ({ ...row, total: dayTotal(row) }));
+    if (points.length < 2) return null;
+    const width = 240;
+    const height = 40;
+    const pad = 4;
+    const max = Math.max(1, ...points.map((point) => point.total));
+    const step = (width - pad * 2) / (points.length - 1);
+    const xy = points.map((point, index) => [pad + index * step, height - pad - point.total / max * (height - pad * 2)]);
+    return h(
+      "svg",
+      { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": t("trendTitle"), style: { display: "block" } },
+      h("polyline", {
+        points: xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+        fill: "none",
+        stroke: C.brand,
+        strokeWidth: 2,
+        strokeLinejoin: "round"
+      }),
+      xy.map(
+        ([x, y], index) => h(
+          "circle",
+          { key: points[index].day, cx: x, cy: y, r: 3, fill: C.brand },
+          h("title", null, `${points[index].day} \xB7 ${bigNumber(points[index].total)} tokens \xB7 ${points[index].requests ?? 0} ${t("requests")}`)
+        )
+      )
+    );
+  }
+  function TokenCard({ t, usage }) {
+    const [open, setOpen2] = useState(false);
+    const days = usage?.account?.days ?? [];
+    const expandable = days.length >= 2;
+    return h(Card, {
+      label: t("tokensMine"),
+      value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
+      unit: "tokens",
+      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin"),
+      ...expandable ? { onClick: () => setOpen2(!open) } : null,
+      footer: expandable ? h("span", { style: { fontSize: 11, color: C.dim } }, open ? t("trendHide") : t("trendShow")) : null,
+      children: open && expandable ? usageSparkline(days, t) : null
+    });
+  }
   function OverviewBody({ ctx }) {
     const { t, viewer } = ctx;
     const status = useSlice("status").row;
@@ -2351,12 +2400,7 @@
     const usage = useSlice("usage").data;
     const section = sectionEl;
     const kv = kvRows;
-    const mine = h(Kpi, {
-      label: t("tokensMine"),
-      value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
-      unit: "tokens",
-      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin")
-    });
+    const mine = h(TokenCard, { t, usage });
     if (viewer.member) {
       return h(
         "div",
@@ -3005,7 +3049,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store },
+        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline },
         apply(ctx) {
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
           ctx.effect(() => ctx.locale.register("sparkDash", "zh", DICT.zh));

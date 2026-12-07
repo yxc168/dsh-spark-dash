@@ -6,11 +6,65 @@
  * and the company sites (REQ-004: three pages became two). The machine details
  * are the owner's business, and a member's token could not read them anyway.
  */
-import { bigNumber, h } from '../core.js';
-import { C, CardGrid, DashboardPanel, Kpi, S, kvRows, sectionEl } from '../ui.js';
+import { bigNumber, h, useState } from '../core.js';
+import { C, Card, CardGrid, DashboardPanel, S, kvRows, sectionEl } from '../ui.js';
 import { useSlice } from '../state.js';
 import { AgentPick } from './agents.js';
 import { SitesSection } from './sites.js';
+
+const dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
+
+/**
+ * The token card's 7-day trend (REQ-009). One point per day, and the number is a
+ * hover title on the point itself: a legend would be a second place to read the
+ * same seven values.
+ */
+export function usageSparkline(days, t) {
+  const points = (days ?? []).map((row) => ({ ...row, total: dayTotal(row) }));
+  if (points.length < 2) return null;
+  const width = 240;
+  const height = 40;
+  const pad = 4;
+  const max = Math.max(1, ...points.map((point) => point.total));
+  const step = (width - pad * 2) / (points.length - 1);
+  const xy = points.map((point, index) => [pad + index * step, height - pad - (point.total / max) * (height - pad * 2)]);
+  return h(
+    'svg',
+    { viewBox: `0 0 ${width} ${height}`, width: '100%', height, role: 'img', 'aria-label': t('trendTitle'), style: { display: 'block' } },
+    h('polyline', {
+      points: xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+      fill: 'none',
+      stroke: C.brand,
+      strokeWidth: 2,
+      strokeLinejoin: 'round',
+    }),
+    xy.map(([x, y], index) =>
+      h(
+        'circle',
+        { key: points[index].day, cx: x, cy: y, r: 3, fill: C.brand },
+        h('title', null, `${points[index].day} · ${bigNumber(points[index].total)} tokens · ${points[index].requests ?? 0} ${t('requests')}`)
+      )
+    )
+  );
+}
+
+/** The token card: click it and the last seven days open inside the card. */
+export function TokenCard({ t, usage }) {
+  const [open, setOpen] = useState(false);
+  const days = usage?.account?.days ?? [];
+  const expandable = days.length >= 2;
+  return h(Card, {
+    label: t('tokensMine'),
+    value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : '—',
+    unit: 'tokens',
+    sub: usage?.account
+      ? `prompt ${bigNumber(usage.account.usage.prompt)} · completion ${bigNumber(usage.account.usage.completion)} · ${usage.account.usage.requests ?? 0} ${t('requests')}`
+      : t('tokensNeedLogin'),
+    ...(expandable ? { onClick: () => setOpen(!open) } : null),
+    footer: expandable ? h('span', { style: { fontSize: 11, color: C.dim } }, open ? t('trendHide') : t('trendShow')) : null,
+    children: open && expandable ? usageSparkline(days, t) : null,
+  });
+}
 
 function OverviewBody({ ctx }) {
   const { t, viewer } = ctx;
@@ -20,14 +74,7 @@ function OverviewBody({ ctx }) {
   const section = sectionEl;
   const kv = kvRows;
 
-  const mine = h(Kpi, {
-    label: t('tokensMine'),
-    value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : '—',
-    unit: 'tokens',
-    sub: usage?.account
-      ? `prompt ${bigNumber(usage.account.usage.prompt)} · completion ${bigNumber(usage.account.usage.completion)} · ${usage.account.usage.requests ?? 0} ${t('requests')}`
-      : t('tokensNeedLogin'),
-  });
+  const mine = h(TokenCard, { t, usage });
 
   if (viewer.member) {
     return h(

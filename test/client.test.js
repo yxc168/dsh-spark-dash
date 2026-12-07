@@ -570,7 +570,25 @@ test("every tab renders from store data with clean values", async () => {
     ],
   });
   store.set("services", { rows: [{ id: "ocr", name: "OCR", running: true, ports: "8080" }], note: { action: "start", detail: "up", kept: ["volume"] } });
-  store.set("usage", { data: { ok: true, account: { name: "yxc168", usage: { prompt: 100, completion: 200, requests: 3 } }, engine: { promptTokens: 1000, generationTokens: 2000 } } });
+  store.set("usage", {
+    data: {
+      ok: true,
+      account: {
+        name: "yxc168",
+        usage: { prompt: 100, completion: 200, requests: 3 },
+        days: [
+          { day: "2026-12-02", prompt: 0, completion: 0, requests: 0 },
+          { day: "2026-12-03", prompt: 900, completion: 100, requests: 2 },
+          { day: "2026-12-04", prompt: 0, completion: 0, requests: 0 },
+          { day: "2026-12-05", prompt: 400, completion: 200, requests: 1 },
+          { day: "2026-12-06", prompt: 0, completion: 0, requests: 0 },
+          { day: "2026-12-07", prompt: 100, completion: 50, requests: 1 },
+          { day: "2026-12-08", prompt: 100, completion: 200, requests: 3 },
+        ],
+      },
+      engine: { promptTokens: 1000, generationTokens: 2000 },
+    },
+  });
   store.set("accounts", { rows: [{ username: "a", role: "member", status: "pending" }, { username: "yxc168", role: "admin", status: "active", usage: { prompt: 1, completion: 2, requests: 3 } }], sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }] });
   store.set("deploy", { url: "https://github.com/x/y", plan: { ok: true, plan: { model: "m", image: "i", servedModelName: "s", port: 8888 } } });
   store.set("agents", { result: { results: [{ agent: "dsh", status: "ok" }] } });
@@ -601,6 +619,10 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
 
   // a member gets their own bill, not the owner's machine
+  // REQ-009: the token card offers the 7-day trend; the points themselves are
+  // rendered by usageSparkline below.
+  assert.ok(texts.overview.includes("trendShow"), "the token card can open a 7-day trend");
+
   const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
   assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
   assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
@@ -668,4 +690,32 @@ test("signing out posts a logout, never an empty login", () => {
   const source = sourceText();
   assert.doesNotMatch(source, /submitAuth\('logout'\)/, "the wrong call is gone");
   assert.match(source, /actions\.signOut\(\)/, "the account tab calls the real sign-out");
+});
+
+/**
+ * REQ-009: one point per day, and each point carries its own number as a hover
+ * title — a legend would be a second place to read the same seven values.
+ */
+test("the 7-day trend puts a dated number on every point", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const days = [
+    { day: "2026-12-02", prompt: 0, completion: 0, requests: 0 },
+    { day: "2026-12-03", prompt: 900, completion: 100, requests: 2 },
+    { day: "2026-12-04", prompt: 0, completion: 0, requests: 0 },
+    { day: "2026-12-05", prompt: 400, completion: 200, requests: 1 },
+    { day: "2026-12-06", prompt: 0, completion: 0, requests: 0 },
+    { day: "2026-12-07", prompt: 100, completion: 50, requests: 1 },
+    { day: "2026-12-08", prompt: 32500000, completion: 0, requests: 3 },
+  ];
+  const tree = render(mod.__internals.usageSparkline(days, (key) => key));
+  const text = JSON.stringify(tree);
+  for (const day of days) assert.ok(text.includes(day.day), `the ${day.day} point has a dated title`);
+  assert.ok(text.includes("1000 tokens"), "the title carries that day's total");
+  assert.ok(text.includes("3250 万"), "a big day is written the way the card writes numbers");
+  assert.ok(text.includes("2 requests"), "and the day's request count");
+  assert.equal(text.split('"type":"title"').length - 1, 7, "one title per day");
+  // a single day (or none) is not a trend; the card stays a plain card
+  assert.equal(mod.__internals.usageSparkline([days[0]], (key) => key), null);
+  assert.equal(mod.__internals.usageSparkline([], (key) => key), null);
 });

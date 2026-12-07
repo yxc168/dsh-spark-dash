@@ -9,6 +9,7 @@ import { DICT } from './i18n.js';
 import { ModelRows, DashboardPanel, Kpi, sectionEl, S, PanelBoundary } from './ui.js';
 import { SparkButton, SparkPage } from './panel.js';
 import { ALL_TABS, TABS } from './tabs/index.js';
+import { usageSparkline } from './tabs/overview.js';
 import { store } from './state.js';
 
 window.__ModuleLoader__.load({
@@ -18,7 +19,7 @@ window.__ModuleLoader__.load({
     setReact(React);
     return {
       inject: ['slots', 'locale'],
-      __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store },
+      __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));

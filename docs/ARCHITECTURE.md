@@ -137,6 +137,12 @@ src/client/
 - REQ-005：网站列表从客户端代码搬到网关——`sites.json`，首次读取用两个仓播种（升级后界面不变）；`POST /v1/op/sites` 读（需登录）、`POST /v1/admin/sites` 增删改（管理员 + 审计）；URL 必须 http(s)，key 由名称生成；面板 `/spark-dash/api/sites` 读走会话、写要求管理员。
 - 网关已部署到 Spark（`gateway.py.bak-*` 备份，healthz 200，admin list 返回两仓）；生产 UI 验收待重启 DSH。
 
+**0.29.0（REQ-009：token 卡的 7 天走势）**
+
+- 网关 `op_usage` 的账号段新增 `days`：固定 7 天、从旧到新、静默日补零（`usage_days()`），复用 `usage.json` 已有的 `days` 分桶，不新增表。
+- 客户端 token 卡可点开：卡内画一条折线，每个点带 `<title>`（日期 · 当天 tokens · 请求数），悬停即看数字；不足两天不显示入口。
+- 测试 +4（网关补零/顺序/今日/无账号；折线每个点一个日期标题）。
+
 **下一步（阶段 3，可选）**
 
 - 服务端 `panelApi` 路由表化 + `/api/overview` 聚合接口（REQ-011）。
