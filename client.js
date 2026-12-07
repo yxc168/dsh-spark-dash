@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.5.6';
+    const BUNDLE = '0.5.7';
     const DICT = {
       en: {
         title: 'Spark dash',

@@ -333,3 +333,27 @@ test("jsonc comments are stripped without touching strings", () => {
   const text = '{\n  // a comment\n  "url": "http://x//y", /* inline */\n  "n": 1\n}';
   assert.deepEqual(JSON.parse(stripJsonc(text)), { url: "http://x//y", n: 1 });
 });
+
+/**
+ * Writing the same model twice is idempotent.
+ *
+ * The second run removes the entry the first run wrote — same provider name,
+ * same model id — and writes an identical one back. The audit used to count that
+ * id as residue, so a perfectly good re-write was reported as an error.
+ */
+test("writing the same model twice stays clean", () => {
+  const fx = buildHome();
+  try {
+    const first = writeAgents({ ...PAYLOAD, home: fx.home });
+    assert.equal(first.ok, true, JSON.stringify(first.results, null, 2));
+    const second = writeAgents({ ...PAYLOAD, home: fx.home });
+    assert.equal(second.ok, true, JSON.stringify(second.results, null, 2));
+    for (const row of second.results) {
+      assert.equal(row.status, "written", `${row.agent}: ${JSON.stringify(row)}`);
+      assert.equal(row.localEntries, 1, `${row.agent} local entries`);
+      assert.equal(row.residue, 0, `${row.agent} residue after a re-write`);
+    }
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
