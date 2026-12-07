@@ -17,6 +17,7 @@ import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
 import { probeCapabilities } from "./lib/manage.js";
+import { autoUpdateOnBoot } from "./lib/update-channel.js";
 import { getDashboard } from "./lib/dashboard.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
@@ -155,6 +156,17 @@ function settings(config) {
 
 export function apply(ctx, config = {}) {
   const cfg = settings(config);
+
+  // Stay current without asking: the colleagues never open the panel just to
+  // update, so every Host start checks our channel and stages a newer version.
+  // It never restarts anything; the new code is picked up on the next start, and
+  // a failure backs off for an hour instead of retrying on every launch.
+  if (cfg.autoUpdate !== false) {
+    const timer = setTimeout(() => {
+      void autoUpdateOnBoot().catch(() => {});
+    }, 8000);
+    if (typeof timer.unref === "function") timer.unref();
+  }
 
   // ── spark_status ──────────────────────────────────────────────────────────
   ctx.tools.register({
