@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.11.4';
+    const BUNDLE = '0.12.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -43,21 +43,10 @@ window.__ModuleLoader__.load({
         gatewayAdmin: 'this machine is the admin',
         gatewayGuest: 'approved guest',
         gatewayUnpaired: 'not approved yet',
-        askAccess: 'Ask the owner for access',
-        askAccessHint: 'Send the address below to the owner, ask to be let in, then press the button. The owner approves on their machine.',
         deviceName: 'This device',
-        requestPending: 'waiting for the owner to approve…',
-        requestRejected: 'the owner rejected this request',
-        requestApproved: 'approved — reload to use the Spark',
-        pendingRequests: 'Waiting for you',
-        approvedDevices: 'Approved devices',
-        approve: 'Let in',
-        reject: 'Deny',
         revoke: 'Revoke',
         auditLog: 'Recent activity',
         ttlDays: 'days',
-        noPending: 'nothing waiting',
-        noDevices: 'no device approved yet',
         deviceScope: 'read-only',
         expires: 'expires',
         lastSeen: 'last seen',
@@ -85,10 +74,18 @@ window.__ModuleLoader__.load({
         username: 'Username',
         password: 'Password',
         inviteCode: 'Invite code',
+        inviteUsed: 'used',
+        inviteFree: 'usable',
         signedInAs: 'signed in as',
         signOut: 'Sign out',
         loginFailed: 'Sign-in failed',
         account: 'Account',
+        signedInDevices: 'Signed-in devices',
+        noSessions: 'no active session',
+        kickOff: 'Sign out',
+        createAdmin: 'Create an admin account',
+        createAdminHint: 'Only an admin can do this. The new account can administer invitations and accounts.',
+        createdAdmin: 'admin account created',
         accounts: 'Accounts',
         invites: 'Invite codes',
         newInvite: 'Create an invite',
@@ -253,21 +250,10 @@ window.__ModuleLoader__.load({
         gatewayAdmin: '本机是管理员',
         gatewayGuest: '已授权访客',
         gatewayUnpaired: '尚未授权',
-        askAccess: '向管理员申请访问',
-        askAccessHint: '把下面的地址发给管理员，请他放行，然后点这个按钮；放行动作在管理员电脑上完成。',
         deviceName: '本机名称',
-        requestPending: '等待管理员放行…',
-        requestRejected: '管理员拒绝了这次申请',
-        requestApproved: '已放行 —— 刷新后即可使用',
-        pendingRequests: '等待你处理',
-        approvedDevices: '已授权设备',
-        approve: '放行',
-        reject: '拒绝',
         revoke: '吊销',
         auditLog: '最近活动',
         ttlDays: '天',
-        noPending: '没有待处理申请',
-        noDevices: '还没有授权任何设备',
         deviceScope: '只读',
         expires: '到期',
         lastSeen: '最近活跃',
@@ -295,10 +281,18 @@ window.__ModuleLoader__.load({
         username: '用户名',
         password: '密码',
         inviteCode: '邀请码',
+        inviteUsed: '已使用',
+        inviteFree: '可用',
         signedInAs: '当前账号',
         signOut: '退出登录',
         loginFailed: '登录失败',
         account: '账号',
+        signedInDevices: '已登录设备',
+        noSessions: '当前没有活动会话',
+        kickOff: '踢下线',
+        createAdmin: '创建管理员账号',
+        createAdminHint: '只有管理员能操作。新账号可以管理邀请码和其他账号。',
+        createdAdmin: '管理员账号已创建',
         accounts: '账号列表',
         invites: '邀请码',
         newInvite: '生成邀请码',
@@ -1026,11 +1020,6 @@ window.__ModuleLoader__.load({
       const [serviceAsk, setServiceAsk] = useState(null);
       const [gw, setGw] = useState(null);
       const [pairName, setPairName] = useState('');
-      const [pairRequest, setPairRequest] = useState(null);
-      const [pairState, setPairState] = useState(null);
-      const [deviceRows, setDeviceRows] = useState({ requests: [], devices: [], audit: [] });
-      const [deviceBusy, setDeviceBusy] = useState(null);
-      const [deviceError, setDeviceError] = useState(null);
       const [pluginInfo, setPluginInfo] = useState(null);
       const [auth, setAuth] = useState(null);
       const [authMode, setAuthMode] = useState('login');
@@ -1039,6 +1028,8 @@ window.__ModuleLoader__.load({
       const [authError, setAuthError] = useState(null);
       const [accounts, setAccounts] = useState([]);
       const [invites, setInvites] = useState([]);
+      const [sessions, setSessions] = useState([]);
+      const [adminForm, setAdminForm] = useState({ username: '', password: '' });
       const [accountNote, setAccountNote] = useState(null);
       const [pwForm, setPwForm] = useState({ current: '', next: '' });
       const [pwNote, setPwNote] = useState(null);
@@ -1248,10 +1239,15 @@ window.__ModuleLoader__.load({
       const loadAccounts = useCallback(async () => {
         const call = async (op, args = {}) =>
           api('/spark-dash/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, args }) });
-        const [acc, inv] = await Promise.all([call('accounts', { action: 'list' }), call('invites', { action: 'list' })]);
+        const [acc, inv, ses] = await Promise.all([
+          call('accounts', { action: 'list' }),
+          call('invites', { action: 'list' }),
+          call('sessions', { action: 'list' }),
+        ]);
         if (!alive.current) return;
         setAccounts(acc.accounts ?? []);
         setInvites(inv.invites ?? []);
+        setSessions(ses.sessions ?? []);
         if (!acc.ok && acc.error) setAccountNote({ tone: 'bad', text: acc.error });
       }, []);
 
@@ -1315,59 +1311,6 @@ window.__ModuleLoader__.load({
           setPluginNote({ tone: 'bad', text: e?.message ?? String(e) });
         } finally {
           setPluginBusy(false);
-        }
-      };
-
-      const loadDevices = useCallback(async () => {
-        setDeviceError(null);
-        try {
-          const [requests, devices, audit] = await Promise.all([
-            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'requests' }) }),
-            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'devices' }) }),
-            api('/spark-dash/api/gateway/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'audit', args: { limit: 20 } }) }),
-          ]);
-          if (!alive.current) return;
-          setDeviceRows({ requests: requests.requests ?? [], devices: devices.devices ?? [], audit: (audit.entries ?? []).slice().reverse() });
-          if (!requests.ok) setDeviceError(requests.error ?? 'admin call failed');
-        } catch (e) {
-          if (alive.current) setDeviceError(e?.message ?? String(e));
-        }
-      }, []);
-
-      const deviceAct = async (op, args) => {
-        setDeviceBusy(`${op}:${args?.requestId ?? args?.deviceId ?? ''}`);
-        setDeviceError(null);
-        try {
-          const res = await api('/spark-dash/api/gateway/admin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ op, args }),
-          });
-          if (!res.ok) setDeviceError(res.error ?? 'action failed');
-          await loadDevices();
-        } catch (e) {
-          setDeviceError(e?.message ?? String(e));
-        } finally {
-          setDeviceBusy(null);
-        }
-      };
-
-      const askAccess = async () => {
-        setPairState({ state: 'asking' });
-        try {
-          const res = await api('/spark-dash/api/gateway/request', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: pairName || undefined }),
-          });
-          if (!res.ok) {
-            setPairState({ state: 'failed', error: res.error });
-            return;
-          }
-          setPairRequest({ requestId: res.requestId, deviceId: res.deviceId });
-          setPairState({ state: 'pending' });
-        } catch (e) {
-          setPairState({ state: 'failed', error: e?.message ?? String(e) });
         }
       };
 
@@ -1554,30 +1497,6 @@ window.__ModuleLoader__.load({
         }, 2500);
         return () => window.clearInterval(timer);
       }, [updateJob, loadModels, loadDashboard]);
-
-      useEffect(() => {
-        if (!pairRequest?.requestId || pairState?.state !== 'pending') return;
-        const timer = window.setInterval(async () => {
-          try {
-            const res = await api('/spark-dash/api/gateway/poll', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ requestId: pairRequest.requestId }),
-            });
-            if (!alive.current) return;
-            if (res.state === 'approved') {
-              setPairState({ state: 'approved' });
-              await loadGateway();
-              await load();
-            } else if (res.state === 'rejected') {
-              setPairState({ state: 'rejected' });
-            }
-          } catch {
-            /* keep waiting */
-          }
-        }, 4000);
-        return () => window.clearInterval(timer);
-      }, [pairRequest, pairState, loadGateway, load]);
 
       // Poll a running deploy until it settles.
       useEffect(() => {
@@ -2156,121 +2075,6 @@ window.__ModuleLoader__.load({
         return { ...S.dot(state !== 'failed'), background: state === 'running' ? C.warn : state === 'done' ? C.okc : C.bad };
       }
 
-      const gateTab = h(
-        'div',
-        null,
-        section(
-          t('gatewayUnpaired'),
-          h('div', { style: { ...S.dim, marginBottom: 8 } }, t('askAccessHint')),
-          kv([
-            [t('gatewayAddress'), gw?.baseURL ?? '—'],
-            [t('deviceName'), pairName || '—'],
-          ]),
-          h(
-            'div',
-            { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: S.primary, disabled: pairState?.state === 'pending' || pairState?.state === 'asking', onClick: () => void askAccess() }, t('askAccess')),
-            pairState?.state === 'pending' ? h('span', { style: { ...S.dim, alignSelf: 'center' } }, t('requestPending')) : null,
-            pairState?.state === 'rejected' ? h('span', { style: { color: C.bad, alignSelf: 'center' } }, t('requestRejected')) : null,
-            pairState?.state === 'approved' ? h('span', { style: { color: C.okc, alignSelf: 'center' } }, t('requestApproved')) : null,
-            pairState?.state === 'failed' ? h('span', { style: { color: C.bad, alignSelf: 'center' } }, pairState.error ?? '') : null
-          ),
-          pairRequest?.deviceId ? h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, `device: ${pairRequest.deviceId}`) : null
-        )
-      );
-
-      const devicesTab = h(
-        'div',
-        null,
-        section(
-          t('pendingRequests'),
-          deviceError ? h('div', { style: S.err }, `${t('error')}: ${deviceError}`) : null,
-          (deviceRows.requests ?? []).filter((row) => row.state === 'pending').length === 0
-            ? h('div', { style: S.dim }, t('noPending'))
-            : h(
-                'table',
-                { style: S.table },
-                h('thead', null, h('tr', null, [t('deviceName'), 'device', 'IP', ''].map((label) => h('th', { key: label, style: S.th }, label)))),
-                h(
-                  'tbody',
-                  null,
-                  (deviceRows.requests ?? [])
-                    .filter((row) => row.state === 'pending')
-                    .map((row) =>
-                      h(
-                        'tr',
-                        { key: row.requestId },
-                        h('td', { style: S.td }, h('span', { style: S.mono }, row.name || '—')),
-                        h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, row.deviceId)),
-                        h('td', { style: S.td }, h('span', { style: S.dim }, row.ip || '—')),
-                        h(
-                          'td',
-                          { style: { ...S.td, whiteSpace: 'nowrap' } },
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              style: { ...S.primary, marginRight: 6 },
-                              disabled: deviceBusy != null,
-                              onClick: () => void deviceAct('approve', { requestId: row.requestId, ttlDays: 30 }),
-                            },
-                            `${t('approve')} · 30 ${t('ttlDays')}`
-                          ),
-                          h(
-                            'button',
-                            { type: 'button', style: S.btn, disabled: deviceBusy != null, onClick: () => void deviceAct('reject', { requestId: row.requestId }) },
-                            t('reject')
-                          )
-                        )
-                      )
-                    )
-                )
-              ),
-          h('div', { style: { ...S.dim, marginTop: 8, fontSize: 11 } }, `${t('gatewayAddress')}：${gw?.baseURL ?? '—'}`)
-        ),
-        section(
-          t('approvedDevices'),
-          (deviceRows.devices ?? []).length === 0
-            ? h('div', { style: S.dim }, t('noDevices'))
-            : h(
-                'table',
-                { style: S.table },
-                h('thead', null, h('tr', null, [t('deviceName'), t('deviceScope'), t('expires'), t('lastSeen'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
-                h(
-                  'tbody',
-                  null,
-                  (deviceRows.devices ?? []).map((row) =>
-                    h(
-                      'tr',
-                      { key: row.deviceId },
-                      h('td', { style: S.td }, h('div', { style: S.mono }, row.name || '—'), h('div', { style: { ...S.dim, fontSize: 11 } }, row.deviceId)),
-                      h('td', { style: S.td }, h('span', { style: S.dim }, t('deviceScope'))),
-                      h('td', { style: S.td }, h('span', { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1000).toLocaleDateString() : '—')),
-                      h('td', { style: S.td }, h('span', { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1000).toLocaleString() : '—')),
-                      h(
-                        'td',
-                        { style: S.td },
-                        h('button', { type: 'button', style: S.btn, disabled: deviceBusy != null, onClick: () => void deviceAct('revoke', { deviceId: row.deviceId }) }, t('revoke'))
-                      )
-                    )
-                  )
-                )
-              )
-        ),
-        section(
-          t('auditLog'),
-          (deviceRows.audit ?? []).length === 0
-            ? h('div', { style: S.dim }, '—')
-            : h(
-                'div',
-                { style: { ...S.mono, fontSize: 11, lineHeight: 1.7 } },
-                (deviceRows.audit ?? []).slice(0, 15).map((entry, index) =>
-                  h('div', { key: `audit-${index}`, style: S.dim }, `${entry.at ?? ''} · ${entry.kind ?? ''} ${entry.op ?? ''} · ${entry.device ?? ''} · ${entry.result ?? ''}`)
-                )
-              )
-        )
-      );
-
       // A new version locks the panel: the tabs stay out of reach until the update
       // is installed and DSH is restarted. Only a version the channel positively
       // reports as newer can lock it -- an unreachable channel never does.
@@ -2307,6 +2111,40 @@ window.__ModuleLoader__.load({
             authMode === 'login' ? t('signUp') : t('signIn')
           )
         )
+      );
+
+      const sessionsSection = section(
+        t('signedInDevices'),
+        (sessions ?? []).length === 0
+          ? h('div', { style: S.dim }, t('noSessions'))
+          : h(
+              'table',
+              { style: S.table },
+              h('thead', null, h('tr', null, [t('account'), t('deviceName'), t('expires'), t('lastSeen'), ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+              h(
+                'tbody',
+                null,
+                sessions.map((row, index) =>
+                  h(
+                    'tr',
+                    { key: `${row.account ?? 'x'}-${index}` },
+                    h('td', { style: S.td }, h('span', { style: S.mono }, row.account ?? '—')),
+                    h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, row.deviceId ?? '—')),
+                    h('td', { style: S.td }, h('span', { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1000).toLocaleDateString() : '—')),
+                    h('td', { style: S.td }, h('span', { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1000).toLocaleString() : '—')),
+                    h(
+                      'td',
+                      { style: S.td },
+                      h(
+                        'button',
+                        { type: 'button', style: S.btn, onClick: () => void accountAct('sessions', { action: 'revoke', username: row.account }) },
+                        t('kickOff')
+                      )
+                    )
+                  )
+                )
+              )
+            )
       );
 
       const passwordSection = auth?.ok
@@ -2423,6 +2261,30 @@ window.__ModuleLoader__.load({
             )
           )
         ),
+        sessionsSection,
+        section(
+          t('createAdmin'),
+          h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('createAdminHint')),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            field(t('username'), adminForm.username, (value) => setAdminForm({ ...adminForm, username: value })),
+            field(t('password'), adminForm.password, (value) => setAdminForm({ ...adminForm, password: value }), 'password'),
+            h(
+              'button',
+              {
+                type: 'button',
+                style: S.primary,
+                onClick: async () => {
+                  await accountAct('accounts', { action: 'create-admin', username: adminForm.username, password: adminForm.password });
+                  setAdminForm({ username: '', password: '' });
+                },
+              },
+              t('createAdmin')
+            )
+          ),
+          accountNote ? h('div', { style: { marginTop: 6, color: accountNote.tone === 'ok' ? C.okc : C.bad } }, accountNote.text) : null
+        ),
         passwordSection
       );
 
@@ -2481,17 +2343,14 @@ window.__ModuleLoader__.load({
 
       // Nobody is known here: no account session, no owner token, no device approval.
       const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
+
       const body =
         locked
           ? upgradeGate
           : needsAuth
           ? authGate
-          : gw?.mode === 'unpaired'
-          ? gateTab
           : tab === 'accounts'
             ? accountsTab
-            : tab === 'devices'
-            ? devicesTab
             : tab === 'overview'
           ? overview
           : tab === 'models'
@@ -2568,7 +2427,7 @@ window.__ModuleLoader__.load({
             { style: S.tabs },
             (needsAuth
               ? []
-              : gw?.mode === 'guest'
+              : gw?.mode === 'member'
               ? [['models', t('tabModels')]]
               : gw?.mode === 'unpaired'
                 ? [['overview', t('tabOverview')]]
@@ -2578,7 +2437,6 @@ window.__ModuleLoader__.load({
                     ['services', t('tabServices')],
                     ['agents', t('tabAgents')],
                     ['bench', t('tabBench')],
-                    ...(gw?.mode === 'admin' ? [['devices', t('tabDevices')]] : []),
                     ...(auth?.session?.role === 'admin' || (gw?.mode === 'admin' && !auth?.ok) ? [['accounts', t('account')]] : []),
                   ]
             ).map(([id, label]) =>
@@ -2596,8 +2454,7 @@ window.__ModuleLoader__.load({
                     if (id === 'services') void loadServices();
                     if (id === 'overview') void loadDashboard();
                     if (id === 'agents') void loadCapabilities();
-                    if (id === 'devices') void loadDevices();
-                    if (id === 'accounts') void loadAccounts();
+                      if (id === 'accounts') void loadAccounts();
                     if (id === 'overview') void load();
                   },
                 },

@@ -12,9 +12,8 @@ Two kinds of caller:
   admin     holds the admin token, which is generated on the Spark at install
             time and never leaves the owner's machine. Only the admin may list,
             approve, reject or revoke devices.
-  device    holds a token issued after an admin approval. It may call the read
-            operations and nothing else. Tokens expire and can be revoked; each
-            call is appended to audit.log.
+  member    an account created with an invite code. It may call the read
+            operations and nothing else; each call is appended to audit.log.
 
 Transport is HTTPS with a self-signed certificate; clients pin the certificate
 fingerprint, which the owner hands out together with the access address. That
@@ -44,8 +43,6 @@ DEPLOY_ROOTS = [HOME / "spark-deploy", HOME / "recipes"]
 CERT = STATE / "server.crt"
 KEY = STATE / "server.key"
 ADMIN_TOKEN_FILE = STATE / "admin.token"
-DEVICES = STATE / "devices.json"
-REQUESTS = STATE / "requests.json"
 AUDIT = STATE / "audit.log"
 USERS = STATE / "users.json"
 INVITES = STATE / "invites.json"
@@ -91,19 +88,6 @@ def load_admin_token() -> str:
         ADMIN_TOKEN_FILE.write_text(secrets.token_hex(32), "utf-8")
         os.chmod(ADMIN_TOKEN_FILE, 0o600)
     return ADMIN_TOKEN_FILE.read_text("utf-8").strip()
-
-
-def load_devices() -> dict:
-    return _read_json(DEVICES, {})
-
-
-def load_requests() -> dict:
-    return _read_json(REQUESTS, {})
-
-
-def prune(devices: dict) -> dict:
-    now = time.time()
-    return {k: v for k, v in devices.items() if not v.get("expiresAt") or v["expiresAt"] > now}
 
 
 # ── shell helpers ──────────────────────────────────────────────────────────
@@ -454,17 +438,6 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _device(self):
-        token = (self.headers.get("x-spark-dash-device") or "").strip()
-        if not token:
-            return None
-        devices = prune(load_devices())
-        hashed = token_hash(token)
-        for device_id, row in devices.items():
-            if hmac.compare_digest(row.get("tokenHash", ""), hashed):
-                return device_id, row
-        return None
-
     def _session(self):
         token = (self.headers.get("x-spark-dash-session") or "").strip()
         if not token:
@@ -512,10 +485,6 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self._body()
         try:
-            if path == "/v1/pair/request":
-                return self._pair_request(body)
-            if path == "/v1/pair/status":
-                return self._pair_status(body)
             if path.startswith("/v1/auth/"):
                 return self._auth(path[len("/v1/auth/"):], body)
             if path.startswith("/v1/admin/"):
@@ -527,20 +496,11 @@ class Handler(BaseHTTPRequestHandler):
                 op = path[len("/v1/op/"):]
                 if op not in OPS:
                     return self._send(404, {"ok": False, "error": f"unknown operation {op}"})
-                who = self._device()
                 session = self._session()
-                if not who and not session:
+                if not session:
                     audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
                     return self._send(401, {"ok": False, "error": "sign in first"})
-                label = session[0] if session else who[0]
-                if who:
-                    with _lock:
-                        row = who[1]
-                        row["lastSeen"] = int(time.time())
-                        devices = load_devices()
-                        devices[who[0]] = row
-                        _write_json(DEVICES, devices)
-                audit({"kind": "read", "op": op, "account": label, "result": "ok"})
+                audit({"kind": "read", "op": op, "account": session[0], "result": "ok"})
                 return self._send(200, OPS[op]())
             return self._send(404, {"ok": False, "error": "not found"})
         except Exception as error:  # noqa: BLE001
@@ -651,101 +611,8 @@ class Handler(BaseHTTPRequestHandler):
         audit({"kind": "auth", "op": "login", "account": username, "ip": self.client_address[0]})
         return self._send(200, {"ok": True, "username": username, "role": user.get("role", "member"), **session})
 
-    # ── pairing ────────────────────────────────────────────────────────────
-    def _pair_request(self, body):
-        device_id = str(body.get("deviceId") or "").strip()[:64]
-        name = str(body.get("name") or "").strip()[:60] or "unnamed"
-        if not re.fullmatch(r"[A-Za-z0-9._-]{6,64}", device_id):
-            return self._send(400, {"ok": False, "error": "deviceId must be 6-64 safe characters"})
-        requests = load_requests()
-        pending = [r for r in requests.values() if r.get("state") == "pending"]
-        existing = next((rid for rid, r in requests.items() if r.get("deviceId") == device_id and r.get("state") == "pending"), None)
-        if existing:
-            return self._send(200, {"ok": True, "requestId": existing, "state": "pending"})
-        if len(pending) >= MAX_PENDING:
-            return self._send(429, {"ok": False, "error": "too many pending requests; ask the admin to clear them"})
-        recent = [r for r in requests.values() if r.get("ip") == self.client_address[0] and int(r.get("createdAt", 0)) > time.time() - 600]
-        if len(recent) >= 10:
-            return self._send(429, {"ok": False, "error": "too many requests from this address; try later"})
-        request_id = secrets.token_hex(8)
-        requests[request_id] = {
-            "deviceId": device_id,
-            "name": name,
-            "state": "pending",
-            "createdAt": int(time.time()),
-            "ip": self.client_address[0],
-        }
-        _write_json(REQUESTS, requests)
-        audit({"kind": "pair", "op": "request", "requestId": request_id, "device": device_id, "name": name, "ip": self.client_address[0]})
-        return self._send(200, {"ok": True, "requestId": request_id, "state": "pending"})
-
-    def _pair_status(self, body):
-        request_id = str(body.get("requestId") or "").strip()
-        requests = load_requests()
-        row = requests.get(request_id)
-        if not row:
-            return self._send(404, {"ok": False, "error": "unknown request"})
-        # The token is handed over exactly once, on the first poll after approval.
-        token = row.pop("issuedToken", None)
-        if token:
-            _write_json(REQUESTS, requests)
-        return self._send(200, {"ok": True, "state": row.get("state"), "token": token, "deviceId": row.get("deviceId"), "name": row.get("name")})
-
     # ── admin ──────────────────────────────────────────────────────────────
     def _admin(self, op, body):
-        devices = prune(load_devices())
-        requests = load_requests()
-        if op == "requests":
-            rows = [{"requestId": rid, **{k: r[k] for k in ("deviceId", "name", "state", "createdAt", "ip")}} for rid, r in requests.items()]
-            rows.sort(key=lambda r: r.get("createdAt", 0), reverse=True)
-            return self._send(200, {"ok": True, "requests": rows[:50], "pending": sum(1 for r in rows if r["state"] == "pending")})
-        if op == "approve":
-            request_id = str(body.get("requestId") or "").strip()
-            row = requests.get(request_id)
-            if not row:
-                return self._send(404, {"ok": False, "error": "unknown request"})
-            if row.get("state") != "pending":
-                return self._send(409, {"ok": False, "error": f"request is already {row.get('state')}"})
-            ttl_days = int(body.get("ttlDays") or DEFAULT_TTL_DAYS)
-            token = secrets.token_hex(32)
-            devices[row["deviceId"]] = {
-                "name": row.get("name") or "unnamed",
-                "tokenHash": token_hash(token),
-                "scope": "read",
-                "approvedAt": int(time.time()),
-                "expiresAt": int(time.time()) + ttl_days * 86400,
-            }
-            _write_json(DEVICES, devices)
-            row["state"] = "approved"
-            row["issuedToken"] = token
-            row["approvedAt"] = int(time.time())
-            _write_json(REQUESTS, requests)
-            audit({"kind": "admin", "op": "approve", "device": row["deviceId"], "ttlDays": ttl_days})
-            return self._send(200, {"ok": True, "deviceId": row["deviceId"], "expiresInDays": ttl_days})
-        if op == "reject":
-            request_id = str(body.get("requestId") or "").strip()
-            row = requests.get(request_id)
-            if not row:
-                return self._send(404, {"ok": False, "error": "unknown request"})
-            row["state"] = "rejected"
-            _write_json(REQUESTS, requests)
-            audit({"kind": "admin", "op": "reject", "device": row.get("deviceId")})
-            return self._send(200, {"ok": True})
-        if op == "devices":
-            rows = [
-                {"deviceId": did, "name": r.get("name"), "scope": r.get("scope"), "approvedAt": r.get("approvedAt"), "expiresAt": r.get("expiresAt"), "lastSeen": r.get("lastSeen")}
-                for did, r in devices.items()
-            ]
-            rows.sort(key=lambda r: r.get("approvedAt", 0), reverse=True)
-            return self._send(200, {"ok": True, "devices": rows})
-        if op == "revoke":
-            device_id = str(body.get("deviceId") or "").strip()
-            if device_id not in devices:
-                return self._send(404, {"ok": False, "error": "unknown device"})
-            devices.pop(device_id, None)
-            _write_json(DEVICES, devices)
-            audit({"kind": "admin", "op": "revoke", "device": device_id})
-            return self._send(200, {"ok": True})
         if op == "invites":
             invites = load_invites()
             action = str(body.get("action") or "list")
@@ -768,7 +635,8 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("disable", "enable"):
                 if target not in users:
                     return self._send(404, {"ok": False, "error": "unknown account"})
-                if target == self._session()[0] if self._session() else False:
+                who = self._session()
+                if who and target == who[0]:
                     return self._send(400, {"ok": False, "error": "you cannot disable your own account"})
                 users[target]["status"] = "active" if action == "enable" else "disabled"
                 save_users(users)
@@ -788,6 +656,18 @@ class Handler(BaseHTTPRequestHandler):
                 save_users(users)
                 audit({"kind": "admin", "op": "password-reset", "account": target})
                 return self._send(200, {"ok": True})
+            if action == "create-admin":
+                name = str(body.get("username") or "").strip()
+                fresh = str(body.get("password") or "")
+                if not re.fullmatch(r"[\w\u4e00-\u9fa5.-]{2,32}", name):
+                    return self._send(400, {"ok": False, "error": "username must be 2-32 letters, digits, dots or dashes"})
+                if len(fresh) < 8:
+                    return self._send(400, {"ok": False, "error": "password needs at least 8 characters"})
+                salt, digest = hash_password(fresh)
+                users[name] = {**users.get(name, {}), "salt": salt, "hash": digest, "role": "admin", "status": "active", "createdAt": int(time.time())}
+                save_users(users)
+                audit({"kind": "admin", "op": "create-admin", "account": name})
+                return self._send(200, {"ok": True, "username": name})
             if action == "delete":
                 if target in users:
                     users.pop(target)

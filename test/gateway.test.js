@@ -6,10 +6,9 @@ import { test } from "node:test";
 
 /**
  * The client half of the authorisation gateway. A machine is the *admin* only if
- * it holds the admin token, a *guest* only with a device token, and neither file
- * ever applies to the other role. The role decides what the panel may show, so it
- * is worth pinning: a guest that looked like an admin would get a tab full of
- * buttons the gateway refuses anyway.
+ * it holds the admin token; otherwise its role comes from the signed-in account.
+ * The role decides what the panel may show, so it is worth pinning: a member that
+ * looked like an admin would get a tab full of buttons the gateway refuses anyway.
  */
 
 function withTempHome() {
@@ -40,7 +39,7 @@ test("with no token at all the machine is unpaired", async () => {
   }
 });
 
-test("an admin token makes the machine the admin, a device token makes it a guest", async () => {
+test("an admin token makes the machine the admin, a session makes it a member", async () => {
   const home = withTempHome();
   try {
     const state = path.join(home.dir, ".dsh", "spark-dash");
@@ -48,14 +47,14 @@ test("an admin token makes the machine the admin, a device token makes it a gues
     fs.writeFileSync(path.join(state, "admin.token"), "a".repeat(64));
     const gw = await freshGatewayModule();
     assert.equal(gw.gatewayConfig().mode, "admin");
-    fs.writeFileSync(path.join(state, "device.token"), "b".repeat(64));
-    assert.equal(gw.gatewayConfig().mode, "admin", "the admin token wins");
 
-    // a guest machine has only the device token
     fs.rmSync(path.join(state, "admin.token"));
     const guest = await freshGatewayModule();
-    assert.equal(guest.gatewayConfig().mode, "guest");
-    assert.equal(guest.gatewayConfig().device.length, 64);
+    assert.equal(guest.gatewayConfig().mode, "unpaired", "no token and no session");
+
+    guest.saveSession({ token: "c".repeat(64), username: "zhangsan", role: "member", expiresAt: Math.floor(Date.now() / 1000) + 3600 });
+    const signed = await freshGatewayModule();
+    assert.equal(signed.gatewayConfig().mode, "member", "the session carries the role");
   } finally {
     home.restore();
   }
@@ -75,7 +74,7 @@ test("the device identity is generated once and then reused", async () => {
   }
 });
 
-test("a machine with neither a session nor a device token may not read", async () => {
+test("a machine with no session may not read", async () => {
   const home = withTempHome();
   try {
     const gw = await freshGatewayModule();
