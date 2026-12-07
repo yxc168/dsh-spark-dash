@@ -10,6 +10,7 @@ import {
   planFromEnv,
   planFromRecipeFiles,
   planFromStartScript,
+  parseSmokeOutput,
 } from "../lib/deploy.js";
 
 /**
@@ -150,4 +151,44 @@ test("a recipe with no config at all still yields a plan object", async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/**
+ * The smoke output parser. The status code must be its own line: an earlier
+ * version put `%{http_code}` inside a curl `-w` format, so the code arrived glued
+ * to the JSON body and every deploy looked like a failure.
+ */
+test("a real completion is parsed from the code line plus the JSON body", () => {
+  const body = JSON.stringify({ choices: [{ message: { content: "  A model predicts text.  " } }] });
+  const parsed = parseSmokeOutput(`200\n${body}`);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.code, 200);
+  assert.equal(parsed.reply, "A model predicts text.");
+});
+
+test("a glued status code is reported as no code, not as success", () => {
+  const parsed = parseSmokeOutput('{"choices":[{"message":{"content":"hi"}}]}\n200');
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.code, null);
+  assert.match(parsed.error, /no HTTP code/);
+});
+
+test("a non-200 answer keeps its status and the server's message", () => {
+  const parsed = parseSmokeOutput('400\n{"error":{"message":"context too long"}}');
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.code, 400);
+  assert.match(parsed.error, /context too long/);
+});
+
+test("an empty reply is a failure even with a 200", () => {
+  const parsed = parseSmokeOutput('200\n{"choices":[{"message":{"content":"   "}}]}');
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.code, 200);
+  assert.match(parsed.error, /empty reply/);
+});
+
+test("a body that is not JSON fails instead of inventing a reply", () => {
+  const parsed = parseSmokeOutput("200\n<\!DOCTYPE html>");
+  assert.equal(parsed.ok, false);
+  assert.match(parsed.error, /not JSON/);
 });
