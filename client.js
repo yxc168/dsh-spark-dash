@@ -102,6 +102,8 @@ window.__ModuleLoader__.load({
       backdrop: {
         position: 'fixed',
         inset: 0,
+        // shell.overlay is click-through by design; an occupant opts back in.
+        pointerEvents: 'auto',
         zIndex: 60,
         display: 'flex',
         alignItems: 'center',
