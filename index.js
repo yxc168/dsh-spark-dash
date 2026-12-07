@@ -82,31 +82,71 @@ async function readSpark(host) {
  * Find the model endpoint that answers: the plugin's own entries first, then
  * the conventional ports on the Spark's LAN address.
  */
+/**
+ * Which URL actually answers, and with which model.
+ *
+ * Candidates are probed *in parallel* with a short timeout: a dead LAN address
+ * used to cost a full five seconds each, sequentially, which made opening the
+ * panel take twelve seconds whenever the Mac was away from home. The answer is
+ * cached briefly, because every tab asks for the status again.
+ */
+const endpointCache = new Map();
+const ENDPOINT_TTL_MS = 60_000;
+
 async function discoverEndpoint({ host, config, prefer }) {
+  const cacheKey = `${host?.alias ?? host?.host}:${prefer ?? ""}`;
+  const hit = endpointCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < ENDPOINT_TTL_MS) return hit.value;
+
   const isLan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(host?.host ?? ""));
   const lan = candidateEndpoints({ ...host, lanIp: host?.lanIp ?? host?.host }, config);
-  // Off the home LAN the LAN address is unreachable, so the box's own frp mapping
-  // is what will answer; on the LAN it is the other way round.
+  // Reading the box's frp mapping needs one SSH call; everything else is HTTP.
   const frp = await publicFrpEndpoints(host, config.llmPorts ?? [8888]).catch(() => []);
   const ordered = isLan ? [...lan, ...frp] : [...frp, ...lan];
-  const tried = [];
+  const candidates = [];
   for (const endpoint of ordered) {
-    if (!endpoint?.baseURL || tried.some((t) => t.baseURL === endpoint.baseURL)) continue;
-    tried.push(endpoint);
-    const probe = await probeModels(endpoint.baseURL, { apiKey: endpoint.apiKey, timeoutMs: 5000 });
-    if (probe.ok && probe.models.length > 0) {
-      const model = prefer && probe.models.some((m) => m.id === prefer) ? prefer : probe.models[0].id;
-      return {
-        ok: true,
-        baseURL: endpoint.baseURL,
-        model,
-        contextLength: probe.models.find((m) => m.id === model)?.contextLength ?? null,
-        models: probe.models.map((m) => m.id),
-        via: endpoint.label ?? "lan",
-      };
-    }
+    if (!endpoint?.baseURL) continue;
+    if (candidates.some((c) => c.baseURL === endpoint.baseURL)) continue;
+    candidates.push(endpoint);
   }
-  return { ok: false, error: `no model endpoint answered (tried ${tried.map((e) => e.baseURL).join(", ") || "none"})` };
+
+  // First answer wins: waiting for every candidate would mean waiting out the
+  // slowest dead address even though a good endpoint replied in 300 ms.
+  const winner = await new Promise((resolve) => {
+    let remaining = candidates.length;
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    if (remaining === 0) return settle(null);
+    for (const endpoint of candidates) {
+      probeModels(endpoint.baseURL, { apiKey: endpoint.apiKey, timeoutMs: 2500 })
+        .then((probe) => {
+          if (probe.ok && probe.models.length > 0) return settle({ endpoint, probe });
+          if (--remaining === 0) settle(null);
+        })
+        .catch(() => {
+          if (--remaining === 0) settle(null);
+        });
+    }
+  });
+  if (winner) {
+    const { endpoint, probe } = winner;
+    const model = prefer && probe.models.some((m) => m.id === prefer) ? prefer : probe.models[0].id;
+    const value = {
+      ok: true,
+      baseURL: endpoint.baseURL,
+      model,
+      contextLength: probe.models.find((m) => m.id === model)?.contextLength ?? null,
+      models: probe.models.map((m) => m.id),
+      via: endpoint.label ?? "lan",
+    };
+    endpointCache.set(cacheKey, { at: Date.now(), value });
+    return value;
+  }
+  return { ok: false, error: `no model endpoint answered (tried ${candidates.map((e) => e.baseURL).join(", ") || "none"})` };
 }
 
 function settings(config) {

@@ -822,6 +822,7 @@ window.__ModuleLoader__.load({
       const [servicesBusy, setServicesBusy] = useState(null);
       const [servicesError, setServicesError] = useState(null);
       const [servicesNote, setServicesNote] = useState(null);
+      const [caps, setCaps] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [dashError, setDashError] = useState(null);
       const [updateJob, setUpdateJob] = useState(null);
@@ -877,6 +878,21 @@ window.__ModuleLoader__.load({
           if (alive.current) setBusy(false);
         }
       }, [hostChoice]);
+
+      /** Capabilities cost an extra HTTP round trip, so they load with the tab that shows them. */
+      const loadCapabilities = useCallback(async () => {
+        if (caps) return;
+        try {
+          const res = await api('/spark-dash/api/capabilities', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host }),
+          });
+          if (alive.current && res?.ok) setCaps(res);
+        } catch {
+          /* the badges are a nicety; the tab still works without them */
+        }
+      }, [host, caps]);
 
       const loadDashboard = useCallback(async () => {
         try {
@@ -1148,7 +1164,7 @@ window.__ModuleLoader__.load({
               modelId: agentForm.modelId,
               context: Number(agentForm.context) || undefined,
               alias: agentForm.alias || undefined,
-              modalities: status?.capabilities?.modalities,
+              modalities: (caps ?? status?.capabilities)?.modalities,
             }),
           });
           setAgentResult(res);
@@ -1497,7 +1513,7 @@ window.__ModuleLoader__.load({
             'div',
             { style: { marginBottom: 10 } },
             h('span', { style: S.dim }, `${t('capabilities')}: `),
-            status?.capabilities ? h(CapBadges, { modalities: status.capabilities.modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
+            (caps ?? status?.capabilities) ? h(CapBadges, { modalities: (caps ?? status?.capabilities).modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
             h('div', { style: { ...S.dim, fontSize: 11, marginTop: 4 } }, t('capFromEngine'))
           ),
           h(
@@ -1751,6 +1767,7 @@ window.__ModuleLoader__.load({
                     if (id === 'models') void loadModels();
                     if (id === 'services') void loadServices();
                     if (id === 'overview') void loadDashboard();
+                    if (id === 'agents') void loadCapabilities();
                     if (id === 'overview') void load();
                   },
                 },
