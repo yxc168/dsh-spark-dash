@@ -9,10 +9,12 @@ import { BENCH } from './bench.js';
 import { MODELS } from './models.js';
 import { OVERVIEW } from './overview.js';
 import { SERVICES } from './services.js';
-import { SITES_TAB } from './sites.js';
 
-/** The rail, in order. `accounts` is reached from the account chip instead. */
-export const TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH, SITES_TAB];
+/**
+ * The rail, in order. `accounts` is reached from the account chip instead.
+ * Company sites are cards on the overview (REQ-004), so there is no site tab.
+ */
+export const TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH];
 
 /** Every addressable tab, including the one that has no rail entry. */
 export const ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));

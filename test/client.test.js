@@ -146,12 +146,25 @@ test("it registers the sidebar trigger and the overlay page", async () => {
   assert.deepEqual(injected, ["sidebar.footer.action", "shell.overlay", "shell.overlay"], "two seats plus the probe");
 });
 
-/** Render a recorded element until it is plain data, so runtime errors surface. */
+/**
+ * Render a recorded element until it is plain data, so runtime errors surface.
+ *
+ * Every component is expanded, not just the outermost one: a tab body is a
+ * component of its own now, so a shallow walk would stop at the element that
+ * merely *names* it and see none of the text it renders.
+ */
 function render(element, depth = 0) {
-  if (element == null || depth > 20) return element ?? null;
+  if (element == null || depth > 80) return element ?? null;
+  if (Array.isArray(element)) return element.map((child) => render(child, depth + 1));
+  if (typeof element !== "object") return element;
   const node = element;
   if (typeof node.type === "function") return render(node.type(node.props), depth + 1);
-  return node;
+  const children = Array.isArray(node.children) ? node.children : node.children == null ? [] : [node.children];
+  // createElement hands children through props too; keep one copy so a walk does
+  // not show the same subtree twice.
+  const props = { ...(node.props ?? {}) };
+  delete props.children;
+  return { type: node.type, props, children: children.map((child) => render(child, depth + 1)) };
 }
 
 function applyWith(reactStub) {
@@ -192,7 +205,10 @@ test("the permission table says what a member may see, and admin implies member"
   const source = sourceText();
   assert.match(source, /'tab\.models': \['admin'\]/, "model switching is the owner's job");
   assert.match(source, /'tab\.agents': \['member', 'admin'\]/, "a member can still write their agents");
-  assert.match(source, /'tab\.sites': \['member', 'admin'\]/, "the company sites tab is there");
+  // REQ-004: the sites stopped being a tab and became cards on the overview,
+  // where a colleague actually needs them once a day.
+  assert.doesNotMatch(source, /'tab\.sites'/, "there is no site tab to permit");
+  assert.match(source, /export function SitesSection/, "the site cards render as their own block");
   assert.match(source, /roles: gw\?\.mode === 'member' \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
   assert.match(source, /TABS\.filter\(\(entry\) => gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)/, "the tab rail is derived from the table");
@@ -573,12 +589,14 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.services.includes("vllm") || texts.services.includes("OCR"), "the services tab lists a service");
   assert.ok(texts.agents.includes("writeToAgent"), "the agents tab offers the write action");
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
-  assert.ok(texts.sites.includes("songshu"), "the sites tab lists the warehouses");
+  assert.ok(texts.overview.includes("songshu"), "the overview lists the warehouses");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
 
   // a member gets their own bill, not the owner's machine
   const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
   assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
+  assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
+  assert.ok(member.includes("songshu"), "and the company sites are cards there, not a tab");
   assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
   store.reset();
 });
@@ -590,7 +608,7 @@ test("every tab renders from store data with clean values", async () => {
  */
 test("each tab body lives in tabs/ and the page only assembles them", () => {
   const files = allTabs();
-  for (const id of ["overview", "models", "services", "agents", "bench", "sites", "account"]) {
+  for (const id of ["overview", "models", "services", "agents", "bench", "account", "sites"]) {
     assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
   }
   const root = path.join(import.meta.dirname, "..", "src", "client");
@@ -599,6 +617,7 @@ test("each tab body lives in tabs/ and the page only assembles them", () => {
   assert.match(panel, /from '\.\/tabs\/index\.js'/, "the page takes its tabs from the registry");
   const registry = fs.readFileSync(path.join(root, "tabs", "index.js"), "utf8");
   assert.match(registry, /export const TABS = \[/, "the rail order is declared once");
+  assert.doesNotMatch(registry, /SITES_TAB/, "the site tab is gone from the rail (REQ-004)");
   assert.match(registry, /export const ALL_TABS/, "every addressable tab is reachable by id");
 });
 

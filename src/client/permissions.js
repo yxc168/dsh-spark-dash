@@ -10,7 +10,6 @@ export const PERMISSIONS = {
   'tab.services': ['admin'],
   'tab.agents': ['member', 'admin'],
   'tab.bench': ['admin'],
-  'tab.sites': ['member', 'admin'],
   'action.agents.write': ['member', 'admin'],
   'action.site.open': ['member', 'admin'],
   'view.overview.metrics': ['admin'],

@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.25.0";
+  var BUNDLE = "0.26.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -1044,7 +1044,6 @@
     "tab.services": ["admin"],
     "tab.agents": ["member", "admin"],
     "tab.bench": ["admin"],
-    "tab.sites": ["member", "admin"],
     "action.agents.write": ["member", "admin"],
     "action.site.open": ["member", "admin"],
     "view.overview.metrics": ["admin"]
@@ -1839,12 +1838,11 @@
   };
 
   // src/client/tabs/agents.js
-  function AgentsBody({ ctx }) {
+  function AgentPick({ ctx }) {
     const { t, actions: actions2, viewer } = ctx;
     const agents = useSlice("agents");
     const models = useSlice("models").rows;
     const status = useSlice("status").row;
-    const section = sectionEl;
     const llm = models.filter((model) => model.kind !== "small");
     const baseURL = status?.endpoint?.baseURL ?? agents.form.baseURL;
     const writeModel = (model) => actions2.writeAgents("write", {
@@ -1855,62 +1853,72 @@
     return h(
       "div",
       null,
-      section(
-        t("agentsPick"),
-        h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
-        llm.length === 0 ? h(
+      h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
+      llm.length === 0 ? h(
+        "div",
+        null,
+        h("div", { style: S.dim }, t("modelsEmpty")),
+        h(
           "div",
-          null,
-          h("div", { style: S.dim }, t("modelsEmpty")),
-          h(
-            "div",
-            { style: { marginTop: 8 } },
-            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels() }, t("refresh"))
-          )
-        ) : h(
-          CardGrid,
-          null,
-          llm.map((model) => {
-            const name = model.servedModelName ?? model.id;
-            const usable = Boolean(model.running) && Boolean(baseURL);
-            return h(Card, {
-              key: model.id ?? name,
-              label: name,
-              accent: usable ? C.brand : null,
-              sub: h("span", { style: { color: model.running ? C.okc : C.dim } }, model.running ? t("runningNow") : t("notRunning")),
-              footer: h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn sd-btn-primary",
-                  style: S.primary,
-                  disabled: !usable || agents.busy != null,
-                  title: usable ? t("writeToAgent") : t("switchFirst"),
-                  onClick: () => void writeModel(model)
-                },
-                agents.busy === "write" ? t("writing") : t("writeToAgent")
-              )
-            });
-          })
-        ),
-        agents.result ? h(
-          "div",
-          {
-            style: {
-              marginTop: 10,
-              fontSize: 12,
-              color: (agents.result.results ?? []).some((row) => row.status === "error") ? C.bad : C.okc
-            }
-          },
-          (agents.result.results ?? []).map((row) => `${row.agent} ${row.status === "error" ? "\u2717" : row.status === "noop" ? "\xB7" : "\u2713"}`).join("   "),
-          (agents.result.results ?? []).some((row) => row.status === "error") ? h("span", { style: { ...S.dim, marginLeft: 8 } }, (agents.result.results ?? []).find((row) => row.status === "error")?.error ?? "") : null
-        ) : null,
-        viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("agentsAutoNote")) : null
+          { style: { marginTop: 8 } },
+          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels() }, t("refresh"))
+        )
+      ) : h(
+        CardGrid,
+        null,
+        llm.map((model) => {
+          const name = model.servedModelName ?? model.id;
+          const usable = Boolean(model.running) && Boolean(baseURL);
+          return h(Card, {
+            key: model.id ?? name,
+            label: name,
+            accent: usable ? C.brand : null,
+            sub: h("span", { style: { color: model.running ? C.okc : C.dim } }, model.running ? t("runningNow") : t("notRunning")),
+            footer: h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn sd-btn-primary",
+                style: S.primary,
+                disabled: !usable || agents.busy != null,
+                title: usable ? t("writeToAgent") : t("switchFirst"),
+                onClick: () => void writeModel(model)
+              },
+              agents.busy === "write" ? t("writing") : t("writeToAgent")
+            )
+          });
+        })
       ),
+      agents.result ? h(
+        "div",
+        {
+          style: {
+            marginTop: 10,
+            fontSize: 12,
+            color: (agents.result.results ?? []).some((row) => row.status === "error") ? C.bad : C.okc
+          }
+        },
+        (agents.result.results ?? []).map((row) => `${row.agent} ${row.status === "error" ? "\u2717" : row.status === "noop" ? "\xB7" : "\u2713"}`).join("   "),
+        (agents.result.results ?? []).some((row) => row.status === "error") ? h("span", { style: { ...S.dim, marginLeft: 8 } }, (agents.result.results ?? []).find((row) => row.status === "error")?.error ?? "") : null
+      ) : null,
+      viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("agentsAutoNote")) : null
+    );
+  }
+  function AgentsBody({ ctx }) {
+    const { t, actions: actions2 } = ctx;
+    const agents = useSlice("agents");
+    return h(
+      "div",
+      null,
+      sectionEl(t("agentsPick"), h(AgentPick, { ctx })),
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
-        h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.writeAgents("remove"), disabled: agents.busy != null }, t("rollback"))
+        h(
+          "button",
+          { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.writeAgents("remove"), disabled: agents.busy != null },
+          t("rollback")
+        )
       )
     );
   }
@@ -2177,6 +2185,30 @@
     render: (ctx) => h(ModelsBody, { ctx })
   };
 
+  // src/client/tabs/sites.js
+  var SITES = (t) => [
+    { key: "hf", name: t("siteHefei"), url: "https://songshu-hf.cangjiyuncang.cn" },
+    { key: "cs", name: t("siteChangsha"), url: "https://songshu.cangjiyuncang.cn" }
+  ];
+  function SiteCards({ t }) {
+    return h(
+      CardGrid,
+      null,
+      SITES(t).map(
+        (site) => h(Card, {
+          key: site.key,
+          label: site.name,
+          value: site.url.replace(/^https?:\/\//, ""),
+          sub: "\u2197",
+          onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
+        })
+      )
+    );
+  }
+  function SitesSection({ t }) {
+    return sectionEl(t("sites"), h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")), h(SiteCards, { t }));
+  }
+
   // src/client/tabs/overview.js
   function OverviewBody({ ctx }) {
     const { t, viewer } = ctx;
@@ -2191,7 +2223,15 @@
       unit: "tokens",
       sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin")
     });
-    if (viewer.member) return h(CardGrid, null, mine);
+    if (viewer.member) {
+      return h(
+        "div",
+        null,
+        section(t("tokensMine"), h(CardGrid, null, mine)),
+        section(t("agentsPick"), h(AgentPick, { ctx })),
+        h(SitesSection, { t })
+      );
+    }
     const agents = (status?.agents ?? []).filter((row) => row.configured);
     const endpoint = status?.endpoint;
     return h(
@@ -2262,7 +2302,8 @@
             })
           )
         )
-      )
+      ),
+      h(SitesSection, { t })
     );
   }
   var OVERVIEW = {
@@ -2389,48 +2430,8 @@
     render: (ctx) => h(ServicesBody, { ctx })
   };
 
-  // src/client/tabs/sites.js
-  var SITES = (t) => [
-    { key: "hf", name: t("siteHefei"), url: "https://songshu-hf.cangjiyuncang.cn" },
-    { key: "cs", name: t("siteChangsha"), url: "https://songshu.cangjiyuncang.cn" }
-  ];
-  function SitesBody({ ctx }) {
-    const { t } = ctx;
-    return h(
-      "div",
-      null,
-      sectionEl(
-        t("sites"),
-        h(
-          "div",
-          null,
-          h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("sitesHint")),
-          h(
-            CardGrid,
-            null,
-            SITES(t).map(
-              (site) => h(Card, {
-                key: site.key,
-                label: site.name,
-                value: site.url.replace(/^https?:\/\//, ""),
-                sub: "\u2197",
-                onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
-              })
-            )
-          )
-        )
-      )
-    );
-  }
-  var SITES_TAB = {
-    id: "sites",
-    needs: "tab.sites",
-    label: (t) => t("sites"),
-    render: (ctx) => h(SitesBody, { ctx })
-  };
-
   // src/client/tabs/index.js
-  var TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH, SITES_TAB];
+  var TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH];
   var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
 
   // src/client/panel.js

@@ -1,11 +1,16 @@
 /**
  * Overview: this account's tokens, the machine, the live dashboard, and what the
- * local agents currently point at. Members see only their own token count — the
- * machine details are the owner's business (and would 403 for them anyway).
+ * local agents currently point at.
+ *
+ * A member's home is three things — their own bill, the Write-to-agents picker,
+ * and the company sites (REQ-004: three pages became two). The machine details
+ * are the owner's business, and a member's token could not read them anyway.
  */
 import { bigNumber, h } from '../core.js';
 import { C, CardGrid, DashboardPanel, Kpi, S, kvRows, sectionEl } from '../ui.js';
 import { useSlice } from '../state.js';
+import { AgentPick } from './agents.js';
+import { SitesSection } from './sites.js';
 
 function OverviewBody({ ctx }) {
   const { t, viewer } = ctx;
@@ -24,9 +29,15 @@ function OverviewBody({ ctx }) {
       : t('tokensNeedLogin'),
   });
 
-  // A member's home is one card: their own bill. Everything else here is the
-  // owner's machine, and a member's token cannot read it.
-  if (viewer.member) return h(CardGrid, null, mine);
+  if (viewer.member) {
+    return h(
+      'div',
+      null,
+      section(t('tokensMine'), h(CardGrid, null, mine)),
+      section(t('agentsPick'), h(AgentPick, { ctx })),
+      h(SitesSection, { t })
+    );
+  }
 
   const agents = (status?.agents ?? []).filter((row) => row.configured);
   const endpoint = status?.endpoint;
@@ -105,7 +116,8 @@ function OverviewBody({ ctx }) {
               })
             )
           )
-    )
+    ),
+    h(SitesSection, { t })
   );
 }
 
