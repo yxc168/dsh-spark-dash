@@ -323,14 +323,18 @@ export function apply(ctx, config = {}) {
         const mem = value.memory ?? {};
         const llm = value.llm ?? {};
         const disk = (value.storage ?? [])[0] ?? {};
-        const tps = value.source === "sparkdash" && llm.decodeActive ? llm.generationTps : llm.perStreamTps ?? llm.generationTps;
+        // Idle engines publish 0 as the live rate; the single-stream ceiling is a
+        // different number and must be labelled as one, not shown as "current".
+        const rate = llm.decodeActive
+          ? `${llm.generationTps ?? "—"} tok/s (decoding)`
+          : `${llm.perStreamTps ?? llm.generationTps ?? "—"} tok/s (single-stream ceiling, idle)`;
         return text(
           [
             `Spark dashboard (${value.source === "sparkdash" ? "sparkDash snapshot" : "engine counters"})`,
             `  GPU      ${gpu.usagePct ?? "—"} % · ${gpu.temperatureC ?? "—"} °C · ${gpu.powerW ?? "—"} W${gpu.systemPowerW ? ` (system ${gpu.systemPowerW} W)` : ""}${gpu.throttle ? ` · throttled: ${gpu.throttle}` : ""}`,
             `  memory   ${mem.usedMb ? Math.round(mem.usedMb / 1024) : "—"} / ${mem.totalMb ? Math.round(mem.totalMb / 1024) : "—"} GB (${mem.percentage ?? "—"} %)${mem.oomRisk ? ` · OOM risk ${mem.oomRisk}` : ""}`,
             `  disk     ${disk.usedGb ?? "—"} / ${disk.totalGb ?? "—"} GB (${disk.percentage ?? "—"} %)`,
-            `  serving  ${llm.modelId ?? "—"} · ${tps ?? "—"} tok/s${llm.decodeActive ? " (decoding)" : ""} · slots ${llm.slotsActive ?? "—"}/${llm.slotsTotal ?? "—"} · queue ${llm.requestsRunning ?? "—"}`,
+            `  serving  ${llm.modelId ?? "—"} · ${rate} · slots ${llm.slotsActive ?? "—"}/${llm.slotsTotal ?? "—"} · queue ${llm.requestsRunning ?? "—"}`,
             `  context  ${llm.contextLength ? `${llm.contextLength} tokens` : "—"}${llm.ttftP95Seconds ? ` · TTFT p95 ${llm.ttftP95Seconds}s` : ""}`,
           ].join("\n")
         );
