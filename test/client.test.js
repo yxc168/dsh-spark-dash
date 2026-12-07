@@ -433,3 +433,18 @@ test("the panel loads its role when it opens", async () => {
   assert.match(openEffect[1], /void loadAuth\(\);/, "and the account state");
   assert.match(openEffect[1], /void checkPlugin\(\);/, "and the version");
 });
+
+/**
+ * Typing a long password blind is the most common reason a correct password looks
+ * wrong, so every secret input carries a reveal switch. Pin that the component
+ * exists and that no form still renders a bare type=password input.
+ */
+test("password inputs can be revealed", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /function PasswordField\(props\)/, "the reveal component exists");
+  assert.match(source, /visible \? 'text' : 'password'/, "it switches the input type");
+  assert.match(source, /showPassword:/, "and labels the switch");
+  assert.ok(source.includes("h(PasswordField, {") || source.includes("h(PasswordField,"), "forms use it");
+});

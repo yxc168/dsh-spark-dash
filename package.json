@@ -1,6 +1,6 @@
 {
   "name": "dsh-spark-dash",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Manage a DGX Spark from DeepSeek Harness: deploy a model from a GitHub recipe link, write its parameters into the local AI agents (DSH, ZCode, MiMo Desktop, Hermes), and benchmark 128K throughput.",
   "type": "module",
   "main": "index.js",

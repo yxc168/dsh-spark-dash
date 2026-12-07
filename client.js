@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.12.0';
+    const BUNDLE = '0.12.1';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -84,6 +84,8 @@ window.__ModuleLoader__.load({
         noSessions: 'no active session',
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
+        showPassword: 'Show',
+        hidePassword: 'Hide',
         createAdminHint: 'Only an admin can do this. The new account can administer invitations and accounts.',
         createdAdmin: 'admin account created',
         accounts: 'Accounts',
@@ -291,6 +293,8 @@ window.__ModuleLoader__.load({
         noSessions: '当前没有活动会话',
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
+        showPassword: '显示',
+        hidePassword: '隐藏',
         createAdminHint: '只有管理员能操作。新账号可以管理邀请码和其他账号。',
         createdAdmin: '管理员账号已创建',
         accounts: '账号列表',
@@ -905,6 +909,46 @@ window.__ModuleLoader__.load({
               )
             );
           })
+        )
+      );
+    }
+
+
+    /** A password input with a show/hide switch: typing a long secret blind is the
+     *  single most common cause of "the password is right but login fails". */
+    function PasswordField(props) {
+      const t = props?.t ?? ((key) => key);
+      const styles = props?.styles ?? S;
+      const [visible, setVisible] = useState(false);
+      return h(
+        'label',
+        { style: styles.field },
+        h('span', { style: styles.label }, props.label),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          h('input', {
+            type: visible ? 'text' : 'password',
+            value: props.value ?? '',
+            onChange: (event) => props.onChange(event.target.value),
+            className: 'sd-input',
+            style: { ...styles.input, flex: 1, minWidth: 0 },
+            spellCheck: false,
+            autoComplete: 'off',
+          }),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: { ...styles.btn, whiteSpace: 'nowrap', padding: '2px 8px' },
+              onClick: (event) => {
+                event.preventDefault();
+                setVisible(!visible);
+              },
+              title: visible ? t('hidePassword') : t('showPassword'),
+            },
+            visible ? t('hidePassword') : t('showPassword')
+          )
         )
       );
     }
@@ -2092,7 +2136,7 @@ window.__ModuleLoader__.load({
           ? null
           : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
         field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
-        field(t('password'), authForm.password, (value) => setAuthForm({ ...authForm, password: value }), 'password'),
+        h(PasswordField, { label: t('password'), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
         authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
         h(
           'div',
@@ -2151,8 +2195,8 @@ window.__ModuleLoader__.load({
         ? section(
             t('changePassword'),
             h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-              field(t('currentPassword'), pwForm.current, (value) => setPwForm({ ...pwForm, current: value }), 'password'),
-              field(t('newPassword'), pwForm.next, (value) => setPwForm({ ...pwForm, next: value }), 'password'),
+              h(PasswordField, { label: t('currentPassword'), value: pwForm.current, onChange: (value) => setPwForm({ ...pwForm, current: value }), t, styles: S }),
+              h(PasswordField, { label: t('newPassword'), value: pwForm.next, onChange: (value) => setPwForm({ ...pwForm, next: value }), t, styles: S }),
               h('button', { type: 'button', style: S.primary, onClick: () => void changeMyPassword() }, t('changePassword'))
             ),
             pwNote ? h('div', { style: { marginTop: 6, color: pwNote.tone === 'ok' ? C.okc : C.bad } }, pwNote.text) : null
@@ -2174,7 +2218,7 @@ window.__ModuleLoader__.load({
                 ? null
                 : field(t('inviteCode'), authForm.invite, (value) => setAuthForm({ ...authForm, invite: value.toUpperCase() })),
               field(t('username'), authForm.username, (value) => setAuthForm({ ...authForm, username: value })),
-              field(t('password'), authForm.password, (value) => setAuthForm({ ...authForm, password: value }), 'password'),
+              h(PasswordField, { label: t('password'), value: authForm.password, onChange: (value) => setAuthForm({ ...authForm, password: value }), t, styles: S }),
               authError ? h('div', { style: { ...S.err, marginBottom: 8 } }, authError) : null,
               h(
                 'div',
@@ -2269,7 +2313,7 @@ window.__ModuleLoader__.load({
             'div',
             { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
             field(t('username'), adminForm.username, (value) => setAdminForm({ ...adminForm, username: value })),
-            field(t('password'), adminForm.password, (value) => setAdminForm({ ...adminForm, password: value }), 'password'),
+            h(PasswordField, { label: t('password'), value: adminForm.password, onChange: (value) => setAdminForm({ ...adminForm, password: value }), t, styles: S }),
             h(
               'button',
               {
