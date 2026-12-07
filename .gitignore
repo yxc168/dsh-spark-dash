@@ -7,3 +7,6 @@ windows-wrapper/*.exe
 
 # archived installers (big, local only)
 windows-wrapper/archive/
+
+# installer payload: fetched from the channel at build time
+windows-wrapper/payload/plugin.tgz

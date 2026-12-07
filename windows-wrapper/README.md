@@ -31,14 +31,27 @@
 
 ## 安装包（自包含）
 
-`SparkDSH-Setup.exe` 由 Windows 侧封装，内含官方 DSH 安装包 + 插件 payload + `bootstrap.ps1`：
+`SparkDSH-Setup.exe` 内含官方 DSH 安装包 + 插件 payload + `bootstrap.ps1`（离线装插件，不下载）：
 
 - **零网络**：插件与 tgz 都在包里，装完即用；
 - **首次启动前**就创建 `profiles/desktop` 并注册插件（Electron 期望该目录已存在）；
 - 尊重 `DSH_HOME`；旧插件与 `package.json` 先备份；只补缺失的配置文件，不覆盖用户已有；
 - 装完写 `install.json` 标记并自检（bundles 含插件、`index.js` 存在）。
 
-⚠️ **它嵌入的是固定版本的插件**（当前 0.17.2），所以每发一版需要重打一次；已经装好的机器用面板「立即升级」或 `upgrade.ps1` 更新，不需要重装。
+⚠️ **它嵌入的是固定版本的插件**（当前 0.21.0），所以每发一版需要重打一次；已经装好的机器用面板「立即升级」或 `upgrade.ps1` 更新，不需要重装。
+
+### 重新打包（macOS 侧也能做）
+
+```bash
+cd windows-wrapper
+# 1) 插件 payload（就是发布通道里的同一个 tgz）
+curl -fsSL -o payload/plugin.tgz \
+  https://ai.cangjiyuncang.cn/spark-dash-dist/packages/dsh-spark-dash-<版本>.tgz
+# 2) 把 installer.offline.nsi 里的版本号与 OutFile 改成新版本，然后：
+NSISDIR=/tmp/nsis-compat makensis -V2 installer.offline.nsi
+```
+
+`/tmp/nsis-compat` 是给 Homebrew 版 NSIS 补的目录结构（见上文「编译」一节）。产出约 286 MB，用 7z 可核对包内 `payload/plugin.tgz` 的 sha256 与发布通道一致。
 
 ## 安装后自检
 
@@ -48,8 +61,8 @@
 ## 已发布的安装包
 
 ```
-https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新）
-https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.17.2.exe    （版本化）
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup.exe            （最新，内置插件 0.21.0）
+https://ai.cangjiyuncang.cn/spark-dash-dist/windows/SparkDSH-Setup-0.21.0.exe     （版本化）
 ```
 
 ## 发给同事怎么用
