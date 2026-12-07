@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.5.8';
+    const BUNDLE = '0.6.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
         error: 'Error',
         tabOverview: 'Overview',
         tabModels: 'Models',
+        tabServices: 'Small models',
         tabAgents: 'Agents',
         tabBench: '128K bench',
         tabDeploy: 'Deploy',
@@ -95,6 +96,30 @@ window.__ModuleLoader__.load({
         switchAsk: 'Switch?',
         switching: 'Switching… this stops the current engine',
         weights: 'weights',
+        addRecipe: 'Add a recipe',
+        addRecipeHint: 'Paste a GitHub recipe link, check it, then deploy.',
+        check: 'Check',
+        deploy: 'Deploy',
+        capabilities: 'Capabilities',
+        capText: 'text',
+        capImage: 'image',
+        capVideo: 'video',
+        capAudio: 'audio',
+        capPdf: 'pdf',
+        capUnknown: 'the engine did not declare any',
+        capFromEngine: 'read from the model itself, not typed by hand',
+        remove: 'Delete',
+        removeAsk: 'Delete this model?',
+        removePlanTitle: 'This will remove',
+        removeConfirm: 'Delete everything',
+        removing: 'Deleting…',
+        removeDone: 'Deleted and verified',
+        servicesEmpty: 'No small-model service found on this Spark.',
+        servicesHint: 'OCR, ASR and embedding services that are not chat recipes — start, stop or delete them here.',
+        start: 'Start',
+        stop: 'Stop',
+        stopped: 'stopped',
+        runningState: 'running',
         hostStale: 'Host module {{host}} is older than this page ({{page}}) — quit and reopen DeepSeek Harness to load the new logic.',
       },
       zh: {
@@ -106,6 +131,7 @@ window.__ModuleLoader__.load({
         error: '错误',
         tabOverview: '概览',
         tabModels: '模型',
+        tabServices: '小模型',
         tabAgents: 'Agent',
         tabBench: '128K 基准',
         tabDeploy: '部署',
@@ -169,6 +195,30 @@ window.__ModuleLoader__.load({
         switchAsk: '确认切换？',
         switching: '切换中… 会停掉当前引擎',
         weights: '权重',
+        addRecipe: '添加配方',
+        addRecipeHint: '粘贴 GitHub 配方链接，先检查再部署。',
+        check: '检查',
+        deploy: '部署',
+        capabilities: '能力',
+        capText: '文本',
+        capImage: '图片',
+        capVideo: '视频',
+        capAudio: '音频',
+        capPdf: 'PDF',
+        capUnknown: '引擎没有声明',
+        capFromEngine: '由模型自己声明，不需要你填写',
+        remove: '删除',
+        removeAsk: '删除这个模型？',
+        removePlanTitle: '将要删除',
+        removeConfirm: '确认全部删除',
+        removing: '删除中…',
+        removeDone: '已删除并验证',
+        servicesEmpty: '这台 spark 上没有发现小模型服务。',
+        servicesHint: 'OCR / ASR / 向量等非对话服务 —— 在这里启动、停止或删除。',
+        start: '启动',
+        stop: '停止',
+        stopped: '已停止',
+        runningState: '运行中',
         hostStale: 'Host 模块是 {{host}}，本页是 {{page}} —— 完全退出（Cmd+Q）再打开 DeepSeek Harness 才会加载新逻辑。',
       },
     };
@@ -308,8 +358,21 @@ window.__ModuleLoader__.load({
     }
 
 
+    /** Capability badges, straight from the engine's own declaration. */
+    function CapBadges({ modalities, t }) {
+      if (!modalities) return null;
+      const order = [['image', t('capImage')], ['video', t('capVideo')], ['audio', t('capAudio')], ['pdf', t('capPdf')]];
+      const on = order.filter(([key]) => modalities[key]);
+      return h(
+        'span',
+        { style: { display: 'inline-flex', gap: 4, marginLeft: 6, flexWrap: 'wrap' } },
+        h('span', { style: S.pill(C.dim) }, t('capText')),
+        ...on.map(([key, label]) => h('span', { key, style: S.pill(C.brand) }, label))
+      );
+    }
+
     /** The model table. Its own component so a test can render it with fixtures. */
-    function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch }) {
+    function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, delAsk, onDelete, capsOf }) {
       return h(
         'table',
         { style: S.table },
@@ -320,13 +383,14 @@ window.__ModuleLoader__.load({
           models.map((model) => {
             const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
             const label = model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
+            const caps = capsOf ? capsOf(model) : null;
             return h(
               'tr',
               { key: model.id },
               h(
                 'td',
                 { style: S.td },
-                h('div', { style: S.mono }, model.servedModelName || model.id),
+                h('div', { style: S.mono }, model.servedModelName || model.id, caps ? h(CapBadges, { modalities: caps, t }) : null),
                 h(
                   'div',
                   { style: { ...S.dim, fontSize: 11 } },
@@ -345,13 +409,23 @@ window.__ModuleLoader__.load({
                       'button',
                       {
                         type: 'button',
-                        style: S.btn,
+                        style: { ...S.btn, marginRight: 6 },
                         disabled: busy,
                         onClick: () => (switchAsk === model.id ? void onSwitch(model) : setSwitchAsk(model.id)),
                       },
                       switchAsk === model.id ? t('switchAsk') : t('switch')
                     )
-                  : null
+                  : null,
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    style: S.btn,
+                    disabled: busy,
+                    onClick: () => void onDelete(model),
+                  },
+                  delAsk === model.id ? t('removeAsk') : t('remove')
+                )
               )
             );
           })
@@ -402,6 +476,13 @@ window.__ModuleLoader__.load({
       const [modelsError, setModelsError] = useState(null);
       const [switchAsk, setSwitchAsk] = useState(null);
       const [switchJob, setSwitchJob] = useState(null);
+
+      const [services, setServices] = useState([]);
+      const [servicesBusy, setServicesBusy] = useState(null);
+      const [servicesError, setServicesError] = useState(null);
+      const [delAsk, setDelAsk] = useState(null);
+      const [delPlan, setDelPlan] = useState(null);
+      const [delJob, setDelJob] = useState(null);
 
       const [deployUrl, setDeployUrl] = useState('');
       const [plan, setPlan] = useState(null);
@@ -514,6 +595,73 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const loadServices = useCallback(async () => {
+        setServicesBusy('load');
+        setServicesError(null);
+        try {
+          const q = host ? `?host=${encodeURIComponent(host)}` : '';
+          const res = await api(`/spark-dash/api/services${q}`);
+          if (!alive.current) return;
+          setServices(res.services ?? []);
+          if (!res.ok && res.error) setServicesError(res.error);
+        } catch (e) {
+          if (alive.current) setServicesError(e?.message ?? String(e));
+        } finally {
+          if (alive.current) setServicesBusy(null);
+        }
+      }, [host]);
+
+      const serviceAct = async (service, action) => {
+        setServicesBusy(`${service.id}:${action}`);
+        setServicesError(null);
+        try {
+          const res = await api('/spark-dash/api/services/action', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, service, action }),
+          });
+          if (!res.ok) setServicesError(res.error ?? res.detail ?? 'action failed');
+          await loadServices();
+        } catch (e) {
+          setServicesError(e?.message ?? String(e));
+        } finally {
+          setServicesBusy(null);
+        }
+      };
+
+      const askDelete = async (model) => {
+        setDelAsk(model.id);
+        setDelPlan(null);
+        setDelJob(null);
+        try {
+          const res = await api('/spark-dash/api/delete/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, model }),
+          });
+          setDelPlan(res);
+          if (!res.ok) setModelsError(res.error ?? 'cannot inspect this model');
+        } catch (e) {
+          setModelsError(e?.message ?? String(e));
+        }
+      };
+
+      const doDelete = async (model) => {
+        setDelJob({ state: 'running', stages: [] });
+        try {
+          const res = await api('/spark-dash/api/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host, model }),
+          });
+          if (res.job) setDelJob(res.job);
+          if (!res.ok && res.error) setModelsError(res.error);
+        } catch (e) {
+          setModelsError(e?.message ?? String(e));
+          setDelJob(null);
+        }
+      };
+
       const loadHistory = useCallback(async () => {
         try {
           const res = await api('/spark-dash/api/bench');
@@ -589,6 +737,7 @@ window.__ModuleLoader__.load({
               modelId: agentForm.modelId,
               context: Number(agentForm.context) || undefined,
               alias: agentForm.alias || undefined,
+              modalities: status?.capabilities?.modalities,
             }),
           });
           setAgentResult(res);
@@ -765,6 +914,46 @@ window.__ModuleLoader__.load({
         'div',
         null,
         section(
+          t('addRecipe'),
+          h('div', { style: { ...S.dim, marginBottom: 8 } }, t('addRecipeHint')),
+          field(t('deployURL'), deployUrl, setDeployUrl),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('check')),
+            h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deploy'))
+          ),
+          plan
+            ? h(
+                'div',
+                { style: { marginTop: 10 } },
+                plan.ok
+                  ? kv([
+                      [t('model'), plan.plan?.model],
+                      [t('image'), plan.plan?.image],
+                      ['served', plan.plan?.servedModelName],
+                      [t('portHint'), plan.plan?.port ? String(plan.plan.port) : null],
+                    ])
+                  : h('div', { style: S.err }, plan.error ?? t('error'))
+              )
+            : null,
+          job
+            ? h(
+                'div',
+                { style: { marginTop: 10 } },
+                h(
+                  'div',
+                  { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 } },
+                  h('span', { style: { ...S.dot(job.state !== 'failed'), background: job.state === 'running' ? C.warn : job.state === 'done' ? C.okc : C.bad } }),
+                  h('span', { style: S.mono }, `${job.state}${job.error ? ` · ${job.error}` : ''}`)
+                ),
+                (job.stages ?? []).map((stage, index) =>
+                  h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+                )
+              )
+            : null
+        ),
+        section(
           t('tabModels'),
           h('div', { style: { ...S.dim, marginBottom: 10 } }, t('modelsHint')),
           modelsError ? h('div', { style: S.err }, `${t('error')}: ${modelsError}`) : null,
@@ -781,8 +970,62 @@ window.__ModuleLoader__.load({
                     h('button', { type: 'button', style: S.btn, onClick: () => void loadModels(), disabled: modelsBusy }, t('refresh'))
                   )
                 )
-              : h(ModelRows, { models, t, switchAsk, setSwitchAsk, busy: switchJob?.state === 'running', onSwitch: doSwitch })
+              : h(ModelRows, {
+                  models,
+                  t,
+                  switchAsk,
+                  setSwitchAsk,
+                  busy: switchJob?.state === 'running' || delJob?.state === 'running',
+                  onSwitch: doSwitch,
+                  delAsk,
+                  onDelete: askDelete,
+                  capsOf: (model) => (status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null),
+                })
         ),
+        delPlan && delPlan.ok
+          ? section(
+              t('removePlanTitle'),
+              h('div', { style: { ...S.dim, marginBottom: 6 } }, `${delPlan.model?.servedModelName ?? delPlan.model?.id ?? ''} · ${delPlan.model?.dir ?? ''}`),
+              h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, ['', 'target', t('result')].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  (delPlan.targets ?? []).map((target) =>
+                    h(
+                      'tr',
+                      { key: target.kind },
+                      h('td', { style: S.td }, h('span', { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t('removeConfirm') : t('switch'))),
+                      h('td', { style: S.td }, h('div', { style: S.mono }, target.label), h('div', { style: { ...S.dim, fontSize: 11 } }, target.kind)),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, target.detail))
+                    )
+                  )
+                )
+              ),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 8, marginTop: 10 } },
+                h(
+                  'button',
+                  { type: 'button', style: { ...S.primary, background: C.bad }, disabled: delJob?.state === 'running', onClick: () => void doDelete(models.find((m) => m.id === delAsk) ?? {}) },
+                  delJob?.state === 'running' ? t('removing') : t('removeConfirm')
+                ),
+                h('button', { type: 'button', style: S.btn, onClick: () => { setDelPlan(null); setDelAsk(null); setDelJob(null); } }, t('close'))
+              ),
+              delJob
+                ? h(
+                    'div',
+                    { style: { marginTop: 8 } },
+                    h('div', { style: S.mono }, `${delJob.state}${delJob.error ? ` · ${delJob.error}` : ''}`),
+                    (delJob.stages ?? []).map((stage, index) =>
+                      h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 200)))
+                    )
+                  )
+                : null
+            )
+          : null,
         modelsDebug
           ? h('div', { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: 'anywhere' } }, modelsDebug)
           : null,
@@ -807,6 +1050,13 @@ window.__ModuleLoader__.load({
         null,
         section(
           t('target'),
+          h(
+            'div',
+            { style: { marginBottom: 10 } },
+            h('span', { style: S.dim }, `${t('capabilities')}: `),
+            status?.capabilities ? h(CapBadges, { modalities: status.capabilities.modalities, t }) : h('span', { style: S.dim }, t('capUnknown')),
+            h('div', { style: { ...S.dim, fontSize: 11, marginTop: 4 } }, t('capFromEngine'))
+          ),
           h(
             'div',
             null,
@@ -898,61 +1148,59 @@ window.__ModuleLoader__.load({
           : null
       );
 
-      const deployTab = h(
+      const servicesTab = h(
         'div',
         null,
         section(
-          t('tabDeploy'),
-          h(
-            'div',
-            null,
-            field(t('deployURL'), deployUrl, setDeployUrl),
-            h(
-              'div',
-              { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
-              h('button', { type: 'button', style: S.btn, onClick: () => void checkPlan(), disabled: planBusy || !deployUrl.trim() }, planBusy ? t('deployChecking') : t('deployCheck')),
-              h('button', { type: 'button', style: S.primary, onClick: () => void startDeploy(), disabled: jobBusy || !deployUrl.trim() }, jobBusy ? t('deployRunning') : t('deployStart'))
-            ),
-            h('div', { style: S.dim }, t('deployHint'))
-          )
-        ),
-        plan
-          ? section(
-              t('deployPlan'),
-              plan.ok
-                ? kv([
-                    [t('model'), plan.plan?.model],
-                    [t('image'), plan.plan?.image],
-                    ['served', plan.plan?.servedModelName],
-                    [t('context'), plan.plan?.contextLength ? String(plan.plan.contextLength) : null],
-                    [t('portHint'), plan.plan?.port ? String(plan.plan.port) : null],
-                  ])
-                : h('div', { style: S.err }, plan.error ?? t('error')),
-              (plan.stages ?? []).length > 0
-                ? h(
-                    'div',
-                    { style: { marginTop: 8 } },
-                    (plan.stages ?? []).map((stage, index) =>
-                      h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+          t('tabServices'),
+          h('div', { style: { ...S.dim, marginBottom: 10 } }, t('servicesHint')),
+          servicesError ? h('div', { style: S.err }, `${t('error')}: ${servicesError}`) : null,
+          services.length === 0
+            ? h('div', { style: S.dim }, t('servicesEmpty'))
+            : h(
+                'table',
+                { style: S.table },
+                h('thead', null, h('tr', null, [t('model'), t('portHint'), 'image', ''].map((label) => h('th', { key: label, style: S.th }, label)))),
+                h(
+                  'tbody',
+                  null,
+                  services.map((service) =>
+                    h(
+                      'tr',
+                      { key: service.id },
+                      h(
+                        'td',
+                        { style: S.td },
+                        h('div', { style: S.mono }, service.name),
+                        h('div', { style: { ...S.dim, fontSize: 11 } }, service.dir || service.containerName || '')
+                      ),
+                      h('td', { style: S.td }, h('span', { style: S.mono }, service.ports || '—')),
+                      h('td', { style: S.td }, h('span', { style: S.dim }, service.image || '—')),
+                      h(
+                        'td',
+                        { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('span', { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t('runningState') : t('stopped')),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            style: { ...S.btn, marginRight: 6 },
+                            disabled: servicesBusy != null,
+                            onClick: () => void serviceAct(service, service.running ? 'stop' : 'start'),
+                          },
+                          service.running ? t('stop') : t('start')
+                        ),
+                        h(
+                          'button',
+                          { type: 'button', style: S.btn, disabled: servicesBusy != null, onClick: () => void serviceAct(service, 'delete') },
+                          t('remove')
+                        )
+                      )
                     )
                   )
-                : null
-            )
-          : null,
-        job
-          ? section(
-              t('deployStages'),
-              h(
-                'div',
-                { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
-                h('span', { style: h_dot(job.state) }),
-                h('span', { style: S.mono }, `${job.state}${job.error ? ` · ${job.error}` : ''}`)
-              ),
-              (job.stages ?? []).map((stage, index) =>
-                h('div', { key: `${stage.name}-${index}`, style: S.row }, h('span', { style: S.mono }, `${stage.ok ? 'ok' : 'FAIL'} ${stage.name}`), h('span', { style: S.dim }, String(stage.detail ?? '').slice(0, 160)))
+                )
               )
-            )
-          : h('div', { style: S.dim }, t('noJob'))
+        )
       );
 
       function h_dot(state) {
@@ -960,7 +1208,15 @@ window.__ModuleLoader__.load({
       }
 
       const body =
-        tab === 'overview' ? overview : tab === 'models' ? modelsTab : tab === 'agents' ? agentsTab : tab === 'bench' ? benchTab : deployTab;
+        tab === 'overview'
+          ? overview
+          : tab === 'models'
+            ? modelsTab
+            : tab === 'services'
+              ? servicesTab
+              : tab === 'agents'
+                ? agentsTab
+                : benchTab;
 
       return h(
         'div',
@@ -996,9 +1252,9 @@ window.__ModuleLoader__.load({
             [
               ['overview', t('tabOverview')],
               ['models', t('tabModels')],
+              ['services', t('tabServices')],
               ['agents', t('tabAgents')],
               ['bench', t('tabBench')],
-              ['deploy', t('tabDeploy')],
             ].map(([id, label]) =>
               h(
                 'button',
@@ -1011,6 +1267,7 @@ window.__ModuleLoader__.load({
                     // A tab that shows live machine state re-reads it on entry, so
                     // opening it never shows what the last visit saw.
                     if (id === 'models') void loadModels();
+                    if (id === 'services') void loadServices();
                     if (id === 'overview') void load();
                   },
                 },

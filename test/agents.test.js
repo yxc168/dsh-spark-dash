@@ -357,3 +357,84 @@ test("writing the same model twice stays clean", () => {
     fs.rmSync(fx.home, { recursive: true, force: true });
   }
 });
+
+/**
+ * Capabilities come from the model, not from the user. Each agent expresses them
+ * differently, so each expression is checked against what that agent actually
+ * reads: DSH's `input` list, ZCode's `inputFormat` flags, MiMo's `modalities.input`,
+ * Hermes' per-model `supports_vision`.
+ */
+test("declared capabilities reach every agent in its own shape", () => {
+  const fx = buildHome();
+  try {
+    const out = writeAgents({ ...PAYLOAD, home: fx.home, modalities: { text: true, image: true, video: true, audio: false, pdf: true } });
+    assert.equal(out.ok, true, JSON.stringify(out.results, null, 2));
+
+    const dsh = read(fx.dsh);
+    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"), dsh.lastIndexOf("reasoningEfforts:"));
+    assert.match(inputBlock, /- text/);
+    assert.match(inputBlock, /- image/);
+    assert.match(inputBlock, /- video/);
+    assert.ok(!inputBlock.includes("- audio"), "audio was not declared");
+
+    const zcodeRules = JSON.parse(read(fx.zcodeRules));
+    const rule = zcodeRules.config.modelConfigRules.providerModelRules.at(-1);
+    assert.deepEqual(rule.config.properties.inputFormat, { supportsImage: true, supportsVideo: true, supportsPdf: true });
+
+    const mimo = JSON.parse(read(fx.mimo));
+    assert.deepEqual(mimo.provider["dgx-spark-local"].models[PAYLOAD.modelId].modalities.input, ["text", "image", "video"]);
+
+    assert.match(read(fx.hermes), /supports_vision: true/);
+    assert.match(read(fx.hermes), /supports_video: true/);
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("a text-only model declares no image support anywhere", () => {
+  const fx = buildHome();
+  try {
+    writeAgents({ ...PAYLOAD, home: fx.home, modalities: { text: true } });
+    const dsh = read(fx.dsh);
+    const inputBlock = dsh.slice(dsh.lastIndexOf("input:"), dsh.lastIndexOf("reasoningEfforts:"));
+    assert.match(inputBlock, /- text/);
+    assert.ok(!inputBlock.includes("- image"));
+    assert.match(read(fx.hermes), /supports_vision: false/);
+    const zcodeRules = JSON.parse(read(fx.zcodeRules));
+    assert.deepEqual(zcodeRules.config.modelConfigRules.providerModelRules.at(-1).config.properties.inputFormat, {
+      supportsImage: false,
+      supportsVideo: false,
+      supportsPdf: false,
+    });
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
+test("the single local provider is replaceable even with no template left", () => {
+  // The only custom provider is the one being replaced: there is nothing to clone.
+  const fx = buildHome();
+  try {
+    fs.writeFileSync(fx.zcode, JSON.stringify({ provider: { only: { name: "旧的本机", kind: "openai-compatible", options: { baseURL: PAYLOAD.baseURL }, models: { "old-local-model": { name: "Old" } } } } }));
+    fs.writeFileSync(
+      fx.zcodeRules,
+      JSON.stringify({
+        config: {
+          providerConfigRules: {
+            providerRules: [{ providerId: "p", providerName: "旧的本机", config: { api: { type: "openai-chat-completions", baseUrl: PAYLOAD.baseURL }, personalModelIds: ["old-local-model"], modelOrder: ["old-local-model"] } }],
+          },
+          modelConfigRules: {
+            providerModelRules: [{ modelId: "old-local-model", providerId: "p", config: { properties: { contextWindow: 8000 } } }],
+          },
+        },
+      })
+    );
+    const out = writeAgents({ ...PAYLOAD, agents: ["zcode"], home: fx.home });
+    assert.equal(out.ok, true, JSON.stringify(out.results, null, 2));
+    assert.equal(out.results[0].status, "written");
+    const providers = Object.values(JSON.parse(read(fx.zcode)).provider);
+    assert.equal(providers.filter((p) => p.name === "dgx spark (local)").length, 1);
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});

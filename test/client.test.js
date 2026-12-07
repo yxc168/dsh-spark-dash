@@ -134,7 +134,7 @@ test("the page renders nothing while closed and its tabs while open", async () =
   const tree = render(pageOpen.component({ t: (key) => key }));
   assert.ok(tree, "open page renders a sheet");
   const text = JSON.stringify(tree);
-  for (const key of ["tabOverview", "tabModels", "tabAgents", "tabBench", "tabDeploy"]) {
+  for (const key of ["tabOverview", "tabModels", "tabServices", "tabAgents", "tabBench"]) {
     assert.ok(text.includes(key), `open page shows the ${key} tab`);
   }
 });

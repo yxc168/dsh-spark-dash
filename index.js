@@ -16,6 +16,7 @@ import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
+import { probeCapabilities } from "./lib/manage.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
 import { candidateEndpoints, probeHost, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
@@ -419,6 +420,10 @@ export function apply(ctx, config = {}) {
           ok: { type: "boolean" },
           baseURL: { type: "string" },
           modelId: { type: "string" },
+          modalities: {
+            type: "object",
+            properties: { text: { type: "boolean" }, image: { type: "boolean" }, video: { type: "boolean" }, audio: { type: "boolean" }, pdf: { type: "boolean" } },
+          },
           results: {
             type: "array",
             items: {
@@ -439,6 +444,11 @@ export function apply(ctx, config = {}) {
       render: (_args, value) => {
         const target = [value.baseURL, value.modelId].filter(Boolean).join(" · ");
         const lines = [`${value.ok ? "ok" : "FAILED"}${target ? ` · ${target}` : " · (current state only)"}`];
+        const caps = value.modalities;
+        if (caps) {
+          const on = ["image", "video", "audio", "pdf"].filter((k) => caps[k]);
+          lines.push(`  capabilities (from the engine): ${on.length ? on.join(", ") : "text only"}`);
+        }
         for (const row of value.results ?? []) {
           lines.push(`  ${row.agent}: ${row.status}${row.reason ? ` (${row.reason})` : ""}${row.error ? ` — ${row.error}` : ""} · entries ${row.localEntries} · residue ${row.residue}`);
         }
@@ -459,7 +469,10 @@ export function apply(ctx, config = {}) {
         modelId = modelId || found.model;
       }
       const agents = Array.isArray(args?.agents) && args.agents.length > 0 ? args.agents : cfg.agents;
+      // The agents declare what the model accepts, read from the engine itself.
+      const caps = await probeCapabilities(baseURL || "http://127.0.0.1:1/v1", modelId || "unknown");
       const out = writeAgents({
+        modalities: caps.ok ? caps.modalities : undefined,
         baseURL: baseURL || "http://127.0.0.1:1/v1",
         modelId: modelId || "unknown",
         alias: args?.alias,
@@ -473,6 +486,7 @@ export function apply(ctx, config = {}) {
         ok: out.ok,
         baseURL: baseURL ?? "",
         modelId: modelId ?? "",
+        modalities: caps.ok ? caps.modalities : null,
         results: out.results.map((row) => ({
           agent: row.agent,
           status: row.status,
