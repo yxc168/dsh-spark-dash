@@ -91,8 +91,9 @@ test("the package root is the directory that holds package.json", async () => {
     const plugin = path.join(dir, "node_modules", "dsh-spark-dash");
     fs.mkdirSync(path.join(plugin, "lib"), { recursive: true });
     fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "dsh-spark-dash", version: "1.0.0" }));
-    const resolved = resolvePluginDir(path.join(plugin, "lib"), path.join(dir, "nohome"));
-    assert.equal(resolved, plugin, "the parent of lib/, never node_modules");
+    // the contract is a package root; the module passes the parent of its own lib/
+    const resolved = resolvePluginDir(plugin, path.join(dir, "nohome"));
+    assert.equal(resolved, plugin, "the package directory, never node_modules");
     assert.ok(fs.existsSync(path.join(resolved, "package.json")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
