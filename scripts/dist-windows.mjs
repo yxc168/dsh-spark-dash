@@ -35,7 +35,14 @@ try {
   const stage = path.join(work, `SparkDSH-Windows-${version}`);
   fs.mkdirSync(stage, { recursive: true });
   for (const file of ["install-plugin.ps1", "install.cmd", "README.txt"]) {
-    fs.copyFileSync(path.join(ROOT, "scripts", "windows", file), path.join(stage, file));
+    const bytes = fs.readFileSync(path.join(ROOT, "scripts", "windows", file), "utf8");
+    // Windows PowerShell 5.1 reads a BOM-less .ps1 as ANSI, which mangles the
+    // Chinese messages (and can break parsing); a UTF-8 BOM makes it read UTF-8.
+    if (file.endsWith(".ps1")) {
+      fs.writeFileSync(path.join(stage, file), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(bytes, "utf8")]));
+    } else {
+      fs.writeFileSync(path.join(stage, file), bytes, "utf8");
+    }
   }
   fs.copyFileSync(tgz, path.join(stage, `dsh-spark-dash-${version}.tgz`));
 
