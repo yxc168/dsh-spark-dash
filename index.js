@@ -18,7 +18,7 @@ import { createPanelApi } from "./lib/panelApi.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
 import { deployFromGithub } from "./lib/deploy.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
-import { candidateEndpoints, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
+import { candidateEndpoints, probeHost, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
 
 export const name = "spark-dash";
 
@@ -493,7 +493,7 @@ export function apply(ctx, config = {}) {
   ctx.inject(["webServer"], (webCtx) => {
     const register = createPanelApi({
       cfg,
-      deps: { resolveHost, readSpark, discoverEndpoint, version: pluginVersion },
+      deps: { resolveHost, probeHost, readSpark, discoverEndpoint, version: pluginVersion },
     });
     const disposers = register(webCtx.webServer);
     return () => {

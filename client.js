@@ -388,7 +388,9 @@ window.__ModuleLoader__.load({
         setModelsBusy(true);
         setModelsError(null);
         try {
-          const q = hostChoice ? `?host=${encodeURIComponent(hostChoice)}` : '';
+          // Use the host the status view resolved, not the raw choice: without an
+          // explicit pick the default could be an unreachable LAN address.
+          const q = host ? `?host=${encodeURIComponent(host)}` : '';
           const res = await api(`/spark-dash/api/models${q}`);
           if (!alive.current) return;
           setModels(res.models ?? []);
@@ -398,7 +400,7 @@ window.__ModuleLoader__.load({
         } finally {
           if (alive.current) setModelsBusy(false);
         }
-      }, [hostChoice]);
+      }, [host]);
 
       const doSwitch = async (model) => {
         setSwitchAsk(null);
@@ -408,7 +410,7 @@ window.__ModuleLoader__.load({
           const res = await api('/spark-dash/api/switch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ host: hostChoice, id: model.id, model }),
+            body: JSON.stringify({ host, id: model.id, model }),
           });
           if (res.job) setSwitchJob(res.job);
           if (!res.ok && res.error) setModelsError(res.error);
@@ -935,7 +937,24 @@ window.__ModuleLoader__.load({
               ['agents', t('tabAgents')],
               ['bench', t('tabBench')],
               ['deploy', t('tabDeploy')],
-            ].map(([id, label]) => h('button', { key: id, type: 'button', style: S.tab(tab === id), onClick: () => setTab(id) }, label))
+            ].map(([id, label]) =>
+              h(
+                'button',
+                {
+                  key: id,
+                  type: 'button',
+                  style: S.tab(tab === id),
+                  onClick: () => {
+                    setTab(id);
+                    // A tab that shows live machine state re-reads it on entry, so
+                    // opening it never shows what the last visit saw.
+                    if (id === 'models') void loadModels();
+                    if (id === 'overview') void load();
+                  },
+                },
+                label
+              )
+            )
           ),
           h(
             'div',
