@@ -357,3 +357,18 @@ test("a dashboard with no data yet shows a state, not a broken tree", async () =
   const tree = render(mod.__internals.DashboardPanel({ data: null, error: "boom", t: (key) => key }));
   assert.ok(JSON.stringify(tree).includes("boom"));
 });
+
+/**
+ * The version bar was once built and then dropped: the expression was inserted as
+ * a statement, so nothing rendered and the update button never appeared anywhere.
+ * A computed-but-unrendered element is invisible to every other test, so pin the
+ * two facts that matter — it is built, and it is placed in the rendered tree.
+ */
+test("the version bar is rendered, not merely computed", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /const pluginSection = h\(/, "the bar must be built");
+  assert.match(source, /pluginSection,\s*\n\s*status\?\.version/, "and placed inside the body");
+  assert.doesNotMatch(source, /bodyWithUpdate/, "the body must not be rendered twice");
+});

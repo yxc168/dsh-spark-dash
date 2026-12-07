@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.10.11';
+    const BUNDLE = '0.10.12';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -2029,6 +2029,61 @@ window.__ModuleLoader__.load({
         )
       );
 
+      // Always visible under the tabs: the version line is the only way a user
+      // learns that a newer plugin exists, so it must not hide inside one tab.
+      const pluginSection = h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            padding: '6px 10px',
+            marginBottom: 10,
+            borderRadius: 8,
+            border: `1px solid ${pluginInfo?.newer ? C.brand : C.line}`,
+            fontSize: 12,
+          },
+        },
+        h('span', { style: S.dim }, `${t('pluginVersion')} `),
+        h('span', { style: S.mono }, `v${pluginInfo?.running ?? BUNDLE}`),
+        pluginInfo?.ok
+          ? pluginInfo.newer
+            ? h('span', { style: S.pill(C.bad) }, `${t('updateAvailable')} v${pluginInfo.latest}`)
+            : h('span', { style: S.pill(C.okc) }, t('upToDate'))
+          : h('span', { style: S.dim }, pluginInfo?.error ?? ''),
+        h('span', { style: { flex: 1 } }),
+        pluginInfo?.pendingRestart
+          ? h('span', { style: { color: C.warn } }, `已安装 v${pluginInfo.current}，重启生效`)
+          : null,
+        pluginInfo?.ok && pluginInfo.newer && pluginInfo.installed !== false
+          ? h('button', { type: 'button', style: S.primary, disabled: pluginBusy, onClick: () => void applyPluginUpdate() }, pluginBusy ? t('updating') : t('updateNow'))
+          : h('button', { type: 'button', style: S.btn, disabled: pluginBusy, onClick: () => void checkPlugin() }, t('checkUpdate')),
+        pluginInfo?.backup
+          ? h(
+              'button',
+              {
+                type: 'button',
+                style: S.btn,
+                disabled: pluginBusy || pluginInfo.installed === false,
+                onClick: async () => {
+                  setPluginBusy(true);
+                  try {
+                    const res = await api('/spark-dash/api/plugin/rollback', { method: 'POST' });
+                    setPluginNote(res.ok ? { tone: 'ok', text: `${t('rollbackDone')} → v${res.restored}` } : { tone: 'bad', text: res.error ?? '' });
+                    await checkPlugin();
+                  } finally {
+                    setPluginBusy(false);
+                  }
+                },
+              },
+              `${t('rollbackTo')} v${pluginInfo.backup}`
+            )
+          : null,
+        pluginNote ? h('span', { style: { width: '100%', color: pluginNote.tone === 'ok' ? C.okc : pluginNote.tone === 'bad' ? C.bad : C.dim } }, pluginNote.text) : null
+      );
+
       const body =
         gw?.mode === 'unpaired'
           ? gateTab
@@ -2113,6 +2168,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: S.body },
+            pluginSection,
             status?.version && featureLevel(status.version) !== featureLevel(BUNDLE)
               ? h(
                   'div',
