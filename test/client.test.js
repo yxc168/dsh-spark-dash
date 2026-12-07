@@ -128,7 +128,7 @@ test("the sidebar trigger renders closed and open", async () => {
   assert.ok(rail, "narrow rail still renders the icon");
 });
 
-test("the page renders nothing while closed and its tabs while open", async () => {
+test("a closed page renders nothing, an open one starts at the account gate", async () => {
   // `useSyncExternalStore` is the open flag: false = closed, true = open.
   const closed = await applyWith(React);
   const pageClosed = closed.find((entry) => entry.options.id === "spark-dash-panel");
@@ -138,11 +138,19 @@ test("the page renders nothing while closed and its tabs while open", async () =
   const opened = await applyWith(openReact);
   const pageOpen = opened.find((entry) => entry.options.id === "spark-dash-panel");
   const tree = render(pageOpen.component({ t: (key) => key }));
-  assert.ok(tree, "open page renders a sheet");
   const text = JSON.stringify(tree);
-  for (const key of ["tabOverview", "tabModels", "tabServices", "tabAgents", "tabBench"]) {
-    assert.ok(text.includes(key), `open page shows the ${key} tab`);
-  }
+  // nothing is known yet (no gateway answer), so the first screen is the gate,
+  // not the data tabs: a colleague must be able to register without hunting
+  assert.ok(!text.includes("tabOverview"), "the data tabs must wait for an account");
+  assert.ok(text.includes("signIn") || text.includes("signUp"), "the gate is the first screen");
+});
+
+test("the member tab bar includes the account entry", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
+  assert.match(source, /\['accounts', t\('account'\)\]/, "members can reach their account");
+  assert.match(source, /requestTab\('accounts'\)/, "the status bar links to it");
 });
 
 /**

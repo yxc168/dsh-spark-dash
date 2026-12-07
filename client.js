@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.17.3';
+    const BUNDLE = '0.18.0';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -97,6 +97,10 @@ window.__ModuleLoader__.load({
         kickOff: 'Sign out',
         createAdmin: 'Create an admin account',
         feedback: 'Report a problem',
+        signInHint: 'Sign in or register with an invite code',
+        memberAccountHint: 'Your account is created with an invite code from the owner.',
+        connecting: 'connecting to the authorisation gateway…',
+        retry: 'Retry',
         restartApp: 'Restart DSH',
         restartTitle: 'Restart DeepSeek Harness?',
         restartWarn: 'The app closes now and reopens by itself in a few seconds. Unsaved work in running tasks will be interrupted.',
@@ -338,6 +342,10 @@ window.__ModuleLoader__.load({
         kickOff: '踢下线',
         createAdmin: '创建管理员账号',
         feedback: '反馈问题',
+        signInHint: '登录，或用邀请码注册',
+        memberAccountHint: '账号由管理员用邀请码开通；忘记密码可让管理员重置。',
+        connecting: '正在连接授权网关…',
+        retry: '重试',
         restartApp: '重启 DSH',
         restartTitle: '现在重启 DeepSeek Harness？',
         restartWarn: '应用会立刻关闭，几秒后自动重新打开。正在运行的任务会被中断。',
@@ -523,6 +531,25 @@ window.__ModuleLoader__.load({
       return () => listeners.delete(fn);
     };
     const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
+
+    // The status bar opens the panel directly on a tab (accounts), so the request
+    // has to survive the panel not being mounted yet.
+    let requestedTab = null;
+    const tabRequestListeners = new Set();
+    const requestTab = (id) => {
+      requestedTab = id;
+      for (const listener of tabRequestListeners) listener();
+      setOpen(true);
+    };
+    const useRequestedTab = () =>
+      useSyncExternalStore(
+        (fn) => {
+          tabRequestListeners.add(fn);
+          return () => tabRequestListeners.delete(fn);
+        },
+        () => requestedTab,
+        () => requestedTab
+      );
 
     // ── style tokens ────────────────────────────────────────────────────────
     const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
@@ -1026,6 +1053,42 @@ window.__ModuleLoader__.load({
     }
 
     // ── sidebar trigger ─────────────────────────────────────────────────────
+    /** Account state in the status bar: signed in shows the name, otherwise sign-in. */
+    function AccountChip(props) {
+      const t = props?.t ?? ((key) => key);
+      const [auth, setAuth] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        const read = async () => {
+          try {
+            const res = await api('/spark-dash/api/auth');
+            if (alive) setAuth(res);
+          } catch {
+            if (alive) setAuth({ ok: false });
+          }
+        };
+        void read();
+        const timer = window.setInterval(read, 60_000);
+        return () => {
+          alive = false;
+          window.clearInterval(timer);
+        };
+      }, []);
+      const signedIn = Boolean(auth?.ok);
+      const label = signedIn ? String(auth.session.username).slice(0, 10) : t('signIn');
+      return h(
+        'button',
+        {
+          type: 'button',
+          onClick: () => requestTab('accounts'),
+          title: signedIn ? `${signedIn ? auth.session.username : ''}（${auth?.session?.role ?? ''}）` : t('signInHint'),
+          style: { ...S.btn, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', fontSize: 11, maxWidth: 120 },
+        },
+        h('span', { 'aria-hidden': true, style: { fontSize: 12 } }, signedIn ? '👤' : '🔑'),
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)
+      );
+    }
+
     function SparkButton(props) {
       const t = props?.t ?? ((key) => key);
       const wide = props?.wide !== false;
@@ -1107,6 +1170,7 @@ window.__ModuleLoader__.load({
     function SparkPage(props) {
       const t = props?.t ?? ((key) => key);
       const open = useIsOpen();
+      const requestedTab = useRequestedTab();
       const [tab, setTab] = useState('overview');
       const [status, setStatus] = useState(null);
       const [busy, setBusy] = useState(false);
@@ -1632,6 +1696,7 @@ window.__ModuleLoader__.load({
         // role-gated tab (devices, account) silently stays out of the list.
         void loadGateway();
         void loadUsage();
+        if (requestedTab) setTab(requestedTab);
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false);
         };
@@ -2370,6 +2435,8 @@ window.__ModuleLoader__.load({
       const locked = upgradeNeeded || restartNeeded;
       // Login / register screen: shown when this machine is neither signed in, nor
       // carrying the owner's admin token, nor approved as a device.
+      // the gate is the first screen on any machine that is not the owner's, so a
+      // colleague can register without hunting for a menu
       const authGate = h(
         'div',
         { style: { maxWidth: 460, padding: '12px 4px' } },
@@ -2447,6 +2514,21 @@ window.__ModuleLoader__.load({
         : null;
 
       // Account administration (admin only): invite codes and the account list.
+      // A member sees only their own identity, password and sign-out; the admin
+      // sections would 403 for them and read as breakage.
+      const memberAccountTab = h(
+        'div',
+        null,
+        section(
+          t('account'),
+          h('div', { style: { ...S.dim, marginBottom: 10, fontSize: 12 } },
+            `${t('signedInAs')}：${auth?.session?.username ?? '—'}（${auth?.session?.role ?? 'member'}）`),
+          passwordSection,
+          h('button', { type: 'button', style: { ...S.btn, marginTop: 8 }, onClick: () => void submitAuth('logout') }, t('signOut'))
+        ),
+        h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('memberAccountHint'))
+      );
+
       const accountsTab = h(
         'div',
         null,
@@ -2646,7 +2728,8 @@ window.__ModuleLoader__.load({
       );
 
       // Nobody is known here: no account session, no owner token, no device approval.
-      const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
+      // signed out on any non-owner machine: register/sign-in comes first
+      const needsAuth = gw?.mode !== 'admin' && !auth?.ok;
 
       const restartDialog = restartOpen
         ? h(
@@ -2725,6 +2808,8 @@ window.__ModuleLoader__.load({
           ? upgradeGate
           : needsAuth
           ? authGate
+          : tab === 'accounts' && auth?.ok && gw?.mode !== 'admin'
+          ? memberAccountTab
           : tab === 'accounts'
             ? accountsTab
             : tab === 'overview'
@@ -2825,6 +2910,7 @@ window.__ModuleLoader__.load({
                   ['overview', t('tabOverview')],
                   ['models', t('tabModels')],
                   ['agents', t('tabAgents')],
+                  ['accounts', t('account')],
                 ]
               : gw?.mode === 'unpaired'
                 ? [['overview', t('tabOverview')]]
@@ -2895,7 +2981,14 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind('sparkDash');
 
         ctx.slots.inject('sidebar.footer.action', () =>
-          ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) => h(SparkButton, { ...props, t }))
+          ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) =>
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              h(SparkButton, { ...props, t }),
+              h(AccountChip, { ...props, t })
+            )
+          )
         );
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) =>
