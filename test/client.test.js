@@ -145,17 +145,18 @@ test("a closed page renders nothing, an open one starts at the account gate", as
   assert.ok(text.includes("signIn") || text.includes("signUp"), "the gate is the first screen");
 });
 
-test("members get overview, agents and company sites — no models, no account tab", async () => {
+test("the permission table says what a member may see, and admin implies member", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
-  const memberBlock = source.slice(source.indexOf("viewer.member"), source.indexOf("gw?.mode === 'unpaired'"));
-  assert.match(memberBlock, /\['agents', t\('tabAgents'\)\]/, "a member can still write their agents");
-  assert.match(memberBlock, /\['sites', t\('sites'\)\]/, "the company sites tab is there");
-  assert.doesNotMatch(memberBlock, /\['models'/, "model switching is the owner's job");
+  assert.match(source, /'tab\.models': \['admin'\]/, "model switching is the owner's job");
+  assert.match(source, /'tab\.agents': \['member', 'admin'\]/, "a member can still write their agents");
+  assert.match(source, /'tab\.sites': \['member', 'admin'\]/, "the company sites tab is there");
+  assert.match(source, /roles: gw\?\.mode === 'member' \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
+  assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
+  assert.match(source, /TABS\.filter\(\(entry\) => gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)/, "the tab rail is derived from the table");
   assert.match(source, /AccountChip\(\{ auth, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
-  assert.doesNotMatch(source, /h\(AccountChip, \{ \.\.\.props/, "and not into the sidebar slot either");
 });
 
 /**
@@ -425,7 +426,7 @@ test("the upgrade lock replaces the body and hides the tabs", async () => {
   const source = fs.readFileSync(path.join(import.meta.dirname, "..", "client.js"), "utf8");
   assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer locks");
   assert.match(source, /const locked = upgradeNeeded \|\| restartNeeded/);
-  assert.match(source, /locked\s*\n\s*\?\s*upgradeGate/, "the gate replaces the body");
+  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : TAB_BODIES\[tab\] \?\? TAB_BODIES\.overview;/, "the gate replaces the body");
   assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
 });
 

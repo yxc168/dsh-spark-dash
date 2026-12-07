@@ -19,7 +19,26 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.22.0';
+    const BUNDLE = '0.23.0';
+
+    /**
+     * Who may see or do what. Admin implies member: everything a colleague can
+     * see, the owner can see too. Account groups will add more roles here; the
+     * call sites ask `permits()` and never the raw mode.
+     */
+    const PERMISSIONS = {
+      'tab.overview': ['member', 'admin'],
+      'tab.models': ['admin'],
+      'tab.services': ['admin'],
+      'tab.agents': ['member', 'admin'],
+      'tab.bench': ['admin'],
+      'tab.sites': ['member', 'admin'],
+      'action.agents.write': ['member', 'admin'],
+      'action.site.open': ['member', 'admin'],
+      'view.overview.metrics': ['admin'],
+    };
+
+    const permits = (viewer, need) => (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -1224,7 +1243,11 @@ window.__ModuleLoader__.load({
       const [gw, setGw] = useState(null);
       // The single place that answers "what is this viewer". Group permissions
       // will be added here, so a card asks this object instead of the raw mode.
-      const viewer = { member: gw?.mode === 'member', admin: gw?.mode !== 'member' };
+      const viewer = {
+        member: gw?.mode === 'member',
+        admin: gw?.mode !== 'member',
+        roles: gw?.mode === 'member' ? ['member'] : ['member', 'admin'],
+      };
       const [usage, setUsage] = useState(null);
       const [usageError, setUsageError] = useState(null);
       const [pairName, setPairName] = useState('');
@@ -2885,28 +2908,25 @@ window.__ModuleLoader__.load({
           )
         : null;
 
-      const body =
-        locked
-          ? upgradeGate
-          : needsAuth
-          ? authGate
-          : tab === 'accounts' && auth?.ok && gw?.mode !== 'admin'
-          ? memberAccountTab
-          : tab === 'accounts'
-            ? accountsTab
-            : tab === 'overview'
-          ? viewer.member
-            ? memberOverview
-            : overview
-          : tab === 'models'
-            ? modelsTab
-            : tab === 'services'
-              ? servicesTab
-              : tab === 'agents'
-                ? agentsTab
-                : tab === 'sites'
-                  ? sitesTab
-                  : benchTab;
+      const TABS = [
+        { id: 'overview', label: t('tabOverview'), needs: 'tab.overview' },
+        { id: 'models', label: t('tabModels'), needs: 'tab.models' },
+        { id: 'services', label: t('tabServices'), needs: 'tab.services' },
+        { id: 'agents', label: t('tabAgents'), needs: 'tab.agents' },
+        { id: 'bench', label: t('tabBench'), needs: 'tab.bench' },
+        { id: 'sites', label: t('sites'), needs: 'tab.sites' },
+      ];
+      const TAB_BODIES = {
+        overview: viewer.member ? memberOverview : overview,
+        models: modelsTab,
+        services: servicesTab,
+        agents: agentsTab,
+        bench: benchTab,
+        sites: sitesTab,
+        accounts: auth?.ok && gw?.mode !== 'admin' ? memberAccountTab : accountsTab,
+      };
+
+      const body = locked ? upgradeGate : needsAuth ? authGate : TAB_BODIES[tab] ?? TAB_BODIES.overview;
 
       return h(
         'div',
@@ -2994,23 +3014,8 @@ window.__ModuleLoader__.load({
             { style: S.tabs },
             (needsAuth
               ? []
-              : viewer.member
-              ? [
-                  ['overview', t('tabOverview')],
-                  ['agents', t('tabAgents')],
-                  ['sites', t('sites')],
-                ]
-              : gw?.mode === 'unpaired'
-                ? [['overview', t('tabOverview')]]
-                : [
-                    ['overview', t('tabOverview')],
-                    ['models', t('tabModels')],
-                    ['services', t('tabServices')],
-                    ['agents', t('tabAgents')],
-                    ['bench', t('tabBench')],
-                    ['sites', t('sites')],
-                  ]
-            ).map(([id, label]) =>
+              : TABS.filter((entry) => gw?.mode === 'unpaired' ? entry.id === 'overview' : permits(viewer, entry.needs))
+            ).map(({ id, label }) =>
               h(
                 'button',
                 {
