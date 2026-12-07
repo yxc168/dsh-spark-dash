@@ -32,6 +32,28 @@ jobs:
           python -m pip install --quiet pyyaml
           python scripts/verify-yaml.py
 
+  # The Windows scripts cannot run here, but a syntax error would reach a colleague
+  # as "the installer does nothing", so at least parse them.
+  powershell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: parse the Windows scripts
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in @('scripts/windows/install.ps1', 'scripts/windows/upgrade.ps1', 'scripts/windows/doctor.ps1')) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              Write-Host "::error file=$file::$($errors[0].Message)"
+              $failed = $true
+            } else {
+              Write-Host "ok: $file"
+            }
+          }
+          if ($failed) { exit 1 }
+
   # The self-updater only breaks on a real installation (symlinked or portable),
   # and it is the one path the user triggers and nobody can see failing.
   update:
