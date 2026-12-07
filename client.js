@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.11.2';
+    const BUNDLE = '0.11.3';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -557,7 +557,7 @@ window.__ModuleLoader__.load({
         lineHeight: 1.6,
       },
       head: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: `1px solid ${C.line}` },
-      tabs: { display: 'flex', gap: 2, padding: '8px 12px 0', borderBottom: `1px solid ${C.line}` },
+      tabs: { display: 'flex', flexWrap: 'wrap', gap: 2, padding: '8px 12px 0', borderBottom: `1px solid ${C.line}` },
       tab: (active) => ({
         font: 'inherit',
         padding: '6px 10px',
