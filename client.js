@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.9.2';
+    const BUNDLE = '0.9.3';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const DICT = {
@@ -462,6 +462,64 @@ window.__ModuleLoader__.load({
 
 
 
+
+    /** Label/value rows. Factory scope on purpose: slot-level components use it. */
+    const kvRows = (pairs) =>
+      h(
+        'div',
+        null,
+        (pairs ?? [])
+          .filter(([, value]) => value !== null && value !== undefined && value !== '')
+          .map(([label, value]) =>
+            h('div', { key: label, style: S.row }, h('span', { style: S.key }, label), h('span', { style: S.mono }, String(value)))
+          )
+      );
+
+
+    /**
+     * A crash inside the panel must not make the whole overlay disappear. Without
+     * a boundary a thrown render removes the slot entry, and the user only sees
+     * "the plugin does not open" — which is exactly how a missing helper looked.
+     */
+    function PanelBoundary({ children, t }) {
+      const Component = React.Component;
+      if (!Component) return children;
+      class Boundary extends Component {
+        constructor(props) {
+          super(props);
+          this.state = { error: null };
+        }
+        static getDerivedStateFromError(error) {
+          return { error };
+        }
+        render() {
+          if (this.state.error) {
+            return h(
+              'div',
+              {
+                style: {
+                  position: 'fixed',
+                  left: 16,
+                  bottom: 16,
+                  zIndex: 70,
+                  maxWidth: 560,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: `1px solid ${C.bad}`,
+                  color: C.bad,
+                  background: C.overlay,
+                  font: '12px/1.5 ui-monospace, Menlo, monospace',
+                },
+              },
+              `${t ? t('error') : 'Error'}: ${String(this.state.error?.message ?? this.state.error)}`
+            );
+          }
+          return this.props.children;
+        }
+      }
+      return h(Boundary, null, children);
+    }
+
     /** One dashboard tile: a big number, a unit, and a line of context. */
     function Kpi({ label, value, unit, sub, percentage, tone }) {
       return h(
@@ -557,7 +615,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { marginTop: 10 } },
-          kv([
+          kvRows([
             [t('queueSlots'), `${llm.slotsActive ?? '—'} / ${llm.slotsTotal ?? '—'}${llm.requestsWaiting != null ? ` · ${llm.queued} ${llm.requestsWaiting}` : ''}`],
             [t('ttft'), llm.ttftSeconds != null ? `${llm.ttftSeconds.toFixed(2)} s` : null],
             [t('ttftP95'), llm.ttftP95Seconds != null ? `${llm.ttftP95Seconds.toFixed(1)} s` : null],
@@ -1138,14 +1196,7 @@ window.__ModuleLoader__.load({
 
       const section = sectionEl;
 
-      const kv = (pairs) =>
-        h(
-          'div',
-          null,
-          pairs
-            .filter(([, value]) => value !== null && value !== undefined && value !== '')
-            .map(([label, value]) => h('div', { key: label, style: S.row }, h('span', { style: S.key }, label), h('span', { style: S.mono }, String(value))))
-        );
+      const kv = kvRows;
 
       const agents = (status?.agents ?? []).filter((row) => row.configured);
       const endpoint = status?.endpoint;
@@ -1691,7 +1742,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
-      __internals: { ModelRows, DICT, section: sectionEl, fill, styles: S },
+      __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
         ctx.effect(() => ctx.locale.register('sparkDash', 'zh', DICT.zh));
@@ -1701,7 +1752,9 @@ window.__ModuleLoader__.load({
           ctx.slots.register({ name: 'sidebar.footer.action', id: 'spark-dash-open', order: 30 }, (props) => h(SparkButton, { ...props, t }))
         );
         ctx.slots.inject('shell.overlay', () =>
-          ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) => h(SparkPage, { ...props, t }))
+          ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) =>
+            h(PanelBoundary, { t }, h(SparkPage, { ...props, t }))
+          )
         );
         // Diagnostic occupant: renders nothing, but its id carries the bundle
         // version, so "which page is the browser running" is answerable without a

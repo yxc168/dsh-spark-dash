@@ -12,7 +12,13 @@ import { test } from "node:test";
 
 /** Minimal React: hooks return stable values, createElement only records. */
 const React = {
-  createElement: (type, props, ...children) => ({ type, props, children }),
+  // Faithful enough for rendering: real React hands children through props too,
+  // which is how an error boundary wrapper receives them.
+  createElement: (type, props, ...children) => {
+    const merged = { ...(props ?? {}) };
+    if (children.length > 0) merged.children = children.length === 1 ? children[0] : children;
+    return { type, props: merged, children };
+  },
   useState: (initial) => [initial, () => {}],
   useEffect: () => {},
   useCallback: (fn) => fn,
@@ -293,4 +299,53 @@ test("opening the page loads the dashboard, the models and the services", async 
     globalThis.window = realWindow;
     delete globalThis.document;
   }
+});
+
+/**
+ * Every component that renders at a slot's root must build without reaching into
+ * the page's own scope. The dashboard once called a helper defined inside
+ * SparkPage, so the whole overlay threw and the panel would not open at all.
+ */
+test("the dashboard renders its tiles from a real snapshot", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const data = {
+    source: "sparkdash",
+    gpu: { usagePct: 0, temperatureC: 48, powerW: 11.9, systemPowerW: 38, throttle: null },
+    cpu: { temperatureC: 50.8 },
+    memory: { usedMb: 73908, totalMb: 122541, percentage: 60, oomRisk: "low" },
+    storage: [{ label: "/", usedGb: 642.5, totalGb: 3755, percentage: 18 }],
+    energy: { kwh24h: 1.01, kwh31d: 11.1, watts30s: 40.4, whPerOutputToken24h: 0.00556, estimated: true },
+    llm: {
+      modelId: "Qwen4-35B-FP8",
+      contextLength: 524288,
+      generationTps: 0,
+      perStreamTps: 140.45,
+      slotsActive: 0,
+      slotsTotal: 16,
+      requestsWaiting: 0,
+      ttftSeconds: 3.946,
+      ttftP95Seconds: 20.5,
+      totalOutputTokens: 121632,
+      totalPromptTokens: 13044403,
+      engineVersion: "1.3.8",
+      decodeActive: false,
+    },
+    containers: [{ name: "qwen4-35b-a3b-fp8", size: "57.9kB", imageSize: "28.5GB" }],
+  };
+  const tree = render(mod.__internals.DashboardPanel({ data, error: null, t: (key) => key }));
+  const text = JSON.stringify(tree);
+  for (const expected of ["decodeRate", "gpuUsage", "gpuTemp", "powerNow", "energy24h", "memUsage", "diskUsage", "ctxWindow"]) {
+    assert.ok(text.includes(expected), `the dashboard shows the ${expected} tile`);
+  }
+  assert.ok(text.includes("140.45"), "the idle ceiling is shown");
+  assert.ok(text.includes("Qwen4-35B-FP8"), "the served model is shown");
+  assert.ok(text.includes("642.5"), "disk usage is shown");
+});
+
+test("a dashboard with no data yet shows a state, not a broken tree", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const tree = render(mod.__internals.DashboardPanel({ data: null, error: "boom", t: (key) => key }));
+  assert.ok(JSON.stringify(tree).includes("boom"));
 });
