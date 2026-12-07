@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React;
 
     /** Bump when the bundle's behaviour changes: the live page reports it. */
-    const BUNDLE = '0.12.3';
+    const BUNDLE = '0.12.4';
     /** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */
     const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
     const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -2402,11 +2402,14 @@ window.__ModuleLoader__.load({
       // Nobody is known here: no account session, no owner token, no device approval.
       const needsAuth = !auth?.ok && gw?.mode === 'unpaired';
 
+      const memberOnly = gw?.mode === 'member';
       const body =
         locked
           ? upgradeGate
           : needsAuth
           ? authGate
+          : memberOnly && tab !== 'models'
+          ? modelsTab
           : tab === 'accounts'
             ? accountsTab
             : tab === 'overview'
