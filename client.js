@@ -144,19 +144,29 @@ window.__ModuleLoader__.load({
       error: { color: 'var(--dsw-alias-state-error-primary)' },
     };
 
-    /** Sidebar-foot trigger. */
+    /** Sidebar-foot trigger: icon only in the 56px rail, icon + label when wide. */
     function SparkButton(props) {
       const t = props?.t ?? ((key) => key);
+      const wide = props?.wide !== false;
       return h(
         'button',
         {
           type: 'button',
           onClick: () => setOpen(true),
           title: t('title'),
-          style: { ...S.button, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px' },
+          'aria-label': t('title'),
+          style: {
+            ...S.button,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            padding: wide ? '4px 10px' : '4px 6px',
+            minWidth: wide ? undefined : 28,
+          },
         },
         h('span', { 'aria-hidden': true, style: { fontSize: 13 } }, '⚡'),
-        h('span', null, t('open'))
+        wide ? h('span', null, t('open')) : null
       );
     }
 

@@ -68,6 +68,14 @@ a tokenizer that disagrees is visible in the result.
 Engine containers, listening ports, which endpoint answers with which model id
 and context length, and which of the four agents already carry a Spark provider.
 
+## The panel
+
+A ⚡ Spark button sits at the sidebar foot (icon only when the rail is narrow).
+It opens an overlay card showing the engine containers, the endpoint that
+answers with its model id and context length, the endpoint each local agent
+currently carries, and a **Run 128K** button that runs the same two-pass
+benchmark as the tool and prints both rates. Refresh re-reads the Spark.
+
 ## What it deliberately does not do
 
 - It does not stop the engine that is already running. A Spark runs one engine

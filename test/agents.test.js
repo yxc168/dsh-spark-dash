@@ -306,6 +306,29 @@ test("inspect lists what each agent currently points at", () => {
   }
 });
 
+test("a real Hermes config without model_aliases is still written and cleaned", () => {
+  // The shipped fixture has model_aliases; the author's live config does not.
+  const fx = buildHome();
+  try {
+    const hermesNoAliases = HERMES.split("model_aliases:")[0] + "terminal:\n  backend: local\n";
+    fs.writeFileSync(fx.hermes, hermesNoAliases);
+    const out = writeAgents({ ...PAYLOAD, home: fx.home });
+    assert.equal(out.ok, true, JSON.stringify(out, null, 2));
+    const hermes = out.results.find((r) => r.agent === "hermes");
+    assert.equal(hermes.status, "written", JSON.stringify(hermes));
+    assert.equal(hermes.localEntries, 1);
+    assert.ok(yamlOk(fx.hermes), "created section keeps the file valid YAML");
+    assert.match(read(fx.hermes), /model_aliases:/, "the missing section is created");
+
+    const removed = writeAgents({ mode: "remove", agents: ["hermes"], home: fx.home });
+    assert.equal(removed.ok, true);
+    assert.equal(removed.results[0].residue, 0, "no stale model id survives");
+    assert.doesNotMatch(read(fx.hermes), new RegExp(PAYLOAD.modelId), "no stale model id in the file");
+  } finally {
+    fs.rmSync(fx.home, { recursive: true, force: true });
+  }
+});
+
 test("jsonc comments are stripped without touching strings", () => {
   const text = '{\n  // a comment\n  "url": "http://x//y", /* inline */\n  "n": 1\n}';
   assert.deepEqual(JSON.parse(stripJsonc(text)), { url: "http://x//y", n: 1 });

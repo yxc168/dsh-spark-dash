@@ -46,6 +46,14 @@ The Spark host itself comes from `~/.dsh/dsh-ssh.json` — the same file the res
 of your SSH tooling uses — so a Spark you already configured is visible here
 without a second copy of the address or key.
 
+## The panel
+
+The sidebar footer gains a **⚡ Spark** button (icon only in the collapsed rail).
+It opens one overlay card: engine containers, the answering endpoint and its
+context, what each of the four agents currently points at, and a **Run 128K**
+button. The panel reads the same Host code as the tools — it never caches a
+second copy of the state, and its benchmark is the same 128K measurement.
+
 ## Use it
 
 ```
