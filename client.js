@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.47.0";
+  var BUNDLE = "0.48.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -174,6 +174,25 @@
       usersNewGroup: "+ New group",
       usersNoMatches: "No matching members.",
       usersAddChip: "+ Add",
+      sendToAi: "Send to AI",
+      sendToAiCopied: "Context copied to clipboard \u2014 paste into chat",
+      commentsTitle: "Comments",
+      commentPlaceholder: "Add a progress note and press Enter\u2026",
+      commentSend: "Post",
+      commentEmpty: "No comments yet.",
+      feishuNotifyTitle: "Feishu Group Webhook (Default)",
+      feishuNotifyHint: "Async notifications on new todos, transfers, completions, and new project reqs/bugs. Full Webhook URL is never echoed back.",
+      feishuWebhookUrl: "Webhook URL (leave blank to keep current)",
+      feishuSecret: "Signing secret (optional)",
+      feishuEnabled: "Enabled",
+      feishuSave: "Save webhook",
+      feishuTest: "Send test",
+      feishuClear: "Clear",
+      feishuConfigured: "Configured",
+      feishuNotConfigured: "Not set",
+      feishuSaved: "Notification settings saved",
+      feishuTestOk: "Test message sent to Feishu group",
+      feishuProjectOverride: "Project Feishu Webhook (optional, overrides global)",
       todoNew: "+ New todo",
       todoEdit: "Edit",
       todoSave: "Save",
@@ -633,6 +652,25 @@
       usersNewGroup: "+ \u65B0\u5EFA\u5206\u7EC4",
       usersNoMatches: "\u6CA1\u6709\u5339\u914D\u7684\u6210\u5458\u3002",
       usersAddChip: "+ \u6DFB\u52A0",
+      sendToAi: "\u4EA4\u7ED9 AI",
+      sendToAiCopied: "\u4E0A\u4E0B\u6587\u5DF2\u590D\u5236\uFF0C\u53EF\u7C98\u8D34\u5230\u5BF9\u8BDD\u6846\u7EE7\u7EED\u5904\u7406",
+      commentsTitle: "\u8FDB\u5EA6\u8BC4\u8BBA",
+      commentPlaceholder: "\u8F93\u5165\u8FDB\u5EA6\u8BC4\u8BBA\uFF0C\u56DE\u8F66\u53D1\u9001\u2026",
+      commentSend: "\u53D1\u9001",
+      commentEmpty: "\u6682\u65E0\u8BC4\u8BBA\u3002",
+      feishuNotifyTitle: "\u98DE\u4E66\u7FA4 Webhook \u901A\u77E5\uFF08\u5168\u5C40\u9ED8\u8BA4\uFF09",
+      feishuNotifyHint: "\u65B0\u5EFA\u5F85\u529E\u3001\u8F6C\u4EA4\u3001\u5B8C\u7ED3\u56DE\u6267\u53CA\u9879\u76EE\u65B0\u9700\u6C42/Bug \u81EA\u52A8\u5F02\u6B65\u901A\u77E5\uFF08\u8D85\u65F6 \u22645s \u4E0D\u963B\u585E\u4E1A\u52A1\uFF09\uFF1B\u5B8C\u6574 Webhook \u6C38\u4E0D\u56DE\u663E\u3002",
+      feishuWebhookUrl: "\u98DE\u4E66\u7FA4 Webhook \u5730\u5740\uFF08\u7559\u7A7A\u4FDD\u7559\u539F\u503C\uFF09",
+      feishuSecret: "\u7B7E\u540D\u5BC6\u94A5 secret\uFF08\u9009\u586B\uFF09",
+      feishuEnabled: "\u542F\u7528\u901A\u77E5",
+      feishuSave: "\u4FDD\u5B58\u901A\u77E5\u914D\u7F6E",
+      feishuTest: "\u53D1\u9001\u6D4B\u8BD5\u6D88\u606F",
+      feishuClear: "\u6E05\u9664",
+      feishuConfigured: "\u5DF2\u914D\u7F6E",
+      feishuNotConfigured: "\u672A\u914D\u7F6E",
+      feishuSaved: "\u901A\u77E5\u914D\u7F6E\u5DF2\u4FDD\u5B58",
+      feishuTestOk: "\u5DF2\u5411\u98DE\u4E66\u7FA4\u53D1\u9001\u6D4B\u8BD5\u6D88\u606F",
+      feishuProjectOverride: "\u9879\u76EE\u72EC\u7ACB\u98DE\u4E66 Webhook\uFF08\u9009\u586B\uFF0C\u4F18\u5148\u4E8E\u5168\u5C40\u7FA4\uFF09",
       todoNew: "+ \u65B0\u5EFA\u5F85\u529E",
       todoEdit: "\u7F16\u8F91",
       todoSave: "\u4FDD\u5B58\u4FEE\u6539",
@@ -1670,6 +1708,8 @@
     bench: { run: null, history: [], busy: false, error: null },
     /** Gateway usage: engine totals and this account's own numbers. */
     usage: { data: null, error: null },
+    /** Admin: Feishu group webhook notification config (REQ-025, masked only). */
+    notify: { data: { global: { enabled: false, configured: false, maskedUrl: "", hasSecret: false }, projects: {} }, busy: false, note: null },
     /** Account: session, login/register form, and the notes both produce. */
     auth: { session: null, mode: "login", form: { username: "", password: "" }, busy: false, error: null, note: null },
     /** Admin: pending approvals, the account list and signed-in devices. */
@@ -2704,6 +2744,42 @@
       } catch (e) {
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
+    },
+    /** REQ-025: add a lightweight progress comment on a todo or project item. */
+    async addComment(targetType, targetId, content) {
+      const clean = String(content ?? "").trim();
+      if (!clean) return { ok: false, error: "comment is required" };
+      try {
+        const res = await post("/spark-dash/api/comments", {
+          action: "add",
+          target_type: targetType,
+          target_id: targetId,
+          content: clean
+        });
+        if (!res?.ok) return { ok: false, error: res?.error ?? "failed" };
+        if (targetType === "todo") await actions.loadTodos();
+        else {
+          const sel = store.get("projects").selectedId;
+          if (sel) await actions.loadProjectInbox(sel);
+        }
+        return { ok: true, comment: res.comment, comments: res.comments ?? [] };
+      } catch (e) {
+        return { ok: false, error: message(e) };
+      }
+    },
+    async deleteComment(commentId, targetType) {
+      try {
+        const res = await post("/spark-dash/api/comments", { action: "delete", id: commentId });
+        if (!res?.ok) return { ok: false, error: res?.error ?? "failed" };
+        if (targetType === "todo") await actions.loadTodos();
+        else {
+          const sel = store.get("projects").selectedId;
+          if (sel) await actions.loadProjectInbox(sel);
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: message(e) };
+      }
     }
   };
 
@@ -3193,6 +3269,56 @@
         store.set("feedback", { list: res.ok ? res.reports ?? [] : [] });
       } catch {
         store.set("feedback", { list: [] });
+      }
+    },
+    /** REQ-025: Feishu group webhook config (admin only, masked URLs only). */
+    async loadNotifyConfig() {
+      try {
+        const res = await api("/spark-dash/api/admin/notify");
+        if (res?.ok && res.notify) store.set("notify", { data: res.notify });
+      } catch {
+      }
+    },
+    async saveNotifyConfig(payload) {
+      store.set("notify", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/admin/notify", { action: "save", ...payload });
+        if (!res?.ok) {
+          store.set("notify", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return { ok: false };
+        }
+        store.set("notify", { busy: false, data: res.notify, note: { tone: "ok", text: t("feishuSaved") } });
+        return { ok: true };
+      } catch (e) {
+        store.set("notify", { busy: false, note: { tone: "bad", text: message(e) } });
+        return { ok: false };
+      }
+    },
+    async deleteNotifyConfig(projectId = null) {
+      store.set("notify", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/admin/notify", { action: "delete", ...projectId ? { project_id: projectId } : {} });
+        if (res?.ok && res.notify) store.set("notify", { busy: false, data: res.notify, note: { tone: "ok", text: t("feishuSaved") } });
+        else store.set("notify", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+      } catch (e) {
+        store.set("notify", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async testNotifyWebhook(projectId = null, projectName = "") {
+      store.set("notify", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/admin/notify", {
+          action: "test",
+          ...projectId ? { project_id: projectId, project_name: projectName } : {}
+        });
+        store.set("notify", {
+          busy: false,
+          note: res?.ok ? { tone: "ok", text: t("feishuTestOk") } : { tone: "bad", text: res?.detail || res?.error || "failed" }
+        });
+        return res;
+      } catch (e) {
+        store.set("notify", { busy: false, note: { tone: "bad", text: message(e) } });
+        return { ok: false };
       }
     }
   };
@@ -3971,6 +4097,235 @@
     render: (ctx) => h(OverviewBody, { ctx })
   };
 
+  // src/client/commentsUi.js
+  function CommentsThread({ targetType, targetId, comments = [], t: t2, actions: actions2 }) {
+    const [draft, setDraft] = useState("");
+    const [busy, setBusy] = useState(false);
+    const submit = async () => {
+      const text = draft.trim();
+      if (!text || busy) return;
+      setBusy(true);
+      try {
+        const res = await actions2.addComment(targetType, targetId, text);
+        if (res?.ok) setDraft("");
+      } finally {
+        setBusy(false);
+      }
+    };
+    return h(
+      "div",
+      {
+        style: {
+          marginTop: 6,
+          paddingTop: 6,
+          borderTop: `1px solid ${C.line}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: 4
+        }
+      },
+      h("div", { style: { fontSize: 11, fontWeight: 600, color: C.dim } }, `${t2("commentsTitle")} (${comments.length})`),
+      comments.length > 0 ? h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", gap: 3 } },
+        comments.map(
+          (c) => h(
+            "div",
+            { key: c.id, style: { fontSize: 11.5, color: C.text, display: "flex", gap: 6, alignItems: "baseline" } },
+            h("span", { style: { ...S.mono, fontWeight: 600, color: C.dim, flexShrink: 0 } }, c.author),
+            h("span", { style: { flex: 1, overflowWrap: "anywhere" } }, c.content)
+          )
+        )
+      ) : null,
+      h(
+        "div",
+        { style: { display: "flex", gap: 6, alignItems: "center" } },
+        h("input", {
+          type: "text",
+          className: "sd-input",
+          value: draft,
+          placeholder: t2("commentPlaceholder"),
+          onChange: (e) => setDraft(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault?.();
+              void submit();
+            }
+          },
+          style: { ...S.input, flex: 1, padding: "3px 8px", fontSize: 11.5 }
+        }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: { ...S.btn, padding: "3px 8px", fontSize: 11.5 },
+            disabled: busy || !draft.trim(),
+            onClick: () => void submit()
+          },
+          t2("commentSend")
+        )
+      )
+    );
+  }
+  function FeishuWebhookCard({ title, hint, entry, projectId = null, projectName = "", notifyState, t: t2, actions: actions2 }) {
+    const [webhook, setWebhook] = useState("");
+    const [secret, setSecret] = useState("");
+    const [enabled, setEnabled] = useState(Boolean(entry?.enabled));
+    const configured = Boolean(entry?.configured);
+    return h(Card, {
+      title,
+      badge: h("span", { style: S.pill(configured && entry?.enabled ? C.okc : C.dim) }, configured ? `${t2("feishuConfigured")}${entry?.maskedUrl ? ` \xB7 ${entry.maskedUrl}` : ""}` : t2("feishuNotConfigured")),
+      description: hint || null,
+      children: [
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h("input", {
+            type: "text",
+            className: "sd-input",
+            value: webhook,
+            placeholder: t2("feishuWebhookUrl"),
+            onChange: (e) => setWebhook(e.target.value),
+            style: { ...S.input, flex: "2 1 220px", fontSize: 12 }
+          }),
+          h("input", {
+            type: "password",
+            className: "sd-input",
+            value: secret,
+            placeholder: t2("feishuSecret"),
+            onChange: (e) => setSecret(e.target.value),
+            style: { ...S.input, flex: "1 1 140px", fontSize: 12 }
+          }),
+          h(
+            "label",
+            { style: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: C.text, cursor: "pointer" } },
+            h("input", { type: "checkbox", checked: enabled, onChange: (e) => setEnabled(e.target.checked) }),
+            t2("feishuEnabled")
+          )
+        ),
+        notifyState?.note ? h("div", { style: { fontSize: 12, color: notifyState.note.tone === "ok" ? C.okc : C.bad } }, notifyState.note.text) : null
+      ],
+      footer: h(
+        "div",
+        { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn sd-btn-primary",
+            style: S.primary,
+            disabled: Boolean(notifyState?.busy),
+            onClick: async () => {
+              const res = await actions2.saveNotifyConfig({
+                ...projectId ? { project_id: projectId } : {},
+                ...webhook.trim() ? { webhook: webhook.trim() } : {},
+                ...secret.trim() ? { secret: secret.trim() } : {},
+                enabled
+              });
+              if (res?.ok) {
+                setWebhook("");
+                setSecret("");
+              }
+            }
+          },
+          t2("feishuSave")
+        ),
+        configured ? h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: S.btn,
+            disabled: Boolean(notifyState?.busy),
+            onClick: () => void actions2.testNotifyWebhook(projectId, projectName)
+          },
+          t2("feishuTest")
+        ) : null,
+        configured ? h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: S.btn,
+            disabled: Boolean(notifyState?.busy),
+            onClick: () => void actions2.deleteNotifyConfig(projectId)
+          },
+          t2("feishuClear")
+        ) : null
+      )
+    });
+  }
+
+  // src/client/handoff.js
+  function buildTodoAiPrompt(todo) {
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5904\u7406\u56E2\u961F\u5F85\u529E #${todo.id}\uFF1A${todo.title}`);
+    if (todo.project_name) lines.push(`- \u6240\u5C5E\u9879\u76EE\uFF1A${todo.project_name}${todo.org_name ? `\uFF08${todo.org_name}\uFF09` : ""}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${todo.status} \xB7 \u4F18\u5148\u7EA7\uFF1A${todo.priority || "normal"} \xB7 \u8D1F\u8D23\u4EBA\uFF1A${todo.assignee}${todo.due_date ? ` \xB7 \u622A\u6B62\uFF1A${todo.due_date}` : ""}`);
+    if (todo.description) lines.push(`- \u8BE6\u7EC6\u8BF4\u660E\uFF1A
+${todo.description}`);
+    if (todo.reply_text) lines.push(`- \u5DF2\u6709\u56DE\u6267\uFF1A
+${todo.reply_text}`);
+    const comments = Array.isArray(todo.comments) ? todo.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8FDB\u5EA6\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(todo.attachments) ? todo.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u6B63\u6587\u6216\u8868\u683C\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="todo", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u5148\u68B3\u7406\u6267\u884C\u6B65\u9AA4\uFF1B\u5B8C\u6210\u540E\u53EF\u4F7F\u7528 `team_todo_update` \u63D0\u4EA4\u56DE\u6267\u6216\u8FFD\u52A0\u8BC4\u8BBA\u3002");
+    return lines.join("\n");
+  }
+  function buildProjectItemAiPrompt(item, project) {
+    const kindLabel = item.kind === "bug" ? "Bug \u53CD\u9988" : "\u9700\u6C42\u5EFA\u8BAE";
+    const projName = item.project_name || project?.name || `#${item.project_id}`;
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5206\u6790\u5E76\u5904\u7406\u9879\u76EE\u300C${projName}\u300D\u7684${kindLabel} #${item.id}\uFF1A${item.title}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${item.status} \xB7 \u63D0\u62A5\u4EBA\uFF1A${item.creator}${item.synced_ref ? ` \xB7 \u5173\u8054\u7F16\u53F7\uFF1A${item.synced_ref}` : ""}`);
+    if (item.content) lines.push(`- \u8BE6\u7EC6\u63CF\u8FF0\uFF1A
+${item.content}`);
+    if (item.resolution_note) lines.push(`- \u5904\u7406\u8BF4\u660E\uFF1A${item.resolution_note}`);
+    const comments = Array.isArray(item.comments) ? item.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(item.attachments) ? item.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u5185\u5BB9\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="project_item", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
+    return lines.join("\n");
+  }
+  async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
+    if (typeof uiWorkspace?.startSession === "function") {
+      uiWorkspace.startSession(void 0, { prompt, whenDraftExists: "append" });
+      closePanel?.();
+      return { ok: true, mode: "session" };
+    }
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(prompt);
+        return { ok: true, mode: "clipboard" };
+      }
+    } catch {
+    }
+    return { ok: false, mode: "unsupported" };
+  }
+
   // src/client/tabs/projects.js
   var formatSize = (bytes) => {
     const n = Number(bytes ?? 0);
@@ -4066,8 +4421,9 @@
       }
     );
   }
-  function ProjectInboxDetail({ project, projectsState, t: t2, actions: actions2 }) {
+  function ProjectInboxDetail({ project, projectsState, t: t2, actions: actions2, uiWorkspace, closePanel }) {
     const [noteFor, setNoteFor] = useState({});
+    const [aiToastFor, setAiToastFor] = useState({});
     const items = projectsState.inboxItems ?? [];
     const linkedTodos = projectsState.linkedTodos ?? [];
     return h(
@@ -4102,7 +4458,24 @@
                   h("span", { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t2)),
                   item.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${item.synced_ref}`) : null
                 ),
-                h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoCreator")}: ${item.creator}`)
+                h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 6 } },
+                  h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoCreator")}: ${item.creator}`),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "sd-btn",
+                      style: { ...S.btn, padding: "2px 8px", fontSize: 11 },
+                      onClick: async () => {
+                        const res = await handOffToAi({ prompt: buildProjectItemAiPrompt(item, project), uiWorkspace, closePanel });
+                        if (res?.mode === "clipboard") setAiToastFor({ ...aiToastFor, [item.id]: t2("sendToAiCopied") });
+                      }
+                    },
+                    t2("sendToAi")
+                  )
+                )
               ),
               item.content ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, item.content) : null,
               (item.attachments ?? []).length > 0 ? h(
@@ -4122,6 +4495,14 @@
                 )
               ) : null,
               item.resolution_note ? h("div", { style: { fontSize: 12, color: C.okc } }, `${t2("projectItemResolution")}\uFF1A${item.resolution_note}`) : null,
+              aiToastFor[item.id] ? h("div", { style: { fontSize: 11.5, color: C.okc } }, aiToastFor[item.id]) : null,
+              h(CommentsThread, {
+                targetType: "project_item",
+                targetId: item.id,
+                comments: item.comments ?? [],
+                t: t2,
+                actions: actions2
+              }),
               item.canManage ? h(
                 "div",
                 { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 } },
@@ -4310,6 +4691,7 @@
     const { t: t2, viewer, actions: actions2 } = ctx;
     const projectsState = useSlice("projects");
     const todosState = useSlice("todos");
+    const notifyState = useSlice("notify");
     const [composer, setComposer] = useState(null);
     const list = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== "archived");
     const selected = list.find((p) => p.id === projectsState.selectedId) ?? null;
@@ -4395,7 +4777,17 @@
           )
         )
       ),
-      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t: t2, actions: actions2 }) : null,
+      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t: t2, actions: actions2, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel }) : null,
+      isAdmin && selected ? h("div", { style: { marginTop: 12 } }, h(FeishuWebhookCard, {
+        title: `${t2("feishuProjectOverride")} \u2014 ${selected.name}`,
+        hint: t2("feishuNotifyHint"),
+        entry: (notifyState?.data?.projects ?? {})[String(selected.id)],
+        projectId: selected.id,
+        projectName: selected.name,
+        notifyState,
+        t: t2,
+        actions: actions2
+      })) : null,
       isAdmin ? h(AdminProjectsManage, { projectsState, t: t2, actions: actions2 }) : null
     );
   }
@@ -4405,7 +4797,10 @@
     label: (t2) => t2("tabProjects"),
     enter: (ctx) => {
       void ctx.actions.loadProjects();
-      if (!ctx.viewer.member && ctx.viewer.admin) void ctx.actions.loadAdminProjects();
+      if (!ctx.viewer.member && ctx.viewer.admin) {
+        void ctx.actions.loadAdminProjects();
+        void ctx.actions.loadNotifyConfig();
+      }
     },
     render: (ctx) => h(ProjectsBody, { ctx })
   };
@@ -5081,12 +5476,13 @@
       }
     );
   }
-  function TodoRow({ todo, me, t: t2, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
+  function TodoRow({ todo, me, t: t2, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2, uiWorkspace, closePanel }) {
     const [replyOpen, setReplyOpen] = useState(false);
     const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? "");
     const [transferOpen, setTransferOpen] = useState(false);
     const [transferTo, setTransferTo] = useState("");
     const [transferNote, setTransferNote] = useState("");
+    const [aiToast, setAiToast] = useState("");
     const done = todo.status === "done";
     const attachments = Array.isArray(todo.attachments) ? todo.attachments : [];
     const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary || attachments.length > 0);
@@ -5198,6 +5594,19 @@
             },
             done || hasOwnReply ? t2("todoReplyEdit") : t2("todoReplyAction")
           ) : null,
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              onClick: async () => {
+                const res = await handOffToAi({ prompt: buildTodoAiPrompt(todo), uiWorkspace, closePanel });
+                if (res?.mode === "clipboard") setAiToast(t2("sendToAiCopied"));
+              }
+            },
+            t2("sendToAi")
+          ),
           todo.canTransfer && transferCandidates.length > 0 ? h(
             "button",
             {
@@ -5398,6 +5807,14 @@
           )
         )
       ) : null,
+      aiToast ? h("div", { style: { fontSize: 11.5, color: C.okc, marginTop: 2 } }, aiToast) : null,
+      h(CommentsThread, {
+        targetType: "todo",
+        targetId: todo.id,
+        comments: todo.comments ?? [],
+        t: t2,
+        actions: actions2
+      }),
       expanded || hasOwnReply ? h(
         "div",
         {
@@ -5555,7 +5972,9 @@
                 setAskDeleteId(todo.id);
               }
             },
-            actions: actions2
+            actions: actions2,
+            uiWorkspace: ctx.uiWorkspace,
+            closePanel: ctx.closePanel
           })
         )
       )
@@ -6338,10 +6757,18 @@
       )
     );
   }
-  function SystemOpsSection({ t: t2, accounts, feedback, actions: actions2 }) {
+  function SystemOpsSection({ t: t2, accounts, feedback, notify: notify2, actions: actions2 }) {
     return h(
       "div",
       { style: { display: "flex", flexDirection: "column", gap: 14 } },
+      h(FeishuWebhookCard, {
+        title: t2("feishuNotifyTitle"),
+        hint: t2("feishuNotifyHint"),
+        entry: notify2?.data?.global,
+        notifyState: notify2,
+        t: t2,
+        actions: actions2
+      }),
       sectionEl(
         t2("signedInDevices"),
         (accounts.sessions ?? []).length === 0 ? h("div", { style: S.dim }, t2("noSessions")) : h(
@@ -6416,6 +6843,7 @@
     const feedback = useSlice("feedback");
     const groups = useSlice("groups");
     const projects = useSlice("projects");
+    const notify2 = useSlice("notify");
     const [section, setSection] = useState(initialSection);
     if (!viewer?.admin || viewer?.member) return null;
     const pendingCount = (accounts.rows ?? []).filter((r) => r.status === "pending").length;
@@ -6450,7 +6878,7 @@
           )
         )
       ),
-      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, groups, projects, actions: actions2 }) : section === "groups" ? h(GroupsMatrix, { t: t2, groups, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, actions: actions2 })
+      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, groups, projects, actions: actions2 }) : section === "groups" ? h(GroupsMatrix, { t: t2, groups, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, notify: notify2, actions: actions2 })
     );
   }
   var USERS = {
@@ -6460,6 +6888,7 @@
     enter: (ctx) => {
       if (!ctx.viewer?.admin || ctx.viewer?.member) return;
       void ctx.actions.loadUsersOverview();
+      void ctx.actions.loadNotifyConfig();
     },
     render: (ctx) => h(UsersBody, { ctx })
   };
@@ -6937,7 +7366,7 @@
     const tab = ui.tab;
     const setTab = (id) => actions.openTab(id);
     const host = status.row?.host?.alias ?? ui.hostChoice ?? void 0;
-    const ctx = { t: t2, store, actions, viewer, host };
+    const ctx = { t: t2, store, actions, viewer, host, uiWorkspace: props?.uiWorkspace ?? null, closePanel: () => setOpen(false) };
     const pluginInfo = plugin.info;
     const load = actions.loadStatus;
     const loadHistory = actions.loadBenchHistory;
@@ -7301,7 +7730,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, applyBucketDrop, filterUsersList, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, applyBucketDrop, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
@@ -7318,7 +7747,7 @@
             "shell.overlay",
             () => ctx.slots.register(
               { name: "shell.overlay", id: "spark-dash-panel", order: 40 },
-              (props) => h(PanelBoundary, { t: t2 }, h(SparkPage, { ...props, t: t2 }))
+              (props) => h(PanelBoundary, { t: t2 }, h(SparkPage, { ...props, t: t2, uiWorkspace: ctx.uiWorkspace }))
             )
           );
           ctx.slots.inject(

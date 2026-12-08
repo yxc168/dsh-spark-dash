@@ -1334,3 +1334,81 @@ test("REQ-024 users tab is admin-only, hidden in member preview, and account pag
 
   store.reset();
 });
+
+/**
+ * REQ-025: comments thread & one-click "Send to AI" (`uiWorkspace.startSession`
+ * + clipboard fallback) + Feishu Webhook settings card in Users system ops.
+ */
+test("REQ-025 renders comments thread, Send-to-AI handoff (session + clipboard fallback) & Feishu webhook UI", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { tabs, store, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, UsersBody } = mod.__internals;
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+
+  const sampleTodo = {
+    id: 12,
+    title: "核对11月对账单",
+    description: "重点看运费差异",
+    creator: "owner",
+    assignee: "alice",
+    priority: "high",
+    status: "in_progress",
+    due_date: "2026-12-20",
+    project_id: 1,
+    project_name: "三只松鼠 · 合肥",
+    reply_text: "已核对80%",
+    attachments: [{ id: 5, filename: "运费表.xlsx", size: 4096 }],
+    comments: [{ id: 1, author: "alice", content: "还差最后一页", created_at: 1700000000 }],
+  };
+  const todoPrompt = buildTodoAiPrompt(sampleTodo);
+  assert.ok(todoPrompt.includes("核对11月对账单") && todoPrompt.includes("三只松鼠 · 合肥") && todoPrompt.includes("运费表.xlsx") && todoPrompt.includes("team_attachment_read"));
+
+  const itemPrompt = buildProjectItemAiPrompt(
+    { id: 3, project_id: 1, project_name: "三只松鼠 · 合肥", kind: "bug", title: "导出报错", status: "pending", creator: "alice", content: "点击500", comments: [{ id: 2, author: "bob", content: "同复现" }], attachments: [{ id: 9, filename: "err.log", size: 512 }] },
+    null
+  );
+  assert.ok(itemPrompt.includes("Bug") && itemPrompt.includes("导出报错") && itemPrompt.includes("同复现") && itemPrompt.includes("err.log"));
+
+  // 1. With uiWorkspace.startSession -> starts session & closes panel
+  const started = [];
+  let closed = false;
+  const r1 = await handOffToAi({
+    prompt: todoPrompt,
+    uiWorkspace: { startSession: (ws, opts) => started.push({ ws, opts }) },
+    closePanel: () => { closed = true; },
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.mode, "session");
+  assert.equal(closed, true);
+  assert.equal(started.length, 1);
+  assert.equal(started[0].opts.whenDraftExists, "append");
+
+  // 2. Without uiWorkspace -> graceful clipboard fallback
+  const realNav = globalThis.navigator;
+  let copied = "";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { clipboard: { writeText: async (txt) => { copied = txt; } } },
+  });
+  try {
+    const r2 = await handOffToAi({ prompt: todoPrompt, uiWorkspace: null, closePanel: () => {} });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.mode, "clipboard");
+    assert.equal(copied, todoPrompt);
+  } finally {
+    if (realNav === undefined) delete globalThis.navigator;
+    else Object.defineProperty(globalThis, "navigator", { configurable: true, value: realNav });
+  }
+
+  // 3. UI rendering assertions: comments & sendToAi on Todos/Projects, Feishu card on Users system section
+  store.reset();
+  store.set("todos", { rows: [sampleTodo], projects: [], members: ["alice"], directory: [], incomingTransfers: [], drafts: [] });
+  const todoHtml = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], caps: ["tab.todos"] }, host: "spark" })));
+  assert.ok(todoHtml.includes("sendToAi") && todoHtml.includes("commentsTitle") && todoHtml.includes("还差最后一页"));
+
+  store.set("notify", { data: { global: { enabled: true, configured: true, maskedUrl: "https://open.feishu.cn/.../****9876", hasSecret: true }, projects: {} }, busy: false, note: null });
+  const sysHtml = JSON.stringify(render(UsersBody({ ctx: { t: (k) => k, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" }, initialSection: "system" })));
+  assert.ok(sysHtml.includes("feishuNotifyTitle") && sysHtml.includes("****9876") && sysHtml.includes("feishuTest"));
+
+  store.reset();
+});

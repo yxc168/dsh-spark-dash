@@ -74,6 +74,8 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/todos/parse",
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",
+      "/spark-dash/api/comments",
+      "/spark-dash/api/admin/notify",
       // REQ-017 / REQ-023: authorized projects directory, inbox items & attachments.
       "/spark-dash/api/projects",
       "/spark-dash/api/projects/items",
@@ -118,6 +120,8 @@ test("the routes that must exist for the new requirements are all there", async 
       "/spark-dash/api/todos/parse",
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",
+      "/spark-dash/api/comments",
+      "/spark-dash/api/admin/notify",
       "/spark-dash/api/projects",
       "/spark-dash/api/mcp/token",
     ]) {

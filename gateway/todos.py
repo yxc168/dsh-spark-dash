@@ -39,6 +39,8 @@ from projects import (
     visible_member_usernames,
 )
 from attachments import _load_todo_attachments_map
+from comments import _delete_comments_for, _load_comments_map
+from notify import notify_event_async
 from todo_helpers import (
     _maybe_spawn_reply_summary,
     _todo_public,
@@ -140,6 +142,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     ]
                 project_map = _project_lookup_map(conn)
                 attachments_map = _load_todo_attachments_map(conn, rows + incoming_rows)
+                comments_map = _load_comments_map(conn, "todo", [int(r["id"]) for r in rows + incoming_rows])
             finally:
                 conn.close()
         keyword = str(body.get("keyword") or "").strip().lower()
@@ -151,11 +154,11 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         include_replies = body.get("include_replies", True) is not False
         rows.sort(key=lambda r: _todo_sort_key(r, today))
         items = [
-            _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, include_replies)
+            _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, include_replies, comments_map)
             for r in rows
         ]
         incoming_public = [
-            _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, include_replies)
+            _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, include_replies, comments_map)
             for r in incoming_rows
         ]
         summary = todo_summary(actor, user)
@@ -242,7 +245,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             finally:
                 conn.close()
         audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "projectId": pid, "priority": priority, "result": "ok"})
-        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True), "summary": todo_summary(actor, user)}
+        pub = _todo_public(row, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True)
+        notify_event_async("todo_created", {"project_name": pub.get("project_name"), "title": title, "actor": actor, "assignee": assignee, "due_date": due_date or ""}, project_id=pid)
+        return 200, {"ok": True, "todo": pub, "summary": todo_summary(actor, user)}
 
     if action == "update":
         try:
@@ -484,11 +489,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         if not manual_summary and reply_text.strip() and body.get("summarize", True) is not False:
             _maybe_spawn_reply_summary(todo_id, fresh["title"], reply_text, actor, summarizer=body.get("_summarizer"))
         audit({"kind": "todo", "op": "reply", "account": actor, "todoId": todo_id, "markDone": bool(mark_done), "attachments": int(att_cnt), "result": "ok"})
-        return 200, {
-            "ok": True,
-            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True),
-            "summary": todo_summary(actor, user),
-        }
+        pub = _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True)
+        if mark_done:
+            notify_event_async("todo_completed", {"project_name": pub.get("project_name"), "title": fresh["title"], "actor": actor, "assignee": fresh["assignee"], "creator": fresh["creator"]}, project_id=fresh.get("project_id"))
+        return 200, {"ok": True, "todo": pub, "summary": todo_summary(actor, user)}
 
     if action == "transfer":
         try:
@@ -553,11 +557,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             finally:
                 conn.close()
         audit({"kind": "todo", "op": "transfer", "account": actor, "todoId": todo_id, "to": target_user, "result": "ok"})
-        return 200, {
-            "ok": True,
-            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True),
-            "summary": todo_summary(actor, user),
-        }
+        pub = _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True)
+        notify_event_async("todo_transfer", {"stage": "transfer", "project_name": pub.get("project_name"), "title": fresh["title"], "actor": actor, "to": target_user}, project_id=fresh.get("project_id"))
+        return 200, {"ok": True, "todo": pub, "summary": todo_summary(actor, user)}
 
     if action == "cancel_transfer":
         try:
@@ -637,11 +639,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             finally:
                 conn.close()
         audit({"kind": "todo", "op": "accept_transfer", "account": actor, "todoId": todo_id, "from": existing["assignee"], "result": "ok"})
-        return 200, {
-            "ok": True,
-            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True),
-            "summary": todo_summary(actor, user),
-        }
+        pub = _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True)
+        notify_event_async("todo_transfer", {"stage": "accept", "project_name": pub.get("project_name"), "title": fresh["title"], "actor": actor, "to": actor}, project_id=fresh.get("project_id"))
+        return 200, {"ok": True, "todo": pub, "summary": todo_summary(actor, user)}
 
     if action == "reject_transfer":
         try:
@@ -680,11 +680,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             finally:
                 conn.close()
         audit({"kind": "todo", "op": "reject_transfer", "account": actor, "todoId": todo_id, "returnedTo": existing["assignee"], "result": "ok"})
-        return 200, {
-            "ok": True,
-            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True),
-            "summary": todo_summary(actor, user),
-        }
+        pub = _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True)
+        notify_event_async("todo_transfer", {"stage": "reject", "project_name": pub.get("project_name"), "title": fresh["title"], "actor": actor, "to": existing["assignee"]}, project_id=fresh.get("project_id"))
+        return 200, {"ok": True, "todo": pub, "summary": todo_summary(actor, user)}
 
     if action == "delete":
         try:
@@ -706,6 +704,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}
+                _delete_comments_for(conn, "todo", todo_id)
                 conn.execute("DELETE FROM todo_attachments WHERE todo_id = ?", (todo_id,))
                 conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
                 conn.commit()

@@ -19,7 +19,10 @@ SESSIONS = STATE / "sessions.json"
 MCP_TOKENS = STATE / "mcp_tokens.json"
 MCP_TOKEN_LOCK = threading.Lock()
 MCP_PROTOCOL_VERSION = "2025-03-26"
-MCP_SERVER_VERSION = "0.47.0"
+MCP_SERVER_VERSION = "0.48.0"
+NOTIFY_CONFIG = STATE / "notify.json"
+NOTIFY_LOCK = threading.Lock()
+COMMENT_MAX_CHARS = 2000
 TODO_REPLY_MAX = 8000
 TODO_SUMMARY_MAX = 1000
 TODO_SYNCED_REF_MAX = 120
@@ -107,6 +110,7 @@ OP_CAPS = {
     "projects/attachments": "tab.projects",
     "todos": "tab.todos",
     "todos/parse": "tab.todos",
+    "comments": "tab.todos",
 }
 
 WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")

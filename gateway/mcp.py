@@ -31,6 +31,7 @@ from storage import _read_json, _write_json, audit, token_hash
 from auth import has_capability, load_users
 from projects import _resolve_project_ref, op_members, op_projects, visible_projects_for
 from attachments import project_item_attachments_dispatch, todo_attachments_dispatch
+from comments import comments_dispatch
 from project_items import project_items_dispatch
 from todos import todo_dispatch
 
@@ -215,6 +216,7 @@ MCP_TOOLS = [
                 "transfer_to": {"type": "string"},
                 "transfer_note": {"type": "string"},
                 "transfer_action": {"type": "string", "enum": ["transfer", "accept", "reject", "cancel"]},
+                "comment": {"type": "string"},
                 "delete": {"type": "boolean"},
                 "confirmed": {"type": "boolean"},
             },
@@ -260,6 +262,7 @@ MCP_TOOLS = [
                 "status": {"type": "string", "enum": ["pending", "accepted", "done", "rejected"]},
                 "resolution_note": {"type": "string"},
                 "synced_ref": {"type": "string"},
+                "comment": {"type": "string"},
             },
         },
     },
@@ -414,14 +417,22 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
                 return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "transfer failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'transfer failed')}")
             audit({"kind": "mcp", "op": name, "account": actor, "action": t_payload["action"], "result": "ok"})
             return _mcp_tool_result(res)
+        comment_text = str(args.get("comment") or "").strip()
         payload = {"action": "update", "id": args.get("id")}
         for field in ("status", "assignee", "project", "title", "description", "priority", "due_date", "reply_text", "reply_summary", "synced_ref"):
             if field in args and args[field] is not None:
                 payload[field] = args[field]
-        code, res = todo_dispatch(actor, user, payload)
-        if code >= 400:
-            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
-            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        res = {"ok": True}
+        if len(payload) > 2 or not comment_text:
+            code, res = todo_dispatch(actor, user, payload)
+            if code >= 400:
+                audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+                return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        if comment_text:
+            c_code, c_res = comments_dispatch(actor, user, {"action": "add", "target_type": "todo", "target_id": args.get("id"), "content": comment_text})
+            if c_code >= 400:
+                return _mcp_tool_result({"ok": False, "status": c_code, "error": c_res.get("error", "comment failed")}, is_error=True, text_summary=f"[{c_code}] {c_res.get('error', 'comment failed')}")
+            res = {**res, "comment": c_res.get("comment"), "comments": c_res.get("comments")}
         audit({"kind": "mcp", "op": name, "account": actor, "action": "update", "result": "ok"})
         return _mcp_tool_result(res)
 
@@ -451,14 +462,22 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
         return _mcp_tool_result(res)
 
     if name == "team_project_item_update":
+        comment_text = str(args.get("comment") or "").strip()
         payload = {"action": "update", "id": args.get("id")}
         for field in ("status", "resolution_note", "synced_ref"):
             if field in args and args[field] is not None:
                 payload[field] = args[field]
-        code, res = project_items_dispatch(actor, user, payload)
-        if code >= 400:
-            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
-            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        res = {"ok": True}
+        if len(payload) > 2 or not comment_text:
+            code, res = project_items_dispatch(actor, user, payload)
+            if code >= 400:
+                audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+                return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        if comment_text:
+            c_code, c_res = comments_dispatch(actor, user, {"action": "add", "target_type": "project_item", "target_id": args.get("id"), "content": comment_text})
+            if c_code >= 400:
+                return _mcp_tool_result({"ok": False, "status": c_code, "error": c_res.get("error", "comment failed")}, is_error=True, text_summary=f"[{c_code}] {c_res.get('error', 'comment failed')}")
+            res = {**res, "comment": c_res.get("comment"), "comments": c_res.get("comments")}
         audit({"kind": "mcp", "op": name, "account": actor, "itemId": args.get("id"), "result": "ok"})
         return _mcp_tool_result(res)
 

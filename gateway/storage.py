@@ -409,6 +409,19 @@ def _todos_conn() -> sqlite3.Connection:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(username)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_items_proj_status ON project_items(project_id, status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_item_att_item ON project_item_attachments(item_id)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS collab_comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_type TEXT NOT NULL,
+            target_id INTEGER NOT NULL,
+            author TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_collab_comments_target ON collab_comments(target_type, target_id, created_at, id)")
     # Seed default org once when empty
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute("INSERT INTO orgs (name, created_at) VALUES (?, ?)", ("默认组织", int(time.time())))

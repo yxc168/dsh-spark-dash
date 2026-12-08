@@ -84,6 +84,8 @@ export const initialState = {
   bench: { run: null, history: [], busy: false, error: null },
   /** Gateway usage: engine totals and this account's own numbers. */
   usage: { data: null, error: null },
+  /** Admin: Feishu group webhook notification config (REQ-025, masked only). */
+  notify: { data: { global: { enabled: false, configured: false, maskedUrl: '', hasSecret: false }, projects: {} }, busy: false, note: null },
   /** Account: session, login/register form, and the notes both produce. */
   auth: { session: null, mode: 'login', form: { username: '', password: '' }, busy: false, error: null, note: null },
   /** Admin: pending approvals, the account list and signed-in devices. */

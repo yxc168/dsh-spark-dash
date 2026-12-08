@@ -146,6 +146,7 @@ def _todo_public(
     allowed_pids: set[int] | None = None,
     attachments_map: dict[int, list[dict]] | None = None,
     include_replies: bool = True,
+    comments_map: dict[int, list[dict]] | None = None,
 ) -> dict:
     item = dict(row)
     tid = int(item["id"])
@@ -175,6 +176,8 @@ def _todo_public(
         "replied_at": int(item["replied_at"]) if item.get("replied_at") is not None else None,
         "synced_ref": item.get("synced_ref") or None,
         "attachments": (attachments_map or {}).get(tid, []),
+        "comments": (comments_map or {}).get(tid, []),
+        "comment_count": len((comments_map or {}).get(tid, [])),
         "transfer_to": transfer_to,
         "transfer_by": item.get("transfer_by") or None,
         "transfer_note": item.get("transfer_note") or "",

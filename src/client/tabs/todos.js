@@ -8,6 +8,8 @@
  */
 import { h, useState } from '../core.js';
 import { C, Card, Field, S } from '../ui.js';
+import { CommentsThread } from '../commentsUi.js';
+import { buildTodoAiPrompt, handOffToAi } from '../handoff.js';
 import { permits } from '../permissions.js';
 import { useSlice } from '../state.js';
 
@@ -606,12 +608,13 @@ function TodoComposer({ t, todos, projects, actions }) {
   );
 }
 
-function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions }) {
+function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions, uiWorkspace, closePanel }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? '');
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferTo, setTransferTo] = useState('');
   const [transferNote, setTransferNote] = useState('');
+  const [aiToast, setAiToast] = useState('');
 
   const done = todo.status === 'done';
   const attachments = Array.isArray(todo.attachments) ? todo.attachments : [];
@@ -740,6 +743,19 @@ function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDe
               done || hasOwnReply ? t('todoReplyEdit') : t('todoReplyAction')
             )
           : null,
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'sd-btn',
+            style: S.btn,
+            onClick: async () => {
+              const res = await handOffToAi({ prompt: buildTodoAiPrompt(todo), uiWorkspace, closePanel });
+              if (res?.mode === 'clipboard') setAiToast(t('sendToAiCopied'));
+            },
+          },
+          t('sendToAi')
+        ),
         todo.canTransfer && transferCandidates.length > 0
           ? h(
               'button',
@@ -958,6 +974,14 @@ function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDe
           )
         )
       : null,
+    aiToast ? h('div', { style: { fontSize: 11.5, color: C.okc, marginTop: 2 } }, aiToast) : null,
+    h(CommentsThread, {
+      targetType: 'todo',
+      targetId: todo.id,
+      comments: todo.comments ?? [],
+      t,
+      actions,
+    }),
     expanded || hasOwnReply
       ? h(
           'div',
@@ -1151,6 +1175,8 @@ function TodosBody({ ctx }) {
                   }
                 },
                 actions,
+                uiWorkspace: ctx.uiWorkspace,
+                closePanel: ctx.closePanel,
               })
             )
           )

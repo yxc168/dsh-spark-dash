@@ -73,6 +73,8 @@ from attachments import (
     todo_attachments_dispatch,
 )
 from project_items import project_items_dispatch
+from comments import comments_dispatch
+from notify import admin_notify_dispatch
 from todos import todo_dispatch
 from todo_parse import todo_parse_dispatch
 from mcp import (
@@ -405,6 +407,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(401, {"ok": False, "error": "sign in first"})
                     status_code, payload = todo_parse_dispatch(actor[0], actor[1], body)
                     return self._send(status_code, payload)
+                if op == "comments":
+                    actor = self._todo_actor()
+                    if not actor:
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    if not (has_capability(actor[0], actor[1], "tab.todos") or has_capability(actor[0], actor[1], "tab.projects")):
+                        return self._send(403, {"ok": False, "error": "this account has no collaboration permission"})
+                    status_code, payload = comments_dispatch(actor[0], actor[1], body)
+                    return self._send(status_code, payload)
                 if op == "todos":
                     actor = self._todo_actor()
                     if not actor:
@@ -665,6 +675,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "reports": rows})
         if op == "projects":
             code, payload = admin_projects_dispatch(body)
+            return self._send(code, payload)
+        if op == "notify":
+            code, payload = admin_notify_dispatch(body)
             return self._send(code, payload)
         if op == "groups":
             action = str(body.get("action") or "list")

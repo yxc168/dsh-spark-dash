@@ -9,6 +9,7 @@
  */
 import { bigNumber, h, useState } from '../core.js';
 import { C, Card, Field, PasswordField, S, sectionEl } from '../ui.js';
+import { FeishuWebhookCard } from '../commentsUi.js';
 import { useSlice } from '../state.js';
 
 const noteLine = (note, style) => (note ? h('div', { style: { ...(style ?? {}), fontSize: 12, color: note.tone === 'ok' ? C.okc : C.bad } }, note.text) : null);
@@ -803,10 +804,18 @@ function GroupsMatrix({ t, groups, actions }) {
   );
 }
 
-function SystemOpsSection({ t, accounts, feedback, actions }) {
+function SystemOpsSection({ t, accounts, feedback, notify, actions }) {
   return h(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
+    h(FeishuWebhookCard, {
+      title: t('feishuNotifyTitle'),
+      hint: t('feishuNotifyHint'),
+      entry: notify?.data?.global,
+      notifyState: notify,
+      t,
+      actions,
+    }),
     sectionEl(
       t('signedInDevices'),
       (accounts.sessions ?? []).length === 0
@@ -886,6 +895,7 @@ export function UsersBody({ ctx, initialSection = 'people' }) {
   const feedback = useSlice('feedback');
   const groups = useSlice('groups');
   const projects = useSlice('projects');
+  const notify = useSlice('notify');
   const [section, setSection] = useState(initialSection);
 
   // Double guard: regular members and member-preview mode never see admin governance.
@@ -928,7 +938,7 @@ export function UsersBody({ ctx, initialSection = 'people' }) {
       ? h(PeopleWorkbench, { t, accounts, groups, projects, actions })
       : section === 'groups'
         ? h(GroupsMatrix, { t, groups, actions })
-        : h(SystemOpsSection, { t, accounts, feedback, actions })
+        : h(SystemOpsSection, { t, accounts, feedback, notify, actions })
   );
 }
 
@@ -939,6 +949,7 @@ export const USERS = {
   enter: (ctx) => {
     if (!ctx.viewer?.admin || ctx.viewer?.member) return;
     void ctx.actions.loadUsersOverview();
+    void ctx.actions.loadNotifyConfig();
   },
   render: (ctx) => h(UsersBody, { ctx }),
 };

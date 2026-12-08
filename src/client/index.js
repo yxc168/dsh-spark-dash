@@ -19,6 +19,7 @@ import {
 } from './panel.js';
 import { ALL_TABS, TABS } from './tabs/index.js';
 import { UsersBody, applyBucketDrop, filterUsersList } from './tabs/users.js';
+import { buildProjectItemAiPrompt, buildTodoAiPrompt, handOffToAi } from './handoff.js';
 import { usageSparkline } from './tabs/overview.js';
 import { store } from './state.js';
 import { permits } from './permissions.js';
@@ -30,7 +31,7 @@ window.__ModuleLoader__.load({
     setReact(React);
     return {
       inject: ['slots', 'locale'],
-      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, applyBucketDrop, filterUsersList, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, applyBucketDrop, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
       apply(ctx) {
         ensurePanelCss();
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));
@@ -44,7 +45,7 @@ window.__ModuleLoader__.load({
         );
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) =>
-            h(PanelBoundary, { t }, h(SparkPage, { ...props, t }))
+            h(PanelBoundary, { t }, h(SparkPage, { ...props, t, uiWorkspace: ctx.uiWorkspace }))
           )
         );
         // Diagnostic occupant: renders nothing, but its id carries the bundle

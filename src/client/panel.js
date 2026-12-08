@@ -457,7 +457,7 @@ export function SparkPage(props) {
   const tab = ui.tab;
   const setTab = (id) => actions.openTab(id);
   const host = status.row?.host?.alias ?? ui.hostChoice ?? undefined;
-  const ctx = { t, store, actions, viewer, host };
+  const ctx = { t, store, actions, viewer, host, uiWorkspace: props?.uiWorkspace ?? null, closePanel: () => setOpen(false) };
   const pluginInfo = plugin.info;
 
   // Local names keep the effects readable and the strings the tests pin intact.

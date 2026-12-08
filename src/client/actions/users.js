@@ -202,4 +202,61 @@ export const usersActions = {
       store.set('feedback', { list: [] });
     }
   },
+
+  /** REQ-025: Feishu group webhook config (admin only, masked URLs only). */
+  async loadNotifyConfig() {
+    try {
+      const res = await api('/spark-dash/api/admin/notify');
+      if (res?.ok && res.notify) store.set('notify', { data: res.notify });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  async saveNotifyConfig(payload) {
+    store.set('notify', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/admin/notify', { action: 'save', ...payload });
+      if (!res?.ok) {
+        store.set('notify', { busy: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return { ok: false };
+      }
+      store.set('notify', { busy: false, data: res.notify, note: { tone: 'ok', text: translate('feishuSaved') } });
+      return { ok: true };
+    } catch (e) {
+      store.set('notify', { busy: false, note: { tone: 'bad', text: message(e) } });
+      return { ok: false };
+    }
+  },
+
+  async deleteNotifyConfig(projectId = null) {
+    store.set('notify', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/admin/notify', { action: 'delete', ...(projectId ? { project_id: projectId } : {}) });
+      if (res?.ok && res.notify) store.set('notify', { busy: false, data: res.notify, note: { tone: 'ok', text: translate('feishuSaved') } });
+      else store.set('notify', { busy: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+    } catch (e) {
+      store.set('notify', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async testNotifyWebhook(projectId = null, projectName = '') {
+    store.set('notify', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/admin/notify', {
+        action: 'test',
+        ...(projectId ? { project_id: projectId, project_name: projectName } : {}),
+      });
+      store.set('notify', {
+        busy: false,
+        note: res?.ok
+          ? { tone: 'ok', text: translate('feishuTestOk') }
+          : { tone: 'bad', text: res?.detail || res?.error || 'failed' },
+      });
+      return res;
+    } catch (e) {
+      store.set('notify', { busy: false, note: { tone: 'bad', text: message(e) } });
+      return { ok: false };
+    }
+  },
 };

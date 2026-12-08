@@ -31,9 +31,11 @@ from storage import _todos_conn, audit, day_stamp
 from auth import has_capability, is_admin_user
 from projects import _can_access_project, _project_lookup_map, _resolve_project_ref, user_project_ids
 from attachments import _load_project_item_attachments_map, _load_todo_attachments_map
+from comments import _delete_comments_for, _load_comments_map
+from notify import notify_event_async
 from todo_helpers import _todo_public
 
-def _project_item_public(row: dict, project_map: dict[int, tuple[str, str]], att_map: dict[int, list[dict]], actor: str, can_manage: bool) -> dict:
+def _project_item_public(row: dict, project_map: dict[int, tuple[str, str]], att_map: dict[int, list[dict]], actor: str, can_manage: bool, comments_map: dict[int, list[dict]] | None = None) -> dict:
     iid = int(row["id"])
     pid = int(row["project_id"])
     pname, oname = project_map.get(pid, (None, None))
@@ -51,6 +53,8 @@ def _project_item_public(row: dict, project_map: dict[int, tuple[str, str]], att
         "creator": row["creator"],
         "synced_ref": row.get("synced_ref") or None,
         "attachments": att_map.get(iid, []),
+        "comments": (comments_map or {}).get(iid, []),
+        "comment_count": len((comments_map or {}).get(iid, [])),
         "created_at": int(row["created_at"]),
         "updated_at": int(row["updated_at"]),
         "canManage": bool(can_manage),
@@ -123,6 +127,7 @@ def project_items_dispatch(actor: str, user: dict | None, body: dict) -> tuple[i
                         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
                         item_rows = [dict(r) for r in conn.execute(f"SELECT * FROM project_items {where} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'accepted' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, id DESC", params).fetchall()]
                 item_att_map = _load_project_item_attachments_map(conn, item_rows)
+                item_comments_map = _load_comments_map(conn, "project_item", [int(r["id"]) for r in item_rows])
 
                 linked_todo_rows: list[dict] = []
                 if kind_filter in ("all", "todo"):
@@ -145,16 +150,17 @@ def project_items_dispatch(actor: str, user: dict | None, body: dict) -> tuple[i
                             ).fetchall()
                         ]
                 todo_att_map = _load_todo_attachments_map(conn, linked_todo_rows)
+                todo_comments_map = _load_comments_map(conn, "todo", [int(r["id"]) for r in linked_todo_rows])
             finally:
                 conn.close()
 
         items_out = [
-            _project_item_public(r, project_map, item_att_map, actor, admin or int(r["project_id"]) in owner_pids)
+            _project_item_public(r, project_map, item_att_map, actor, admin or int(r["project_id"]) in owner_pids, item_comments_map)
             for r in item_rows
         ]
         todos_out = []
         for r in linked_todo_rows:
-            pub = _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, todo_att_map, True)
+            pub = _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, todo_att_map, True, todo_comments_map)
             pub["ready"] = r["status"] == "done"
             pub["stage"] = "pending_review" if r["status"] == "done" else "awaiting_feedback"
             todos_out.append(pub)
@@ -200,7 +206,9 @@ def project_items_dispatch(actor: str, user: dict | None, body: dict) -> tuple[i
             finally:
                 conn.close()
         audit({"kind": "proj-item", "op": "create", "account": actor, "projectId": pid, "itemId": iid, "kindType": kind, "result": "ok"})
-        return 200, {"ok": True, "item": _project_item_public(fresh, project_map, {}, actor, can_manage)}
+        pub = _project_item_public(fresh, project_map, {}, actor, can_manage)
+        notify_event_async("project_item_created", {"project_name": pub.get("project_name"), "title": pub["title"], "kind": kind, "actor": actor}, project_id=pid)
+        return 200, {"ok": True, "item": pub}
 
     if action == "update":
         try:
@@ -281,6 +289,7 @@ def project_items_dispatch(actor: str, user: dict | None, body: dict) -> tuple[i
                 if not (can_manage or (existing["creator"] == actor and existing["status"] == "pending")):
                     audit({"kind": "proj-item", "op": "delete", "account": actor, "itemId": iid, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to delete this item"}
+                _delete_comments_for(conn, "project_item", iid)
                 conn.execute("DELETE FROM project_item_attachments WHERE item_id = ?", (iid,))
                 conn.execute("DELETE FROM project_items WHERE id = ?", (iid,))
                 conn.commit()

@@ -142,4 +142,42 @@ export const todoFlowActions = {
       store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
     }
   },
+
+  /** REQ-025: add a lightweight progress comment on a todo or project item. */
+  async addComment(targetType, targetId, content) {
+    const clean = String(content ?? '').trim();
+    if (!clean) return { ok: false, error: 'comment is required' };
+    try {
+      const res = await post('/spark-dash/api/comments', {
+        action: 'add',
+        target_type: targetType,
+        target_id: targetId,
+        content: clean,
+      });
+      if (!res?.ok) return { ok: false, error: res?.error ?? 'failed' };
+      if (targetType === 'todo') await actions.loadTodos();
+      else {
+        const sel = store.get('projects').selectedId;
+        if (sel) await actions.loadProjectInbox(sel);
+      }
+      return { ok: true, comment: res.comment, comments: res.comments ?? [] };
+    } catch (e) {
+      return { ok: false, error: message(e) };
+    }
+  },
+
+  async deleteComment(commentId, targetType) {
+    try {
+      const res = await post('/spark-dash/api/comments', { action: 'delete', id: commentId });
+      if (!res?.ok) return { ok: false, error: res?.error ?? 'failed' };
+      if (targetType === 'todo') await actions.loadTodos();
+      else {
+        const sel = store.get('projects').selectedId;
+        if (sel) await actions.loadProjectInbox(sel);
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: message(e) };
+    }
+  },
 };

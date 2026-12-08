@@ -6,6 +6,8 @@
  */
 import { h, useState } from '../core.js';
 import { C, Card, CardGrid, Field, S, sectionEl } from '../ui.js';
+import { CommentsThread, FeishuWebhookCard } from '../commentsUi.js';
+import { buildProjectItemAiPrompt, handOffToAi } from '../handoff.js';
 import { useSlice } from '../state.js';
 
 const formatSize = (bytes) => {
@@ -116,8 +118,9 @@ function ProjectComposer({ project, kind, t, submitting, onClose, actions }) {
   );
 }
 
-function ProjectInboxDetail({ project, projectsState, t, actions }) {
+function ProjectInboxDetail({ project, projectsState, t, actions, uiWorkspace, closePanel }) {
   const [noteFor, setNoteFor] = useState({});
+  const [aiToastFor, setAiToastFor] = useState({});
   const items = projectsState.inboxItems ?? [];
   const linkedTodos = projectsState.linkedTodos ?? [];
 
@@ -157,7 +160,24 @@ function ProjectInboxDetail({ project, projectsState, t, actions }) {
                       h('span', { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t)),
                       item.synced_ref ? h('span', { style: S.pill(C.dim) }, `${t('todoSyncedBadge')} ${item.synced_ref}`) : null
                     ),
-                    h('span', { style: { fontSize: 11.5, color: C.tertiary } }, `${t('todoCreator')}: ${item.creator}`)
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                      h('span', { style: { fontSize: 11.5, color: C.tertiary } }, `${t('todoCreator')}: ${item.creator}`),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'sd-btn',
+                          style: { ...S.btn, padding: '2px 8px', fontSize: 11 },
+                          onClick: async () => {
+                            const res = await handOffToAi({ prompt: buildProjectItemAiPrompt(item, project), uiWorkspace, closePanel });
+                            if (res?.mode === 'clipboard') setAiToastFor({ ...aiToastFor, [item.id]: t('sendToAiCopied') });
+                          },
+                        },
+                        t('sendToAi')
+                      )
+                    )
                   ),
                   item.content
                     ? h('div', { style: { fontSize: 12, color: C.text, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, item.content)
@@ -183,6 +203,16 @@ function ProjectInboxDetail({ project, projectsState, t, actions }) {
                   item.resolution_note
                     ? h('div', { style: { fontSize: 12, color: C.okc } }, `${t('projectItemResolution')}：${item.resolution_note}`)
                     : null,
+                  aiToastFor[item.id]
+                    ? h('div', { style: { fontSize: 11.5, color: C.okc } }, aiToastFor[item.id])
+                    : null,
+                  h(CommentsThread, {
+                    targetType: 'project_item',
+                    targetId: item.id,
+                    comments: item.comments ?? [],
+                    t,
+                    actions,
+                  }),
                   item.canManage
                     ? h(
                         'div',
@@ -384,6 +414,7 @@ function ProjectsBody({ ctx }) {
   const { t, viewer, actions } = ctx;
   const projectsState = useSlice('projects');
   const todosState = useSlice('todos');
+  const notifyState = useSlice('notify');
   const [composer, setComposer] = useState(null); // { project, kind }
 
   const list = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== 'archived');
@@ -479,7 +510,19 @@ function ProjectsBody({ ctx }) {
             )
           )
     ),
-    selected ? h(ProjectInboxDetail, { project: selected, projectsState, t, actions }) : null,
+    selected ? h(ProjectInboxDetail, { project: selected, projectsState, t, actions, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel }) : null,
+    isAdmin && selected
+      ? h('div', { style: { marginTop: 12 } }, h(FeishuWebhookCard, {
+          title: `${t('feishuProjectOverride')} — ${selected.name}`,
+          hint: t('feishuNotifyHint'),
+          entry: (notifyState?.data?.projects ?? {})[String(selected.id)],
+          projectId: selected.id,
+          projectName: selected.name,
+          notifyState,
+          t,
+          actions,
+        }))
+      : null,
     isAdmin ? h(AdminProjectsManage, { projectsState, t, actions }) : null
   );
 }
@@ -490,7 +533,10 @@ export const PROJECTS = {
   label: (t) => t('tabProjects'),
   enter: (ctx) => {
     void ctx.actions.loadProjects();
-    if (!ctx.viewer.member && ctx.viewer.admin) void ctx.actions.loadAdminProjects();
+    if (!ctx.viewer.member && ctx.viewer.admin) {
+      void ctx.actions.loadAdminProjects();
+      void ctx.actions.loadNotifyConfig();
+    }
   },
   render: (ctx) => h(ProjectsBody, { ctx }),
 };

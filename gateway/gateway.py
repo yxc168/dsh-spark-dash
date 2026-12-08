@@ -133,6 +133,18 @@ from project_items import (  # noqa: F401
     _project_item_public,
     project_items_dispatch,
 )
+from comments import comments_dispatch  # noqa: F401
+from notify import (  # noqa: F401
+    admin_notify_dispatch,
+    build_feishu_payload,
+    feishu_sign,
+    load_notify_config,
+    mask_webhook,
+    notify_event_async,
+    notify_public,
+    resolve_notify_target,
+    send_feishu_webhook,
+)
 from todos import todo_dispatch  # noqa: F401
 from todo_parse import (  # noqa: F401
     _match_visible_member,
