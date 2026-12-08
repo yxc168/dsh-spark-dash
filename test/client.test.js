@@ -241,7 +241,7 @@ test("the permission table says what a member may see, and admin implies member"
   // preview forgets the owner's real menus so it renders the member experience.
   assert.match(source, /'menu\.overview': \['member', 'admin'\]/, "the machine menu is the base menu");
   assert.match(source, /'menu\.models': \['admin'\]/, "model management stays the owner's job by default");
-  assert.match(source, /M ENU_IDS/.source === "M ENU_IDS" ? /MENU_IDS = \['menu\.overview', 'menu\.aiagent', 'menu\.models'\]/ : /x/, "one vocabulary for every menu");
+  assert.match(source, /MENU_IDS = \['menu\.overview', 'menu\.aiagent', 'menu\.models'\]/, "one vocabulary for every menu");
   assert.match(source, /menus: previewMember \? null/, "a preview ignores the owner's real menus");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every permission question");
   assert.match(source, /TABS\.filter\(\(entry\) => \(gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)\)/, "the tab rail is derived from the menu table");
