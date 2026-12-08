@@ -736,3 +736,65 @@ test("a custom home never resolves through DSH_HOME", async () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("DSH uses an Authorization header when QWEN_API_KEY is unset and detects legacy apiKey", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { dshHasValidAuth } = await import("../lib/agents.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-auth-header-"));
+  const previous = process.env.QWEN_API_KEY;
+  delete process.env.QWEN_API_KEY;
+  try {
+    const profile = path.join(home, ".dsh", "profiles", "desktop");
+    fs.mkdirSync(profile, { recursive: true });
+    const patch = path.join(profile, "cordis.patch.yml");
+    fs.writeFileSync(
+      patch,
+      [
+        "- id: llm-pi-ai",
+        '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+        "  config:",
+        "    providers:",
+        "      remote:",
+        "        apiKeyEnv: REMOTE_KEY",
+        "        baseURL: https://api.example.com/v1",
+        "      dgx-spark-local:",
+        "        displayName: dgx spark (local)",
+        "        apiKey: local-noauth",
+        "        api: openai-completions",
+        "        baseURL: https://ai.cangjiyuncang.cn/spark-dash-gateway/t/abc/v1",
+      ].join("\n") + "\n"
+    );
+    assert.equal(dshHasValidAuth(fs.readFileSync(patch, "utf8")), false, "legacy apiKey must be flagged for rewrite");
+
+    const out = writeAgents({
+      baseURL: "https://ai.cangjiyuncang.cn/spark-dash-gateway/t/abc/v1",
+      modelId: "Qwen4-35B-FP8",
+      context: 524288,
+      agents: ["dsh"],
+      home,
+    });
+    assert.equal(out.ok, true);
+    const written = fs.readFileSync(patch, "utf8");
+    assert.doesNotMatch(written, /^\s*apiKey:/m, "unsupported apiKey field must not be written");
+    assert.match(written, /headers:\n\s{10}Authorization: Bearer local-noauth/);
+    assert.equal(dshHasValidAuth(written), true);
+
+    process.env.QWEN_API_KEY = "test-key";
+    writeAgents({
+      baseURL: "http://139.196.44.160:8081/v1",
+      modelId: "Qwen4-35B-FP8",
+      context: 524288,
+      agents: ["dsh"],
+      home,
+    });
+    const withEnv = fs.readFileSync(patch, "utf8");
+    assert.match(withEnv, /^\s{8}apiKeyEnv: QWEN_API_KEY$/m);
+    assert.equal(dshHasValidAuth(withEnv), true);
+  } finally {
+    if (previous === undefined) delete process.env.QWEN_API_KEY;
+    else process.env.QWEN_API_KEY = previous;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
