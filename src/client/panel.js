@@ -23,47 +23,8 @@ export function AccountChip({ auth, t, onOpen }) {
   );
 }
 
-/**
- * REQ-020: Compute newly arrived todo ids compared to the previous snapshot.
- * Skips the very first load (`prevIds === null`) so opening the app never spams
- * desktop notifications for pre-existing tasks.
- */
-export function detectNewTodos(prevIds, nextIds, topOpen = []) {
-  if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
-  const known = new Set(prevIds.map(Number));
-  const addedIds = nextIds.map(Number).filter((id) => !known.has(id));
-  if (addedIds.length === 0) return [];
-  const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
-  return addedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, creator: '' });
-}
-
-export function notifyNewTodos(added, t, onOpenTodos) {
-  if (!Array.isArray(added) || added.length === 0) return false;
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
-  try {
-    const first = added[0];
-    const title = added.length === 1 ? `${t('sidebarNewTodoTitle')}：${first.title}` : `${t('sidebarNewTodoTitle')}（${added.length}）`;
-    const body = [
-      first.title,
-      first.creator ? `${t('todoCreator')}: ${first.creator}` : null,
-      added.length > 1 ? `… +${added.length - 1}` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const note = new Notification(title, { body });
-    note.onclick = () => {
-      try {
-        if (typeof window !== 'undefined' && typeof window.focus === 'function') window.focus();
-      } catch {
-        /* ignore */
-      }
-      if (typeof onOpenTodos === 'function') onOpenTodos();
-    };
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos } from './notifications.js';
+export { detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos };
 
 export function SparkButton(props) {
   const t = props?.t ?? ((key) => key);
@@ -73,6 +34,7 @@ export function SparkButton(props) {
   const [needsUpdate, setNeedsUpdate] = useState(null);
   const todosSlice = useSlice('todos');
   const seenIdsRef = useRef(null);
+  const seenUnlockedRef = useRef(null);
   const lastCheckAtRef = useRef(0);
 
   const openPanel = (targetTab = null) => {
@@ -107,17 +69,25 @@ export function SparkButton(props) {
         if (!alive) return;
         if (sum?.ok) {
           const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
+          const nextUnlockedIds = Array.isArray(sum.myUnlockedIds) ? sum.myUnlockedIds : [];
           const topOpen = Array.isArray(sum.topOpen) ? sum.topOpen : [];
           const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen);
+          const newlyUnlocked = detectUnlockedTodos(seenUnlockedRef.current, nextUnlockedIds, topOpen);
           seenIdsRef.current = nextIds;
+          seenUnlockedRef.current = nextUnlockedIds;
           if (added.length > 0) {
             notifyNewTodos(added, t, () => openPanel('todos'));
+          } else if (newlyUnlocked.length > 0) {
+            notifyUnlockedTodos(newlyUnlocked, t, () => openPanel('todos'));
           }
           store.set('todos', {
             summary: {
               myOpenCount: Number(sum.myOpenCount ?? 0),
               myOverdueCount: Number(sum.myOverdueCount ?? 0),
+              myBlockedCount: Number(sum.myBlockedCount ?? 0),
               myOpenIds: nextIds,
+              myReadyIds: Array.isArray(sum.myReadyIds) ? sum.myReadyIds : [],
+              myUnlockedIds: nextUnlockedIds,
               topOpen,
               createdOpenCount: Number(sum.createdOpenCount ?? 0),
               totalOpenCount: sum.totalOpenCount ?? null,
@@ -373,7 +343,7 @@ export function SparkButton(props) {
                   height: 5,
                   borderRadius: '50%',
                   flex: 'none',
-                  background: item.overdue || item.priority === 'high' ? C.bad : C.brand,
+                  background: item.overdue || item.upstream_overdue || item.priority === 'high' ? C.bad : item.blocked ? C.warn : C.brand,
                 },
               }),
               h(
@@ -385,10 +355,10 @@ export function SparkButton(props) {
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    color: C.text,
+                    color: item.blocked ? C.dim : C.text,
                   },
                 },
-                item.project_name ? `[${item.project_name}] ${item.title}` : item.title
+                `${item.blocked ? '⏳ ' : ''}${item.project_name ? `[${item.project_name}] ${item.title}` : item.title}`
               ),
               item.due_date
                 ? h(

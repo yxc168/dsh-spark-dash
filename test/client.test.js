@@ -1087,3 +1087,105 @@ test("sidebar card expands top 2 todos in wide mode, coexists with update badge,
 
   store.reset();
 });
+
+/**
+ * REQ-021: todos tab renders soft-lock upstream badges, upstream overdue warning,
+ * manual unlock button, reply box / upstream reply display, synced_ref badge,
+ * batch draft dependency selector, and sidebar unlocked notification detection.
+ */
+test("REQ-021 todos tab renders soft dependencies, upstream overdue, replies & unlocked notifications", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { tabs, store, detectUnlockedTodos } = mod.__internals;
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+
+  store.reset();
+  store.set("todos", {
+    scope: "mine",
+    status: "open",
+    projectFilter: "",
+    projects: [{ id: 1, name: "松鼠合肥", org_name: "仓际云仓", status: "active", members: [{ username: "alice", note: "" }, { username: "bob", note: "" }] }],
+    members: ["alice", "bob"],
+    directory: [{ username: "alice", note: "" }, { username: "bob", note: "" }],
+    summary: { myOpenCount: 2, myOverdueCount: 0, myBlockedCount: 1, myOpenIds: [2, 3], myReadyIds: [3], myUnlockedIds: [3], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: "bob" },
+    drafts: [
+      { _key: "d1", title: "收集数据", assignee: "alice", project_id: "1", priority: "normal", due_date: "", depends_on_index: null, issues: [] },
+      { _key: "d2", title: "开发接口", assignee: "bob", project_id: "1", priority: "high", due_date: "", depends_on_index: 0, issues: [] },
+    ],
+    rows: [
+      {
+        id: 2,
+        title: "等待前置的任务",
+        description: "",
+        creator: "owner",
+        assignee: "bob",
+        priority: "high",
+        status: "open",
+        due_date: "2026-12-20",
+        project_id: 1,
+        project_name: "松鼠合肥",
+        depends_on: 1,
+        blocked: true,
+        upstream_overdue: true,
+        upstream: { id: 1, title: "收集门店表", assignee: "alice", status: "open", overdue: true, reply_text: "", reply_summary: "" },
+        reply_text: "",
+        reply_summary: "",
+        synced_ref: null,
+        overdue: false,
+        canStatus: true,
+        canReassign: true,
+        canEdit: false,
+        canDelete: false,
+      },
+      {
+        id: 3,
+        title: "前置已完成的任务",
+        description: "",
+        creator: "owner",
+        assignee: "bob",
+        priority: "normal",
+        status: "open",
+        due_date: null,
+        project_id: 1,
+        project_name: "松鼠合肥",
+        depends_on: 10,
+        blocked: false,
+        upstream_overdue: false,
+        upstream: { id: 10, title: "调研需求", assignee: "alice", status: "done", overdue: false, reply_text: "A店100单\tB店200单", reply_summary: "两店共300单", replied_by: "alice" },
+        reply_text: "已接手开发中",
+        reply_summary: "",
+        replied_by: "bob",
+        synced_ref: "REQ-021",
+        overdue: false,
+        canStatus: true,
+        canReassign: true,
+        canEdit: false,
+        canDelete: false,
+      },
+    ],
+  });
+
+  const viewer = { member: true, admin: false, roles: ["member"], caps: ["tab.todos"] };
+  const text = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer, host: "spark" })));
+  assert.ok(text.includes("todoWaitingUpstream"), "shows soft-lock waiting badge");
+  assert.ok(text.includes("收集门店表"), "shows upstream task title");
+  assert.ok(text.includes("todoUpstreamOverdue"), "propagates upstream overdue red badge");
+  assert.ok(text.includes("todoUnlockDependency"), "exposes manual clear-dependency button");
+  assert.ok(text.includes("todoReplyAction"), "exposes reply & finish button");
+  assert.ok(text.includes("todoUpstreamDone"), "shows upstream-done badge");
+  assert.ok(text.includes("todoUpstreamReplyLabel"), "renders upstream reply box");
+  assert.ok(text.includes("两店共300单"), "renders upstream reply summary");
+  assert.ok(text.includes("A店100单"), "renders upstream verbatim reply");
+  assert.ok(text.includes("已接手开发中"), "renders own reply");
+  assert.ok(text.includes("REQ-021"), "renders synced_ref badge");
+  assert.ok(text.includes("todoDraftDepItem"), "draft preview exposes dependency selector");
+
+  // Unlocked notification detection skips first load and fires on new unlocked id
+  assert.deepEqual(detectUnlockedTodos(null, [3], []), [], "first load never notifies unlocked");
+  assert.deepEqual(detectUnlockedTodos([3], [3], []), [], "unchanged unlocked ids do not notify");
+  const unlocked = detectUnlockedTodos([], [3], [{ id: 3, title: "前置已完成的任务", upstream_title: "调研需求", upstream_assignee: "alice" }]);
+  assert.equal(unlocked.length, 1);
+  assert.equal(unlocked[0].upstream_title, "调研需求");
+
+  store.reset();
+});

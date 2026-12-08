@@ -40,7 +40,7 @@ export const initialState = {
     members: [],
     directory: [],
     projects: [],
-    summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+    summary: { myOpenCount: 0, myOverdueCount: 0, myBlockedCount: 0, myOpenIds: [], myReadyIds: [], myUnlockedIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     scope: 'mine',
     status: 'open',
     projectFilter: '',
@@ -49,7 +49,7 @@ export const initialState = {
     error: null,
     note: null,
     composerOpen: false,
-    form: { id: null, title: '', description: '', assignee: '', project_id: '', priority: 'normal', due_date: '' },
+    form: { id: null, title: '', description: '', assignee: '', project_id: '', priority: 'normal', due_date: '', depends_on: '' },
     // REQ-019: in-panel natural-language one-liner dispatch
     nlText: '',
     nlBusy: false,

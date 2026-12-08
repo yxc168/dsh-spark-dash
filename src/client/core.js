@@ -14,7 +14,7 @@ export const useState = (...args) => React.useState(...args);
 export const useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
 
 
-export const BUNDLE = '0.40.0';
+export const BUNDLE = '0.41.0';
 
 export const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
 export const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');

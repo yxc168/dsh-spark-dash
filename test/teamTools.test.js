@@ -343,3 +343,88 @@ test("team_projects and project-aware todo tools pass project context cleanly", 
   await tools.team_todo_list.execute({ scope: "mine", project: "合肥仓" });
   assert.equal(calls.find((c) => c.body.action === "list").body.project, "合肥仓");
 });
+
+test("REQ-021 teamTools support depends_on_index batch creation, upstream replies, reply_text & synced_ref", async () => {
+  const calls = [];
+  let nextId = 50;
+  const tools = Object.fromEntries(
+    buildTeamTools({
+      sessionInfo: () => ({ token: "sess-1", username: "bob", role: "member" }),
+      gatewayConfig: () => ({ admin: false, mode: "member" }),
+      gatewayCall: async (route, body) => {
+        calls.push({ route, body });
+        if (route === "/v1/op/todos" && body.action === "create") {
+          if (body.dryRun) {
+            return { ok: true, dryRun: true, preview: { title: body.title, assignee: body.assignee, priority: body.priority, description: "", project_id: 1, project_name: "松鼠合肥" } };
+          }
+          const id = nextId++;
+          return { ok: true, todo: { id, title: body.title, assignee: body.assignee, creator: "bob", priority: body.priority, status: "open", project_id: 1, project_name: "松鼠合肥", depends_on: body.depends_on ?? null } };
+        }
+        if (route === "/v1/op/todos" && body.action === "list") {
+          return {
+            ok: true,
+            todos: [
+              {
+                id: 52,
+                title: "下游任务",
+                assignee: "bob",
+                creator: "owner",
+                priority: "high",
+                status: "open",
+                depends_on: 51,
+                blocked: false,
+                upstream_overdue: false,
+                upstream: { id: 51, title: "收集数据", assignee: "alice", status: "done", reply_text: "原始表格数据", reply_summary: "汇总摘要" },
+                synced_ref: "REQ-021",
+              },
+            ],
+            summary: { myOpenCount: 1, myOverdueCount: 0 },
+          };
+        }
+        if (route === "/v1/op/todos" && body.action === "update") {
+          return { ok: true, todo: { id: body.id, title: "下游任务", assignee: "bob", creator: "owner", priority: "high", status: body.status || "open", depends_on: body.depends_on ?? null, reply_text: body.reply_text || "", synced_ref: body.synced_ref || null } };
+        }
+        return { ok: true };
+      },
+    }).map((t) => [t.name, t])
+  );
+
+  // Batch create with depends_on_index (out of order -> topological order!)
+  const pre = await tools.team_todo_create.execute({
+    project: "松鼠合肥",
+    items: [
+      { title: "第二步", assignee: "bob", depends_on_index: 1 },
+      { title: "第一步", assignee: "alice" },
+    ],
+  });
+  assert.equal(pre.ok, true);
+  assert.equal(pre.dryRun, true);
+  assert.equal(pre.preview[0].depends_on_index, 1);
+  assert.ok(tools.team_todo_create.output.render({}, pre)[0].text.includes("依赖第 2 条"));
+
+  const created = await tools.team_todo_create.execute({
+    project: "松鼠合肥",
+    confirmed: true,
+    items: [
+      { title: "第二步", assignee: "bob", depends_on_index: 1 },
+      { title: "第一步", assignee: "alice" },
+    ],
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.created[1].id, 50, "upstream created first");
+  assert.equal(created.created[0].depends_on, 50, "downstream linked to newly created upstream id");
+
+  const listed = await tools.team_todo_list.execute({ scope: "mine", unsynced_only: true });
+  assert.equal(listed.ok, true);
+  assert.equal(listed.todos[0].upstream.reply_text, "原始表格数据");
+  const renderedList = tools.team_todo_list.output.render({}, listed)[0].text;
+  assert.ok(renderedList.includes("前置回执：汇总摘要 | 原始表格数据"));
+  assert.ok(renderedList.includes("已同步 REQ-021"));
+
+  const updated = await tools.team_todo_update.execute({ id: 52, reply_text: "完成回执", depends_on: null, synced_ref: "REQ-022" });
+  assert.equal(updated.ok, true);
+  const updCall = calls.find((c) => c.body.action === "update");
+  assert.equal(updCall.body.reply_text, "完成回执");
+  assert.equal(updCall.body.depends_on, null);
+  assert.equal(updCall.body.synced_ref, "REQ-022");
+});

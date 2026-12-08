@@ -57,7 +57,10 @@ SESSIONS = STATE / "sessions.json"
 MCP_TOKENS = STATE / "mcp_tokens.json"
 MCP_TOKEN_LOCK = threading.Lock()
 MCP_PROTOCOL_VERSION = "2025-03-26"
-MCP_SERVER_VERSION = "0.40.0"
+MCP_SERVER_VERSION = "0.41.0"
+TODO_REPLY_MAX = 8000
+TODO_SUMMARY_MAX = 1000
+TODO_SYNCED_REF_MAX = 120
 PORT = int(os.environ.get("SPARK_DASH_GATEWAY_PORT", "8011"))
 BIND = os.environ.get("SPARK_DASH_GATEWAY_BIND", "127.0.0.1")
 DEFAULT_TTL_DAYS = int(os.environ.get("SPARK_DASH_GATEWAY_TTL_DAYS", "30"))
@@ -979,19 +982,38 @@ def _todos_conn() -> sqlite3.Connection:
             status TEXT NOT NULL DEFAULT 'open',
             due_date TEXT,
             project_id INTEGER,
+            depends_on INTEGER,
+            reply_text TEXT NOT NULL DEFAULT '',
+            reply_summary TEXT NOT NULL DEFAULT '',
+            replied_by TEXT,
+            replied_at INTEGER,
+            synced_ref TEXT,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             completed_at INTEGER
         )
         """
     )
-    # Idempotent migration for pre-REQ-017 todos.db without project_id
+    # Idempotent migrations for pre-REQ-017 / pre-REQ-021 todos.db
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(todos)").fetchall()}
     if "project_id" not in cols:
         conn.execute("ALTER TABLE todos ADD COLUMN project_id INTEGER")
+    if "depends_on" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN depends_on INTEGER")
+    if "reply_text" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN reply_text TEXT NOT NULL DEFAULT ''")
+    if "reply_summary" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN reply_summary TEXT NOT NULL DEFAULT ''")
+    if "replied_by" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN replied_by TEXT")
+    if "replied_at" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN replied_at INTEGER")
+    if "synced_ref" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN synced_ref TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_assignee_status ON todos(assignee, status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_creator ON todos(creator)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_project ON todos(project_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_depends_on ON todos(depends_on)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(username)")
     # Seed default org once when empty
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
@@ -1432,24 +1454,162 @@ def _validate_due_date(raw) -> tuple[str | None, str | None]:
     return text, None
 
 
-def _todo_sort_key(row: dict, today: str):
+def _parse_depends_on_arg(raw) -> tuple[int | None, str | None]:
+    """Parse optional depends_on argument. Empty / null / 0 means no dependency."""
+    if raw is None:
+        return None, None
+    if isinstance(raw, bool):
+        return None, "depends_on must be a valid todo id"
+    if isinstance(raw, int):
+        if raw == 0:
+            return None, None
+        return (raw, None) if raw > 0 else (None, "depends_on must be a positive todo id")
+    text = str(raw).strip().lower()
+    if text in ("", "none", "null", "0"):
+        return None, None
+    try:
+        val = int(text)
+    except ValueError:
+        return None, "depends_on must be a valid todo id"
+    if val <= 0:
+        return None, "depends_on must be a positive todo id"
+    return val, None
+
+
+def _validate_depends_on(
+    conn: sqlite3.Connection,
+    raw_dep,
+    *,
+    current_todo_id: int | None = None,
+    target_project_id: int | None = None,
+) -> tuple[dict | None, int | None, str | None]:
+    """Validate soft dependency (REQ-021):
+    - no self dependency
+    - upstream must exist
+    - upstream must be in the same project (or both unassigned)
+    - no dependency cycle in ancestor chain
+    """
+    dep_id, parse_err = _parse_depends_on_arg(raw_dep)
+    if parse_err:
+        return None, 400, parse_err
+    if dep_id is None:
+        return None, None, None
+    if current_todo_id is not None and dep_id == current_todo_id:
+        return None, 400, "a todo cannot depend on itself"
+    up_row = conn.execute("SELECT * FROM todos WHERE id = ?", (dep_id,)).fetchone()
+    if not up_row:
+        return None, 404, f"upstream todo #{dep_id} not found"
+    up = dict(up_row)
+    up_pid = int(up["project_id"]) if up.get("project_id") is not None else None
+    if up_pid != target_project_id:
+        return None, 400, "depends_on must belong to the same project"
+    # Cycle detection: walk upstream's ancestor chain.
+    seen = {dep_id}
+    if current_todo_id is not None:
+        seen.add(current_todo_id)
+    cursor = int(up["depends_on"]) if up.get("depends_on") is not None else None
+    hops = 0
+    while cursor is not None and hops < 64:
+        if cursor in seen:
+            return None, 400, "dependency cycle detected"
+        seen.add(cursor)
+        parent = conn.execute("SELECT depends_on FROM todos WHERE id = ?", (cursor,)).fetchone()
+        if not parent or parent["depends_on"] is None:
+            break
+        cursor = int(parent["depends_on"])
+        hops += 1
+    return up, None, None
+
+
+def _load_upstream_map(conn: sqlite3.Connection, rows: list[dict], today: str) -> dict[int, dict]:
+    dep_ids = sorted({int(r["depends_on"]) for r in rows if r.get("depends_on") is not None})
+    if not dep_ids:
+        return {}
+    placeholders = ",".join("?" for _ in dep_ids)
+    up_rows = conn.execute(
+        f"SELECT id, title, assignee, status, due_date, project_id, reply_text, reply_summary, replied_by, replied_at, completed_at FROM todos WHERE id IN ({placeholders})",
+        dep_ids,
+    ).fetchall()
+    out: dict[int, dict] = {}
+    for ur in up_rows:
+        d = dict(ur)
+        due = d.get("due_date") or None
+        done = d.get("status") == "done"
+        out[int(d["id"])] = {
+            "id": int(d["id"]),
+            "title": d["title"],
+            "assignee": d["assignee"],
+            "status": d["status"],
+            "due_date": due,
+            "overdue": (not done) and bool(due) and due < today,
+            "reply_text": d.get("reply_text") or "",
+            "reply_summary": d.get("reply_summary") or "",
+            "replied_by": d.get("replied_by") or None,
+            "replied_at": int(d["replied_at"]) if d.get("replied_at") is not None else None,
+            "completed_at": int(d["completed_at"]) if d.get("completed_at") is not None else None,
+        }
+    return out
+
+
+def _is_row_blocked(row: dict, upstream_map: dict[int, dict] | None) -> bool:
+    if row.get("status") == "done":
+        return False
+    dep = row.get("depends_on")
+    if dep is None:
+        return False
+    up = (upstream_map or {}).get(int(dep))
+    return bool(up and up.get("status") != "done")
+
+
+def _todo_sort_key(row: dict, today: str, blocked: bool = False):
     done = row["status"] == "done"
     if done:
-        return (1, 0, "", 0, -(int(row.get("completed_at") or row.get("updated_at") or 0)), -int(row["id"]))
+        return (1, 0, 0, "", 0, -(int(row.get("completed_at") or row.get("updated_at") or 0)), -int(row["id"]))
     due = row.get("due_date") or ""
     overdue = bool(due) and due < today
     has_due = 0 if due else 1
     due_key = due if due else "9999-99-99"
     rank = TODO_PRIORITY_RANK.get(row.get("priority") or "normal", 1)
-    return (0, 0 if overdue else 1, f"{has_due}:{due_key}", rank, -int(row.get("created_at") or 0), -int(row["id"]))
+    # Ready open tasks sort ahead of soft-blocked tasks waiting on upstream (REQ-021).
+    return (0, 1 if blocked else 0, 0 if overdue else 1, f"{has_due}:{due_key}", rank, -int(row.get("created_at") or 0), -int(row["id"]))
 
 
-def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today: str, project_map: dict[int, tuple[str, str]] | None = None, is_admin: bool = False, allowed_pids: set[int] | None = None) -> dict:
+def _todo_public(
+    row: sqlite3.Row | dict,
+    actor: str,
+    can_view_all: bool,
+    today: str,
+    project_map: dict[int, tuple[str, str]] | None = None,
+    is_admin: bool = False,
+    allowed_pids: set[int] | None = None,
+    upstream_map: dict[int, dict] | None = None,
+    include_replies: bool = True,
+) -> dict:
     item = dict(row)
     due = item.get("due_date") or None
     done = item["status"] == "done"
     pid = int(item["project_id"]) if item.get("project_id") is not None else None
     pname, oname = (project_map or {}).get(pid, (None, None)) if pid is not None else (None, None)
+    dep_id = int(item["depends_on"]) if item.get("depends_on") is not None else None
+    raw_up = (upstream_map or {}).get(dep_id) if dep_id is not None else None
+    blocked = bool((not done) and raw_up and raw_up.get("status") != "done")
+    upstream_overdue = bool(blocked and raw_up and raw_up.get("overdue"))
+    upstream_public = None
+    if raw_up:
+        upstream_public = {
+            "id": raw_up["id"],
+            "title": raw_up["title"],
+            "assignee": raw_up["assignee"],
+            "status": raw_up["status"],
+            "due_date": raw_up["due_date"],
+            "overdue": raw_up["overdue"],
+            "completed_at": raw_up["completed_at"],
+        }
+        if include_replies:
+            upstream_public["reply_text"] = raw_up.get("reply_text") or ""
+            upstream_public["reply_summary"] = raw_up.get("reply_summary") or ""
+            upstream_public["replied_by"] = raw_up.get("replied_by")
+            upstream_public["replied_at"] = raw_up.get("replied_at")
     is_creator = item["creator"] == actor
     is_assignee = item["assignee"] == actor
     is_manager = is_admin or (can_view_all and (pid is None or (allowed_pids is not None and pid in allowed_pids)))
@@ -1465,6 +1625,15 @@ def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today:
         "project_id": pid,
         "project_name": pname,
         "org_name": oname,
+        "depends_on": dep_id,
+        "blocked": blocked,
+        "upstream_overdue": upstream_overdue,
+        "upstream": upstream_public,
+        "reply_text": (item.get("reply_text") or "") if include_replies else "",
+        "reply_summary": item.get("reply_summary") or "",
+        "replied_by": item.get("replied_by") or None,
+        "replied_at": int(item["replied_at"]) if item.get("replied_at") is not None else None,
+        "synced_ref": item.get("synced_ref") or None,
         "created_at": int(item["created_at"]),
         "updated_at": int(item["updated_at"]),
         "completed_at": int(item["completed_at"]) if item.get("completed_at") is not None else None,
@@ -1474,6 +1643,67 @@ def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today:
         "canEdit": bool(is_creator or is_manager),
         "canDelete": bool(is_creator or is_manager),
     }
+
+
+def _summarize_reply_with_llm(title: str, reply_text: str, timeout: int = 15) -> tuple[str | None, dict | None]:
+    """Optional non-blocking LLM summarizer for long todo replies (REQ-021).
+    Failure or timeout returns (None, None) and never blocks reply persistence."""
+    messages = [
+        {
+            "role": "system",
+            "content": "你是团队协作回执提炼助手。请把下面的待办回执原文提炼为 1~3 句简洁中文要点摘要（不超过 200 字），保留关键数字、结论与链接，禁止废话与 markdown 标题。",
+        },
+        {
+            "role": "user",
+            "content": f"任务标题：{title}\n回执原文：\n{reply_text[:4000]}",
+        },
+    ]
+    res, err = _call_local_llm_parse(messages, timeout=timeout)
+    if err or not res:
+        return None, None
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", str(res.get("content") or ""), flags=re.I).strip()
+    cleaned = cleaned[:TODO_SUMMARY_MAX].strip()
+    return (cleaned or None), res.get("usage")
+
+
+def _maybe_spawn_reply_summary(todo_id: int, title: str, reply_text: str, actor: str, summarizer=None) -> bool:
+    """Spawn a best-effort daemon thread to populate reply_summary asynchronously.
+    Strictly non-blocking: reply_text is already committed to SQLite before this runs."""
+    if not reply_text or len(reply_text.strip()) < 40:
+        return False
+    if summarizer is None and os.environ.get("SPARK_DASH_DISABLE_ASYNC_SUMMARY") == "1":
+        return False
+
+    def _worker():
+        try:
+            fn = summarizer or _summarize_reply_with_llm
+            out = fn(title, reply_text)
+            if isinstance(out, tuple):
+                summary_text, usage = out
+            else:
+                summary_text, usage = out, None
+            if isinstance(usage, dict):
+                add_usage(actor, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+            summary_text = str(summary_text or "").strip()[:TODO_SUMMARY_MAX]
+            if not summary_text:
+                return
+            with TODOS_LOCK:
+                conn = _todos_conn()
+                try:
+                    # Only update if reply_text has not changed and summary is still empty.
+                    conn.execute(
+                        "UPDATE todos SET reply_summary = ?, updated_at = ? WHERE id = ? AND reply_text = ? AND (reply_summary = '' OR reply_summary IS NULL)",
+                        (summary_text, int(time.time()), int(todo_id), reply_text),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return True
 
 
 def todo_summary(actor: str, user: dict | None) -> dict:
@@ -1490,15 +1720,27 @@ def todo_summary(actor: str, user: dict | None) -> dict:
                     (actor,),
                 ).fetchall()
             ]
-            open_rows.sort(key=lambda r: _todo_sort_key(r, today))
+            upstream_map = _load_upstream_map(conn, open_rows, today)
+            open_rows.sort(key=lambda r: _todo_sort_key(r, today, _is_row_blocked(r, upstream_map)))
             project_map = _project_lookup_map(conn)
             my_open = len(open_rows)
             my_overdue = sum(1 for r in open_rows if r.get("due_date") and r["due_date"] < today)
+            my_blocked = sum(1 for r in open_rows if _is_row_blocked(r, upstream_map))
             my_open_ids = [int(r["id"]) for r in open_rows]
+            my_ready_ids = [int(r["id"]) for r in open_rows if not _is_row_blocked(r, upstream_map)]
+            my_unlocked_ids = [
+                int(r["id"])
+                for r in open_rows
+                if r.get("depends_on") is not None
+                and (upstream_map.get(int(r["depends_on"])) or {}).get("status") == "done"
+            ]
             top_open = []
             for r in open_rows[:2]:
                 pid = int(r["project_id"]) if r.get("project_id") is not None else None
                 pname = project_map.get(pid, (None, None))[0] if pid is not None else None
+                dep_id = int(r["depends_on"]) if r.get("depends_on") is not None else None
+                up = upstream_map.get(dep_id) if dep_id is not None else None
+                blocked = bool(up and up.get("status") != "done")
                 top_open.append(
                     {
                         "id": int(r["id"]),
@@ -1508,6 +1750,12 @@ def todo_summary(actor: str, user: dict | None) -> dict:
                         "project_name": pname,
                         "creator": r["creator"],
                         "overdue": bool(r.get("due_date")) and r["due_date"] < today,
+                        "depends_on": dep_id,
+                        "blocked": blocked,
+                        "upstream_overdue": bool(blocked and up and up.get("overdue")),
+                        "upstream_title": up["title"] if up else None,
+                        "upstream_assignee": up["assignee"] if up else None,
+                        "upstream_done": bool(up and up.get("status") == "done"),
                     }
                 )
             created_open = conn.execute(
@@ -1539,7 +1787,10 @@ def todo_summary(actor: str, user: dict | None) -> dict:
         "canViewAll": can_view_all,
         "myOpenCount": int(my_open),
         "myOverdueCount": int(my_overdue),
+        "myBlockedCount": int(my_blocked),
         "myOpenIds": my_open_ids,
+        "myReadyIds": my_ready_ids,
+        "myUnlockedIds": my_unlocked_ids,
         "topOpen": top_open,
         "createdOpenCount": int(created_open),
         "totalOpenCount": int(total_open) if total_open is not None else None,
@@ -1650,9 +1901,12 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if assignee_filter:
                     clauses.append("assignee = ?")
                     params.append(assignee_filter)
+                if body.get("unsynced_only") is True:
+                    clauses.append("(synced_ref IS NULL OR synced_ref = '')")
                 where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
                 rows = [dict(r) for r in conn.execute(f"SELECT * FROM todos {where}", params).fetchall()]
                 project_map = _project_lookup_map(conn)
+                upstream_map = _load_upstream_map(conn, rows, today)
             finally:
                 conn.close()
         keyword = str(body.get("keyword") or "").strip().lower()
@@ -1661,8 +1915,12 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 r for r in rows
                 if keyword in str(r.get("title") or "").lower() or keyword in str(r.get("description") or "").lower()
             ]
-        rows.sort(key=lambda r: _todo_sort_key(r, today))
-        items = [_todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids) for r in rows]
+        include_replies = body.get("include_replies", True) is not False
+        rows.sort(key=lambda r: _todo_sort_key(r, today, _is_row_blocked(r, upstream_map)))
+        items = [
+            _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, upstream_map, include_replies)
+            for r in rows
+        ]
         summary = todo_summary(actor, user)
         return 200, {"ok": True, "todos": items, "summary": summary, "scope": scope, "status": status_filter}
 
@@ -1708,6 +1966,11 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     return a_code or 400, {"ok": False, "error": a_err}
 
                 pid = int(project_row["id"]) if project_row else None
+                up_row, dep_code, dep_err = _validate_depends_on(conn, body.get("depends_on"), current_todo_id=None, target_project_id=pid)
+                if dep_err:
+                    return dep_code or 400, {"ok": False, "error": dep_err}
+                dep_id = int(up_row["id"]) if up_row else None
+
                 if body.get("dryRun") is True:
                     return 200, {
                         "ok": True,
@@ -1722,23 +1985,26 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                             "project_id": pid,
                             "project_name": project_row["name"] if project_row else None,
                             "org_name": project_row["org_name"] if project_row else None,
+                            "depends_on": dep_id,
+                            "depends_on_title": up_row["title"] if up_row else None,
                         },
                     }
                 cur = conn.execute(
                     """
-                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, project_id, created_at, updated_at, completed_at)
-                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL)
+                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, project_id, depends_on, created_at, updated_at, completed_at)
+                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL)
                     """,
-                    (title, description, actor, assignee, priority, due_date, pid, now, now),
+                    (title, description, actor, assignee, priority, due_date, pid, dep_id, now, now),
                 )
                 todo_id = cur.lastrowid
                 conn.commit()
-                row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                row = dict(conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone())
                 project_map = _project_lookup_map(conn)
+                upstream_map = _load_upstream_map(conn, [row], today)
             finally:
                 conn.close()
-        audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "projectId": pid, "priority": priority, "result": "ok"})
-        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
+        audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "projectId": pid, "dependsOn": dep_id, "priority": priority, "result": "ok"})
+        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today, project_map, admin, allowed_pids, upstream_map, True), "summary": todo_summary(actor, user)}
 
     if action == "update":
         try:
@@ -1766,6 +2032,12 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     return 403, {"ok": False, "error": "not allowed to update this todo"}
 
                 content_keys = [k for k in ("title", "description", "priority", "due_date", "project_id", "project") if k in body]
+                # Setting a non-empty depends_on requires creator/manager; clearing it (soft-lock manual unlock)
+                # is allowed for assignee, creator, or manager (REQ-021 防呆 1).
+                if "depends_on" in body:
+                    dep_probe, _ = _parse_depends_on_arg(body.get("depends_on"))
+                    if dep_probe is not None and not (is_creator or is_manager):
+                        content_keys.append("depends_on")
                 if content_keys and not (is_creator or is_manager):
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": content_keys, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can edit this todo"}
@@ -1818,6 +2090,18 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     ).fetchone()
                     target_project_row = dict(prow) if prow else None
 
+                effective_pid = updates["project_id"] if project_changed else existing_pid
+                if "depends_on" in body:
+                    up_row, dep_code, dep_err = _validate_depends_on(conn, body.get("depends_on"), current_todo_id=todo_id, target_project_id=effective_pid)
+                    if dep_err:
+                        return dep_code or 400, {"ok": False, "error": dep_err}
+                    updates["depends_on"] = int(up_row["id"]) if up_row else None
+                elif project_changed and existing.get("depends_on") is not None:
+                    # Ensure moving to another project never leaves a cross-project dependency.
+                    _, dep_code, dep_err = _validate_depends_on(conn, existing.get("depends_on"), current_todo_id=todo_id, target_project_id=effective_pid)
+                    if dep_err:
+                        return dep_code or 400, {"ok": False, "error": "clear depends_on before changing project"}
+
                 if "assignee" in body:
                     assignee = str(body.get("assignee") or "").strip()
                     if not assignee or assignee not in active_members():
@@ -1831,6 +2115,31 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                         audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "assignee": effective_assignee, "result": "denied"})
                         return a_code or 400, {"ok": False, "error": a_err}
 
+                spawn_summary_payload = None
+                if "reply_text" in body:
+                    rtext = str(body.get("reply_text") or "")
+                    if len(rtext) > TODO_REPLY_MAX:
+                        return 400, {"ok": False, "error": f"reply_text must be at most {TODO_REPLY_MAX} characters"}
+                    updates["reply_text"] = rtext
+                    updates["replied_by"] = actor if rtext.strip() else None
+                    updates["replied_at"] = int(time.time()) if rtext.strip() else None
+                    if "reply_summary" not in body:
+                        # Clear stale summary when reply_text is edited; async summarizer may refresh it.
+                        updates["reply_summary"] = ""
+                        if rtext.strip():
+                            spawn_summary_payload = (todo_id, updates.get("title", existing["title"]), rtext, actor)
+                if "reply_summary" in body:
+                    rsum = str(body.get("reply_summary") or "").strip()
+                    if len(rsum) > TODO_SUMMARY_MAX:
+                        return 400, {"ok": False, "error": f"reply_summary must be at most {TODO_SUMMARY_MAX} characters"}
+                    updates["reply_summary"] = rsum
+                if "synced_ref" in body:
+                    sref = str(body.get("synced_ref") or "").strip()
+                    if len(sref) > TODO_SYNCED_REF_MAX:
+                        return 400, {"ok": False, "error": f"synced_ref must be at most {TODO_SYNCED_REF_MAX} characters"}
+                    updates["synced_ref"] = sref or None
+
+                newly_done = False
                 if "status" in body:
                     status = str(body.get("status") or "").strip()
                     if status not in TODO_STATUSES:
@@ -1838,23 +2147,116 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     updates["status"] = status
                     if status == "done" and existing["status"] != "done":
                         updates["completed_at"] = int(time.time())
+                        newly_done = True
                     elif status != "done" and existing["status"] == "done":
                         updates["completed_at"] = None
 
                 project_map = _project_lookup_map(conn)
                 if not updates:
-                    return 200, {"ok": True, "todo": _todo_public(existing, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
+                    upstream_map = _load_upstream_map(conn, [existing], today)
+                    return 200, {"ok": True, "todo": _todo_public(existing, actor, can_view_all, today, project_map, admin, allowed_pids, upstream_map, True), "summary": todo_summary(actor, user)}
 
                 updates["updated_at"] = int(time.time())
                 cols = ", ".join(f"{col} = ?" for col in updates)
                 vals = list(updates.values()) + [todo_id]
                 conn.execute(f"UPDATE todos SET {cols} WHERE id = ?", vals)
                 conn.commit()
-                fresh = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                fresh = dict(conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone())
+                upstream_map = _load_upstream_map(conn, [fresh], today)
+                unlocked = []
+                if newly_done:
+                    unlocked = [
+                        {"id": int(r["id"]), "title": r["title"], "assignee": r["assignee"]}
+                        for r in conn.execute(
+                            "SELECT id, title, assignee FROM todos WHERE depends_on = ? AND status != 'done'",
+                            (todo_id,),
+                        ).fetchall()
+                    ]
             finally:
                 conn.close()
-        audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": sorted(k for k in updates if k != "updated_at"), "result": "ok"})
-        return 200, {"ok": True, "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
+        if spawn_summary_payload and body.get("summarize", True) is not False:
+            _maybe_spawn_reply_summary(*spawn_summary_payload, summarizer=body.get("_summarizer"))
+        audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": sorted(k for k in updates if k != "updated_at"), "unlocked": len(unlocked), "result": "ok"})
+        return 200, {
+            "ok": True,
+            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, upstream_map, True),
+            "unlocked": unlocked,
+            "summary": todo_summary(actor, user),
+        }
+
+    if action == "reply":
+        try:
+            todo_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid todo id is required"}
+        reply_text = str(body.get("reply_text") if body.get("reply_text") is not None else body.get("reply") or "")
+        if not reply_text.strip():
+            return 400, {"ok": False, "error": "reply_text is required"}
+        if len(reply_text) > TODO_REPLY_MAX:
+            return 400, {"ok": False, "error": f"reply_text must be at most {TODO_REPLY_MAX} characters"}
+        manual_summary = str(body.get("reply_summary") or "").strip()
+        if len(manual_summary) > TODO_SUMMARY_MAX:
+            return 400, {"ok": False, "error": f"reply_summary must be at most {TODO_SUMMARY_MAX} characters"}
+        mark_done = body.get("mark_done", True) is not False
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                if not row:
+                    return 404, {"ok": False, "error": "todo not found"}
+                existing = dict(row)
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
+                is_creator = existing["creator"] == actor
+                is_assignee = existing["assignee"] == actor
+                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                if not (is_creator or is_assignee or is_manager):
+                    audit({"kind": "todo", "op": "reply", "account": actor, "todoId": todo_id, "result": "denied"})
+                    return 403, {"ok": False, "error": "not allowed to reply to this todo"}
+
+                updates = {
+                    "reply_text": reply_text,
+                    "reply_summary": manual_summary,
+                    "replied_by": actor,
+                    "replied_at": now,
+                    "updated_at": now,
+                }
+                newly_done = False
+                if mark_done and existing["status"] != "done":
+                    updates["status"] = "done"
+                    updates["completed_at"] = now
+                    newly_done = True
+                cols = ", ".join(f"{col} = ?" for col in updates)
+                conn.execute(f"UPDATE todos SET {cols} WHERE id = ?", list(updates.values()) + [todo_id])
+                conn.commit()
+                fresh = dict(conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone())
+                project_map = _project_lookup_map(conn)
+                upstream_map = _load_upstream_map(conn, [fresh], today)
+                unlocked = []
+                if newly_done:
+                    unlocked = [
+                        {"id": int(r["id"]), "title": r["title"], "assignee": r["assignee"]}
+                        for r in conn.execute(
+                            "SELECT id, title, assignee FROM todos WHERE depends_on = ? AND status != 'done'",
+                            (todo_id,),
+                        ).fetchall()
+                    ]
+            finally:
+                conn.close()
+        # Zero-blocking optional AI summary: reply_text is already committed to disk.
+        if not manual_summary and body.get("summarize", True) is not False:
+            _maybe_spawn_reply_summary(todo_id, fresh["title"], reply_text, actor, summarizer=body.get("_summarizer"))
+        audit({"kind": "todo", "op": "reply", "account": actor, "todoId": todo_id, "markDone": bool(mark_done), "unlocked": len(unlocked), "result": "ok"})
+        return 200, {
+            "ok": True,
+            "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, upstream_map, True),
+            "unlocked": unlocked,
+            "summary": todo_summary(actor, user),
+        }
 
     if action == "delete":
         try:
@@ -1876,12 +2278,18 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}
+                # Automatically release any downstream todos depending on this task (REQ-021 防呆 2).
+                now = int(time.time())
+                released = conn.execute(
+                    "UPDATE todos SET depends_on = NULL, updated_at = ? WHERE depends_on = ?",
+                    (now, todo_id),
+                ).rowcount
                 conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
                 conn.commit()
             finally:
                 conn.close()
-        audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "ok"})
-        return 200, {"ok": True, "id": todo_id, "summary": todo_summary(actor, user)}
+        audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "released": int(released), "result": "ok"})
+        return 200, {"ok": True, "id": todo_id, "releasedCount": int(released), "summary": todo_summary(actor, user)}
 
     return 400, {"ok": False, "error": f"unknown todo action {action}"}
 
@@ -1997,12 +2405,13 @@ def build_todo_parse_messages(actor: str, user: dict | None, text: str, default_
         + ("\n".join(mem_lines) if mem_lines else "（无成员）")
         + default_hint
         + "\n输出 JSON 格式："
-        '{"items":[{"title":"简明任务标题(<=120字)","assignee":"必须为上述成员的精确username，不确定留空串","project":"匹配上述项目的精确id或名称，无匹配留空串","priority":"high或normal或low","due_date":"YYYY-MM-DD或空串","description":"补充说明或空串"}]}'
+        '{"items":[{"title":"简明任务标题(<=120字)","assignee":"必须为上述成员的精确username，不确定留空串","project":"匹配上述项目的精确id或名称，无匹配留空串","priority":"high或normal或low","due_date":"YYYY-MM-DD或空串","description":"补充说明或空串","depends_on_index":null}]}'
         "\n规则：\n"
         "1. 一句话涉及多人或多件事时拆成多条 items。\n"
         "2. 称呼/岗位别名必须映射到对应精确 username；不要编造不在列表中的人或项目。\n"
         "3. 相对时间（明天/后天/本周五/下周一/月底等）按东八区当前日期换算成 YYYY-MM-DD。\n"
-        "4. 提到紧急/加急/高优/马上则 priority=high，不急/低优则 low，否则 normal。"
+        "4. 提到紧急/加急/高优/马上则 priority=high，不急/低优则 low，否则 normal。\n"
+        "5. 若存在先后顺序或前置依赖（如「先让A收集名单，再由B开发」），按顺序输出 items，并在后续条目的 depends_on_index 填前置条目的 0-based 序号（如 0）；无依赖则填 null。"
     )
     return [{"role": "system", "content": system_prompt}, {"role": "user", "content": text}], projects, directory
 
@@ -2110,6 +2519,16 @@ def todo_parse_dispatch(actor: str, user: dict | None, body: dict, llm_caller=No
                     if assignee not in proj_members:
                         issues.append(f"「{assignee}」不在项目「{project_name}」授权成员中，请调整项目或负责人")
 
+                raw_dep_idx = item.get("depends_on_index")
+                dep_idx = None
+                if raw_dep_idx is not None and raw_dep_idx != "" and not isinstance(raw_dep_idx, bool):
+                    try:
+                        parsed_idx = int(raw_dep_idx)
+                        if 0 <= parsed_idx < len(raw_items[:20]) and parsed_idx != len(drafts):
+                            dep_idx = parsed_idx
+                    except (TypeError, ValueError):
+                        dep_idx = None
+
                 drafts.append(
                     {
                         "title": title,
@@ -2119,11 +2538,35 @@ def todo_parse_dispatch(actor: str, user: dict | None, body: dict, llm_caller=No
                         "project_name": project_name,
                         "priority": priority,
                         "due_date": due_date or "",
+                        "depends_on_index": dep_idx,
                         "issues": issues,
                     }
                 )
         finally:
             conn.close()
+
+    # Post-validate batch depends_on_index: out-of-range, cross-project, or cycle -> clear + warn (REQ-021 防呆 5).
+    for i, d in enumerate(drafts):
+        dep_i = d.get("depends_on_index")
+        if dep_i is None:
+            continue
+        if not (0 <= dep_i < len(drafts)) or dep_i == i:
+            d["depends_on_index"] = None
+            continue
+        if drafts[dep_i].get("project_id") != d.get("project_id"):
+            d["depends_on_index"] = None
+            d["issues"].append("前置依赖须与当前条目属于同一项目，已清除依赖关系，请确认")
+            continue
+        # Detect cycle in draft graph
+        seen = {i}
+        cur = dep_i
+        while cur is not None:
+            if cur in seen:
+                d["depends_on_index"] = None
+                d["issues"].append("检测到循环依赖，已自动清除，请手动确认")
+                break
+            seen.add(cur)
+            cur = drafts[cur].get("depends_on_index") if 0 <= cur < len(drafts) else None
 
     if not drafts:
         return 422, {"ok": False, "error": "未解析出可用待办条目，请换一种说法或切换手动填写"}
@@ -2244,7 +2687,7 @@ MCP_TOOLS = [
     },
     {
         "name": "team_todo_list",
-        "description": "查询团队待办事项。可按视角（mine/created/all）、状态（open/done/all）、项目（ID/名称/别名/none）及可选关键词/负责人筛选。",
+        "description": "查询团队待办事项。可按视角（mine/created/all）、状态（open/done/all）、项目（ID/名称/别名/none）、关键词、负责人筛选；默认附带待办及前置待办的回执原文/摘要，支持 unsynced_only=true 仅拉未同步条目。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -2254,12 +2697,14 @@ MCP_TOOLS = [
                 "project": {"type": "string"},
                 "keyword": {"type": "string"},
                 "assignee": {"type": "string"},
+                "include_replies": {"type": "boolean"},
+                "unsynced_only": {"type": "boolean"},
             },
         },
     },
     {
         "name": "team_todo_create",
-        "description": "创建并指派团队待办（支持单条或 items 批量）。【强制安全规则】未获得用户明确确认前禁止传 confirmed=true；默认不传或 false 仅执行干跑校验并返回预览清单不写库。",
+        "description": "创建并指派团队待办（支持单条或 items 批量，可选 depends_on 指向已有前置待办 ID 或在 items 中用 depends_on_index 指向同批前置序号）。【强制安全规则】未获得用户明确确认前禁止传 confirmed=true；默认不传或 false 仅执行干跑校验并返回预览清单不写库。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -2270,6 +2715,7 @@ MCP_TOOLS = [
                 "description": {"type": "string"},
                 "priority": {"type": "string", "enum": ["high", "normal", "low"]},
                 "due_date": {"type": "string"},
+                "depends_on": {"type": "integer"},
                 "items": {
                     "type": "array",
                     "items": {
@@ -2283,6 +2729,8 @@ MCP_TOOLS = [
                             "description": {"type": "string"},
                             "priority": {"type": "string", "enum": ["high", "normal", "low"]},
                             "due_date": {"type": "string"},
+                            "depends_on": {"type": "integer"},
+                            "depends_on_index": {"type": "integer"},
                         },
                     },
                 },
@@ -2292,7 +2740,7 @@ MCP_TOOLS = [
     },
     {
         "name": "team_todo_update",
-        "description": "更新或删除已有团队待办：改状态、转派、修改项目/标题/说明/优先级/截止日，或删除（delete=true 必须配合 confirmed=true）。权限由网关强制校验。",
+        "description": "更新或删除已有团队待办：改状态、提交/补充回执（reply_text/reply_summary）、设置或解除前置依赖（depends_on 传 null/0 解除）、回写 synced_ref 去重编号、转派、修改项目/标题/说明/优先级/截止日，或删除（delete=true 必须配合 confirmed=true）。权限由网关强制校验。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -2306,6 +2754,10 @@ MCP_TOOLS = [
                 "description": {"type": "string"},
                 "priority": {"type": "string", "enum": ["high", "normal", "low"]},
                 "due_date": {"type": "string"},
+                "depends_on": {"type": ["integer", "null"]},
+                "reply_text": {"type": "string"},
+                "reply_summary": {"type": "string"},
+                "synced_ref": {"type": "string"},
                 "delete": {"type": "boolean"},
                 "confirmed": {"type": "boolean"},
             },
@@ -2341,7 +2793,14 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
         return _mcp_tool_result(res)
 
     if name == "team_todo_list":
-        payload = {"action": "list", "scope": args.get("scope") or "mine", "status": args.get("status") or "open"}
+        payload = {
+            "action": "list",
+            "scope": args.get("scope") or "mine",
+            "status": args.get("status") or "open",
+            "include_replies": args.get("include_replies", True) is not False,
+        }
+        if args.get("unsynced_only") is True:
+            payload["unsynced_only"] = True
         for k in ("project", "keyword", "assignee"):
             if args.get(k):
                 payload[k] = args[k]
@@ -2363,6 +2822,8 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
                     "priority": str((e or {}).get("priority") or "normal").strip() or "normal",
                     "due_date": "" if (e or {}).get("due_date") is None else str((e or {}).get("due_date")).strip(),
                     "project": top_proj if (e or {}).get("project") is None else str((e or {}).get("project")).strip(),
+                    "depends_on": (e or {}).get("depends_on"),
+                    "depends_on_index": (e or {}).get("depends_on_index"),
                 }
                 for e in args["items"]
             ]
@@ -2375,30 +2836,96 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
                     "priority": str(args.get("priority") or "normal").strip() or "normal",
                     "due_date": "" if args.get("due_date") is None else str(args.get("due_date")).strip(),
                     "project": top_proj,
+                    "depends_on": args.get("depends_on"),
+                    "depends_on_index": None,
                 }
             ]
         else:
             return _mcp_tool_result({"ok": False, "status": 400, "error": "title+assignee or items required"}, is_error=True)
 
+        # Validate batch depends_on_index and compute topological creation order.
+        order = []
+        state = {}  # 0=visiting, 1=visited
+
+        def _visit(i: int):
+            if state.get(i) == 1:
+                return None
+            if state.get(i) == 0:
+                return "dependency cycle detected in items"
+            state[i] = 0
+            dep_i = drafts[i].get("depends_on_index")
+            if dep_i is not None:
+                if isinstance(dep_i, bool) or not isinstance(dep_i, int) or not (0 <= dep_i < len(drafts)) or dep_i == i:
+                    return f"item {i + 1}: invalid depends_on_index"
+                err = _visit(dep_i)
+                if err:
+                    return err
+            state[i] = 1
+            order.append(i)
+            return None
+
+        for i in range(len(drafts)):
+            topo_err = _visit(i)
+            if topo_err:
+                return _mcp_tool_result({"ok": False, "status": 400, "error": topo_err}, is_error=True, text_summary=f"[400] {topo_err}")
+
         confirmed = args.get("confirmed") is True
         previews = []
         for idx, draft in enumerate(drafts, start=1):
-            code, chk = todo_dispatch(actor, user, {"action": "create", "dryRun": True, **draft})
+            dry_body = {
+                "action": "create",
+                "dryRun": True,
+                "title": draft["title"],
+                "assignee": draft["assignee"],
+                "description": draft["description"],
+                "priority": draft["priority"],
+                "due_date": draft["due_date"],
+                "project": draft["project"],
+                **({"depends_on": draft["depends_on"]} if draft.get("depends_on") is not None else {}),
+            }
+            code, chk = todo_dispatch(actor, user, dry_body)
             if code >= 400:
                 audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
                 return _mcp_tool_result({"ok": False, "status": code, "error": f"item {idx}: {chk.get('error', 'invalid')}"}, is_error=True, text_summary=f"[{code}] {chk.get('error', 'invalid')}")
-            previews.append(chk.get("preview"))
+            prev = dict(chk.get("preview") or {})
+            if draft.get("depends_on_index") is not None:
+                prev["depends_on_index"] = draft["depends_on_index"]
+                prev["depends_on_title"] = drafts[draft["depends_on_index"]]["title"]
+            previews.append(prev)
+        # Validate same project across depends_on_index references
+        for i, prev in enumerate(previews):
+            dep_i = drafts[i].get("depends_on_index")
+            if dep_i is not None and prev.get("project_id") != previews[dep_i].get("project_id"):
+                msg = f"item {i + 1}: depends_on_index must belong to the same project"
+                return _mcp_tool_result({"ok": False, "status": 400, "error": msg}, is_error=True, text_summary=f"[400] {msg}")
+
         if not confirmed:
             return _mcp_tool_result(
                 {"ok": True, "dryRun": True, "needsConfirmation": True, "preview": previews, "created": []},
                 text_summary="待确认预览（尚未写入，确认后请传 confirmed=true）：\n" + json.dumps(previews, ensure_ascii=False, indent=2),
             )
-        created = []
-        for draft in drafts:
-            code, res = todo_dispatch(actor, user, {"action": "create", **draft})
+        created_by_idx: dict[int, dict] = {}
+        for i in order:
+            draft = drafts[i]
+            resolved_dep = draft.get("depends_on")
+            if draft.get("depends_on_index") is not None:
+                resolved_dep = created_by_idx[draft["depends_on_index"]]["id"]
+            create_body = {
+                "action": "create",
+                "title": draft["title"],
+                "assignee": draft["assignee"],
+                "description": draft["description"],
+                "priority": draft["priority"],
+                "due_date": draft["due_date"],
+                "project": draft["project"],
+                **({"depends_on": resolved_dep} if resolved_dep is not None else {}),
+            }
+            code, res = todo_dispatch(actor, user, create_body)
             if code >= 400:
-                return _mcp_tool_result({"ok": False, "status": code, "created": created, "error": res.get("error", "create failed")}, is_error=True)
-            created.append(res.get("todo"))
+                created_so_far = [created_by_idx[k] for k in sorted(created_by_idx)]
+                return _mcp_tool_result({"ok": False, "status": code, "created": created_so_far, "error": res.get("error", "create failed")}, is_error=True)
+            created_by_idx[i] = res.get("todo")
+        created = [created_by_idx[i] for i in range(len(drafts))]
         audit({"kind": "mcp", "op": name, "account": actor, "result": "ok", "created": len(created)})
         return _mcp_tool_result({"ok": True, "dryRun": False, "needsConfirmation": False, "created": created})
 
@@ -2416,9 +2943,12 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
             audit({"kind": "mcp", "op": name, "account": actor, "action": "delete", "result": "ok"})
             return _mcp_tool_result(res)
         payload = {"action": "update", "id": args.get("id")}
-        for field in ("status", "assignee", "project", "title", "description", "priority", "due_date"):
+        for field in ("status", "assignee", "project", "title", "description", "priority", "due_date", "reply_text", "reply_summary", "synced_ref"):
             if field in args and args[field] is not None:
                 payload[field] = args[field]
+        if "depends_on" in args:
+            # Explicit null clears dependency (soft-lock manual unlock).
+            payload["depends_on"] = args["depends_on"]
         code, res = todo_dispatch(actor, user, payload)
         if code >= 400:
             audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})

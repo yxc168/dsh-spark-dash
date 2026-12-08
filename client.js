@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.40.0";
+  var BUNDLE = "0.41.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -221,7 +221,25 @@
       todoDraftSelectAssignee: "Select assignee\u2026",
       todoSwitchManual: "Switch to manual form",
       sidebarNewTodoTitle: "New team todo",
+      sidebarUnlockedTodoTitle: "Upstream finished \u2014 task unlocked",
       sidebarOpenTodos: "Open todos",
+      todoDependsOn: "Depends on",
+      todoDependsNone: "No dependency",
+      todoWaitingUpstream: "Waiting on",
+      todoUpstreamOverdue: "Upstream overdue",
+      todoUpstreamDone: "Upstream done",
+      todoUnlockDependency: "Clear dependency",
+      todoReplyAction: "Reply & finish",
+      todoReplyEdit: "Edit reply",
+      todoReplyPlaceholder: "Paste conclusion, Excel table, numbers, or links (verbatim, up to 8000 chars)\u2026",
+      todoReplySubmitDone: "Submit reply & finish",
+      todoReplySaveOnly: "Save reply only",
+      todoReplyLabel: "Reply",
+      todoUpstreamReplyLabel: "Upstream reply",
+      todoSummaryLabel: "Summary",
+      todoSyncedBadge: "Synced",
+      todoDraftDepNone: "No dependency",
+      todoDraftDepItem: "Depends on #",
       mcpAccess: "MCP Access (Antigravity / ZCode / Hermes / MiMo)",
       mcpAccessHint: "Connect any MCP-compatible AI agent to your authorized projects and todos using a personal Bearer token. The server stores only its SHA-256 hash.",
       mcpExpand: "Show MCP setup",
@@ -601,7 +619,25 @@
       todoDraftSelectAssignee: "\u8BF7\u9009\u62E9\u8D1F\u8D23\u4EBA\u2026",
       todoSwitchManual: "\u5207\u6362\u624B\u52A8\u586B\u5199",
       sidebarNewTodoTitle: "\u6536\u5230\u65B0\u7684\u56E2\u961F\u5F85\u529E",
+      sidebarUnlockedTodoTitle: "\u524D\u7F6E\u5DF2\u5B8C\u6210\uFF0C\u4EFB\u52A1\u5DF2\u89E3\u9501",
       sidebarOpenTodos: "\u67E5\u770B\u5F85\u529E",
+      todoDependsOn: "\u524D\u7F6E\u4F9D\u8D56",
+      todoDependsNone: "\u65E0\u524D\u7F6E\u4F9D\u8D56",
+      todoWaitingUpstream: "\u7B49\u5F85\u524D\u7F6E",
+      todoUpstreamOverdue: "\u524D\u7F6E\u5DF2\u903E\u671F",
+      todoUpstreamDone: "\u524D\u7F6E\u5DF2\u5B8C\u6210",
+      todoUnlockDependency: "\u89E3\u9664\u4F9D\u8D56",
+      todoReplyAction: "\u56DE\u6267\u5E76\u5B8C\u6210",
+      todoReplyEdit: "\u8865\u5145/\u7F16\u8F91\u56DE\u6267",
+      todoReplyPlaceholder: "\u586B\u5199\u7ED3\u8BBA\u3001\u6570\u636E\u3001\u94FE\u63A5\u6216\u76F4\u63A5\u7C98\u8D34 Excel \u8868\u683C\uFF08100% \u539F\u6837\u7559\u6863\uFF0C\u22648000 \u5B57\uFF09\u2026",
+      todoReplySubmitDone: "\u63D0\u4EA4\u56DE\u6267\u5E76\u5B8C\u6210",
+      todoReplySaveOnly: "\u4EC5\u4FDD\u5B58\u56DE\u6267",
+      todoReplyLabel: "\u56DE\u6267",
+      todoUpstreamReplyLabel: "\u524D\u7F6E\u56DE\u6267",
+      todoSummaryLabel: "\u6458\u8981",
+      todoSyncedBadge: "\u5DF2\u540C\u6B65",
+      todoDraftDepNone: "\u65E0\u524D\u7F6E\u4F9D\u8D56",
+      todoDraftDepItem: "\u4F9D\u8D56\u7B2C ",
       mcpAccess: "MCP \u63A5\u5165\uFF08Antigravity / ZCode / Hermes / MiMo\uFF09",
       mcpAccessHint: "\u4F7F\u7528\u4E2A\u4EBA Bearer Token \u8BA9\u4EFB\u610F\u652F\u6301\u8FDC\u7A0B MCP \u7684 Agent \u76F4\u8FDE\u4F60\u88AB\u6388\u6743\u7684\u9879\u76EE\u4E0E\u5F85\u529E\uFF1B\u670D\u52A1\u7AEF\u4EC5\u5B58 SHA-256 \u54C8\u5E0C\uFF0C\u53EF\u968F\u65F6\u8F6E\u6362\u6216\u540A\u9500\u3002",
       mcpExpand: "\u5C55\u5F00 MCP \u63A5\u5165",
@@ -1466,7 +1502,7 @@
       members: [],
       directory: [],
       projects: [],
-      summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      summary: { myOpenCount: 0, myOverdueCount: 0, myBlockedCount: 0, myOpenIds: [], myReadyIds: [], myUnlockedIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
       scope: "mine",
       status: "open",
       projectFilter: "",
@@ -1475,7 +1511,7 @@
       error: null,
       note: null,
       composerOpen: false,
-      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "" },
+      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "", depends_on: "" },
       // REQ-019: in-panel natural-language one-liner dispatch
       nlText: "",
       nlBusy: false,
@@ -2232,7 +2268,10 @@
             summary: {
               myOpenCount: Number(res.myOpenCount ?? 0),
               myOverdueCount: Number(res.myOverdueCount ?? 0),
+              myBlockedCount: Number(res.myBlockedCount ?? 0),
               myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
+              myReadyIds: Array.isArray(res.myReadyIds) ? res.myReadyIds : [],
+              myUnlockedIds: Array.isArray(res.myUnlockedIds) ? res.myUnlockedIds : [],
               topOpen: Array.isArray(res.topOpen) ? res.topOpen : [],
               createdOpenCount: Number(res.createdOpenCount ?? 0),
               totalOpenCount: res.totalOpenCount ?? null,
@@ -2309,14 +2348,15 @@
             assignee: todo.assignee ?? defaultAssignee,
             project_id: todo.project_id != null ? String(todo.project_id) : "",
             priority: todo.priority ?? "normal",
-            due_date: todo.due_date ?? ""
+            due_date: todo.due_date ?? "",
+            depends_on: todo.depends_on != null ? String(todo.depends_on) : ""
           }
         });
       } else {
         store.set("todos", {
           composerOpen: true,
           note: null,
-          form: { id: null, title: "", description: "", assignee: defaultAssignee, project_id: defaultPid, priority: "normal", due_date: "" }
+          form: { id: null, title: "", description: "", assignee: defaultAssignee, project_id: defaultPid, priority: "normal", due_date: "", depends_on: "" }
         });
       }
     },
@@ -2350,6 +2390,7 @@
           project_id: item.project_id != null ? String(item.project_id) : "",
           priority: item.priority ?? "normal",
           due_date: item.due_date ?? "",
+          depends_on_index: Number.isInteger(item.depends_on_index) ? item.depends_on_index : null,
           issues: Array.isArray(item.issues) ? item.issues : [],
           error: null
         }));
@@ -2377,7 +2418,14 @@
     },
     removeTodoDraft(index) {
       const current = store.get("todos");
-      store.set("todos", { drafts: (current.drafts ?? []).filter((_, idx) => idx !== index) });
+      const next = (current.drafts ?? []).filter((_, idx) => idx !== index).map((draft) => {
+        const dep = draft.depends_on_index;
+        if (!Number.isInteger(dep)) return draft;
+        if (dep === index) return { ...draft, depends_on_index: null };
+        if (dep > index) return { ...draft, depends_on_index: dep - 1 };
+        return draft;
+      });
+      store.set("todos", { drafts: next });
     },
     clearTodoDrafts() {
       store.set("todos", { drafts: [], nlError: null });
@@ -2386,11 +2434,35 @@
       const { drafts } = store.get("todos");
       if (!drafts || drafts.length === 0) return;
       store.set("todos", { publishingDrafts: true, note: null });
+      const order = [];
+      const visitState = /* @__PURE__ */ new Map();
+      const visit = (i) => {
+        if (visitState.get(i) === 1) return;
+        if (visitState.get(i) === 0) return;
+        visitState.set(i, 0);
+        const dep = drafts[i]?.depends_on_index;
+        if (Number.isInteger(dep) && dep >= 0 && dep < drafts.length && dep !== i) visit(dep);
+        visitState.set(i, 1);
+        order.push(i);
+      };
+      for (let i = 0; i < drafts.length; i += 1) visit(i);
+      const createdIdByIdx = /* @__PURE__ */ new Map();
       const remaining = [];
       let publishedCount = 0;
       let lastSummary = null;
       try {
-        for (const draft of drafts) {
+        for (const i of order) {
+          const draft = drafts[i];
+          const depIdx = draft.depends_on_index;
+          let resolvedDep = draft.depends_on ? Number(draft.depends_on) : null;
+          if (Number.isInteger(depIdx) && depIdx >= 0 && depIdx < drafts.length && depIdx !== i) {
+            const upId = createdIdByIdx.get(depIdx);
+            if (!upId) {
+              remaining.push({ ...draft, error: "\u524D\u7F6E\u6761\u76EE\u672A\u53D1\u5E03\u6210\u529F\uFF0C\u5DF2\u8DF3\u8FC7\u672C\u6761" });
+              continue;
+            }
+            resolvedDep = upId;
+          }
           const res = await post("/spark-dash/api/todos", {
             action: "create",
             title: String(draft.title ?? "").trim(),
@@ -2398,12 +2470,14 @@
             assignee: String(draft.assignee ?? "").trim(),
             priority: draft.priority || "normal",
             due_date: draft.due_date || "",
-            ...draft.project_id ? { project_id: Number(draft.project_id) } : null
+            ...draft.project_id ? { project_id: Number(draft.project_id) } : null,
+            ...resolvedDep ? { depends_on: resolvedDep } : null
           });
           if (!res?.ok) {
             remaining.push({ ...draft, error: res?.error ?? "failed" });
           } else {
             publishedCount += 1;
+            if (res.todo?.id) createdIdByIdx.set(i, Number(res.todo.id));
             if (res.summary) lastSummary = res.summary;
           }
         }
@@ -2436,6 +2510,7 @@
       store.set("todos", { saving: true, note: null });
       try {
         const projectField = form.project_id ? Number(form.project_id) : null;
+        const dependsField = form.depends_on ? Number(form.depends_on) : null;
         const payload = form.id ? {
           action: "update",
           id: form.id,
@@ -2443,6 +2518,7 @@
           description: form.description,
           assignee: form.assignee,
           project_id: projectField,
+          depends_on: dependsField,
           priority: form.priority,
           due_date: form.due_date
         } : {
@@ -2451,6 +2527,7 @@
           description: form.description,
           assignee: form.assignee,
           ...projectField ? { project_id: projectField } : null,
+          ...dependsField ? { depends_on: dependsField } : null,
           priority: form.priority,
           due_date: form.due_date
         };
@@ -2496,6 +2573,41 @@
         await actions.loadTodos();
       } catch (e) {
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async clearTodoDependency(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "update", id, depends_on: null });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async submitTodoReply(id, replyText, markDone = true) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", {
+          action: "reply",
+          id,
+          reply_text: String(replyText ?? ""),
+          mark_done: Boolean(markDone)
+        });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return false;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
       }
     },
     async deleteTodo(id) {
@@ -4164,6 +4276,7 @@
             h(
               "div",
               { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+              h("span", { className: "sd-num", style: { fontSize: 11.5, fontWeight: 600, color: C.dim, flex: "none" } }, `#${idx + 1}`),
               h("input", {
                 type: "text",
                 className: "sd-input",
@@ -4231,7 +4344,28 @@
                 value: draft.due_date ?? "",
                 onChange: (event) => actions2.updateTodoDraft(idx, { due_date: event.target.value }),
                 style: { ...S.input, width: "auto", minWidth: 135 }
-              })
+              }),
+              drafts.length > 1 ? h(
+                "select",
+                {
+                  className: "sd-input",
+                  "aria-label": t("todoDependsOn"),
+                  value: Number.isInteger(draft.depends_on_index) ? String(draft.depends_on_index) : "",
+                  onChange: (event) => {
+                    const v = event.target.value;
+                    actions2.updateTodoDraft(idx, { depends_on_index: v === "" ? null : Number(v) });
+                  },
+                  style: { ...S.input, width: "auto", minWidth: 130 }
+                },
+                h("option", { value: "" }, t("todoDraftDepNone")),
+                drafts.map(
+                  (other, otherIdx) => otherIdx === idx ? null : h(
+                    "option",
+                    { key: other._key ?? otherIdx, value: String(otherIdx) },
+                    `${t("todoDraftDepItem")}${otherIdx + 1}: ${(other.title || "").slice(0, 18)}`
+                  )
+                )
+              ) : null
             ),
             h("input", {
               type: "text",
@@ -4347,6 +4481,9 @@
     const form = todos.form;
     const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
     const members = memberOptions(todos, form.project_id);
+    const depCandidates = (todos.rows ?? []).filter(
+      (r) => r.id !== form.id && String(r.project_id ?? "") === String(form.project_id ?? "")
+    );
     const canSubmit = Boolean(String(form.title ?? "").trim()) && Boolean(String(form.assignee ?? "").trim()) && !todos.saving;
     return h(
       Card,
@@ -4423,7 +4560,25 @@
                 value: form.due_date ?? "",
                 onChange: (event) => actions2.setTodoForm({ due_date: event.target.value })
               })
-            )
+            ),
+            depCandidates.length > 0 ? h(
+              "label",
+              { style: { ...S.field, flex: "1 1 180px", minWidth: 150, marginBottom: 8 } },
+              h("span", { style: S.label }, t("todoDependsOn")),
+              h(
+                "select",
+                {
+                  className: "sd-input",
+                  style: S.input,
+                  value: form.depends_on ?? "",
+                  onChange: (event) => actions2.setTodoForm({ depends_on: event.target.value })
+                },
+                h("option", { value: "" }, t("todoDependsNone")),
+                depCandidates.map(
+                  (item) => h("option", { key: item.id, value: String(item.id) }, `#${item.id} ${item.title} (${item.assignee})`)
+                )
+              )
+            ) : null
           ),
           h(
             "label",
@@ -4467,15 +4622,28 @@
     );
   }
   function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
+    const [replyOpen, setReplyOpen] = useState(false);
+    const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? "");
     const done = todo.status === "done";
     const nextStatus = todo.status === "open" ? "in_progress" : todo.status === "in_progress" ? "done" : "open";
     const statusActionLabel = todo.status === "open" ? t("todoStart") : todo.status === "in_progress" ? t("todoComplete") : t("todoReopen");
+    const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary);
+    const hasUpstreamReply = Boolean(todo.upstream && (todo.upstream.reply_text || todo.upstream.reply_summary));
+    const openReplyBox = () => {
+      setReplyDraft(todo.reply_text ?? "");
+      setReplyOpen((v) => !v);
+    };
+    const submitReply = async (markDone) => {
+      if (!String(replyDraft ?? "").trim()) return;
+      const ok = await actions2.submitTodoReply(todo.id, replyDraft, markDone);
+      if (ok) setReplyOpen(false);
+    };
     return h(
       "div",
       {
         className: "sd-card",
         style: {
-          border: `1px solid ${todo.overdue ? C.bad : C.line2}`,
+          border: `1px solid ${todo.overdue || todo.upstream_overdue ? C.bad : C.line2}`,
           borderRadius: 10,
           padding: "10px 12px",
           background: C.layer1,
@@ -4517,7 +4685,11 @@
             todo.project_name ? h("span", { style: S.pill(C.brand), title: todo.org_name ? `${todo.org_name} \xB7 ${todo.project_name}` : todo.project_name }, todo.project_name) : null,
             h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
             h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
-            todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null
+            todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null,
+            todo.blocked && todo.upstream ? h("span", { style: S.pill(C.warn) }, `${t("todoWaitingUpstream")}\uFF1A#${todo.upstream.id} ${todo.upstream.title} (${todo.upstream.assignee})`) : null,
+            todo.upstream_overdue ? h("span", { style: S.pill(C.bad) }, t("todoUpstreamOverdue")) : null,
+            !todo.blocked && todo.upstream && todo.upstream.status === "done" ? h("span", { style: S.pill(C.okc) }, `${t("todoUpstreamDone")}\uFF1A#${todo.upstream.id}`) : null,
+            todo.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t("todoSyncedBadge")} ${todo.synced_ref}`) : null
           ),
           h(
             "div",
@@ -4555,6 +4727,28 @@
               onClick: () => void actions2.updateTodoStatus(todo.id, "done")
             },
             t("todoComplete")
+          ) : null,
+          todo.canStatus ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: saving,
+              onClick: openReplyBox
+            },
+            done || hasOwnReply ? t("todoReplyEdit") : t("todoReplyAction")
+          ) : null,
+          todo.canStatus && todo.blocked ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: saving,
+              onClick: () => void actions2.clearTodoDependency(todo.id)
+            },
+            t("todoUnlockDependency")
           ) : null,
           todo.canReassign && members.length > 1 ? h(
             "select",
@@ -4596,7 +4790,66 @@
           ) : null
         )
       ),
-      expanded ? h(
+      replyOpen ? h(
+        "div",
+        {
+          style: {
+            marginTop: 4,
+            padding: 8,
+            borderRadius: 8,
+            border: `1px solid ${C.line}`,
+            background: C.layer2,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6
+          }
+        },
+        h("textarea", {
+          rows: 4,
+          className: "sd-input",
+          placeholder: t("todoReplyPlaceholder"),
+          value: replyDraft,
+          onChange: (event) => setReplyDraft(event.target.value),
+          style: { ...S.input, resize: "vertical", lineHeight: 1.5 }
+        }),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+          !done ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              disabled: saving || !String(replyDraft ?? "").trim(),
+              onClick: () => void submitReply(true)
+            },
+            t("todoReplySubmitDone")
+          ) : null,
+          h(
+            "button",
+            {
+              type: "button",
+              className: done ? "sd-btn sd-btn-primary" : "sd-btn",
+              style: done ? S.primary : S.btn,
+              disabled: saving || !String(replyDraft ?? "").trim(),
+              onClick: () => void submitReply(false)
+            },
+            t("todoReplySaveOnly")
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              onClick: () => setReplyOpen(false)
+            },
+            t("cancel")
+          )
+        )
+      ) : null,
+      expanded || hasOwnReply || hasUpstreamReply ? h(
         "div",
         {
           style: {
@@ -4605,18 +4858,64 @@
             borderTop: `1px solid ${C.line}`,
             display: "flex",
             flexDirection: "column",
-            gap: 4
+            gap: 6
           }
         },
-        todo.description ? h("div", { style: { fontSize: 12.5, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.description) : h("div", { style: S.dim }, "\u2014"),
-        h(
+        expanded && todo.description ? h("div", { style: { fontSize: 12.5, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.description) : null,
+        hasUpstreamReply ? h(
+          "div",
+          {
+            style: {
+              padding: "6px 8px",
+              borderRadius: 6,
+              border: `1px solid ${C.line}`,
+              background: C.layer2,
+              display: "flex",
+              flexDirection: "column",
+              gap: 4
+            }
+          },
+          h(
+            "div",
+            { style: { fontSize: 11.5, fontWeight: 600, color: C.dim } },
+            `${t("todoUpstreamReplyLabel")}\uFF08#${todo.upstream.id} ${todo.upstream.title} \xB7 ${todo.upstream.replied_by || todo.upstream.assignee}\uFF09`
+          ),
+          todo.upstream.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t("todoSummaryLabel")}\uFF1A${todo.upstream.reply_summary}`) : null,
+          todo.upstream.reply_text ? h("div", { style: { fontSize: 12, color: C.dim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.upstream.reply_text) : null
+        ) : null,
+        hasOwnReply ? h(
+          "div",
+          {
+            style: {
+              padding: "6px 8px",
+              borderRadius: 6,
+              border: `1px solid ${C.line}`,
+              background: C.layer2,
+              display: "flex",
+              flexDirection: "column",
+              gap: 4
+            }
+          },
+          h(
+            "div",
+            { style: { fontSize: 11.5, fontWeight: 600, color: C.dim } },
+            [
+              t("todoReplyLabel"),
+              todo.replied_by ? todo.replied_by : null,
+              todo.replied_at ? formatStamp(todo.replied_at) : null
+            ].filter(Boolean).join(" \xB7 ")
+          ),
+          todo.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t("todoSummaryLabel")}\uFF1A${todo.reply_summary}`) : null,
+          todo.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.reply_text) : null
+        ) : null,
+        expanded ? h(
           "div",
           { style: { fontSize: 11, color: C.tertiary } },
           [
             todo.created_at ? `${formatStamp(todo.created_at)}` : null,
             todo.completed_at ? `${t("todoStatusDone")}: ${formatStamp(todo.completed_at)}` : null
           ].filter(Boolean).join(" \xB7 ")
-        )
+        ) : null
       ) : null
     );
   }
@@ -4746,24 +5045,7 @@
   var TABS = [OVERVIEW, TODOS, MODELS, SERVICES, AGENTS, BENCH];
   var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
 
-  // src/client/panel.js
-  function AccountChip({ auth, t, onOpen }) {
-    const signedIn = Boolean(auth?.ok);
-    const name = signedIn ? String(auth.session.username) : "";
-    return h(
-      "button",
-      {
-        type: "button",
-        className: "sd-btn",
-        onClick: onOpen,
-        title: signedIn ? `${name}\uFF08${auth.session.role ?? ""}\uFF09` : t("signInHint"),
-        "aria-label": signedIn ? `${t("account")}\uFF1A${name}` : t("signIn"),
-        style: { ...S.btn, display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 8px", fontSize: 11, maxWidth: 130 }
-      },
-      h("span", { "aria-hidden": true, style: { fontSize: 12 } }, signedIn ? "\u{1F464}" : "\u{1F511}"),
-      h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, signedIn ? name.slice(0, 10) : t("signIn"))
-    );
-  }
+  // src/client/notifications.js
   function detectNewTodos(prevIds, nextIds, topOpen = []) {
     if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
     const known = new Set(prevIds.map(Number));
@@ -4796,12 +5078,64 @@
       return false;
     }
   }
+  function detectUnlockedTodos(prevUnlockedIds, nextUnlockedIds, topOpen = []) {
+    if (!Array.isArray(prevUnlockedIds) || !Array.isArray(nextUnlockedIds)) return [];
+    const known = new Set(prevUnlockedIds.map(Number));
+    const unlockedIds = nextUnlockedIds.map(Number).filter((id) => !known.has(id));
+    if (unlockedIds.length === 0) return [];
+    const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
+    return unlockedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, upstream_title: "", upstream_assignee: "" });
+  }
+  function notifyUnlockedTodos(unlocked, t, onOpenTodos) {
+    if (!Array.isArray(unlocked) || unlocked.length === 0) return false;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+    try {
+      const first = unlocked[0];
+      const title = unlocked.length === 1 ? `${t("sidebarUnlockedTodoTitle")}\uFF1A${first.title}` : `${t("sidebarUnlockedTodoTitle")}\uFF08${unlocked.length}\uFF09`;
+      const body = [
+        first.upstream_title ? `${t("todoUpstreamDone")}: ${first.upstream_title}` : first.title,
+        first.upstream_assignee ? first.upstream_assignee : null,
+        unlocked.length > 1 ? `\u2026 +${unlocked.length - 1}` : null
+      ].filter(Boolean).join(" \xB7 ");
+      const note = new Notification(title, { body });
+      note.onclick = () => {
+        try {
+          if (typeof window !== "undefined" && typeof window.focus === "function") window.focus();
+        } catch {
+        }
+        if (typeof onOpenTodos === "function") onOpenTodos();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // src/client/panel.js
+  function AccountChip({ auth, t, onOpen }) {
+    const signedIn = Boolean(auth?.ok);
+    const name = signedIn ? String(auth.session.username) : "";
+    return h(
+      "button",
+      {
+        type: "button",
+        className: "sd-btn",
+        onClick: onOpen,
+        title: signedIn ? `${name}\uFF08${auth.session.role ?? ""}\uFF09` : t("signInHint"),
+        "aria-label": signedIn ? `${t("account")}\uFF1A${name}` : t("signIn"),
+        style: { ...S.btn, display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 8px", fontSize: 11, maxWidth: 130 }
+      },
+      h("span", { "aria-hidden": true, style: { fontSize: 12 } }, signedIn ? "\u{1F464}" : "\u{1F511}"),
+      h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, signedIn ? name.slice(0, 10) : t("signIn"))
+    );
+  }
   function SparkButton(props) {
     const t = props?.t ?? ((key) => key);
     const wide = props?.wide !== false;
     const [needsUpdate, setNeedsUpdate] = useState(null);
     const todosSlice = useSlice("todos");
     const seenIdsRef = useRef(null);
+    const seenUnlockedRef = useRef(null);
     const lastCheckAtRef = useRef(0);
     const openPanel = (targetTab = null) => {
       if (targetTab) actions.openTab(targetTab);
@@ -4832,17 +5166,25 @@
           if (!alive) return;
           if (sum?.ok) {
             const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
+            const nextUnlockedIds = Array.isArray(sum.myUnlockedIds) ? sum.myUnlockedIds : [];
             const topOpen2 = Array.isArray(sum.topOpen) ? sum.topOpen : [];
             const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen2);
+            const newlyUnlocked = detectUnlockedTodos(seenUnlockedRef.current, nextUnlockedIds, topOpen2);
             seenIdsRef.current = nextIds;
+            seenUnlockedRef.current = nextUnlockedIds;
             if (added.length > 0) {
               notifyNewTodos(added, t, () => openPanel("todos"));
+            } else if (newlyUnlocked.length > 0) {
+              notifyUnlockedTodos(newlyUnlocked, t, () => openPanel("todos"));
             }
             store.set("todos", {
               summary: {
                 myOpenCount: Number(sum.myOpenCount ?? 0),
                 myOverdueCount: Number(sum.myOverdueCount ?? 0),
+                myBlockedCount: Number(sum.myBlockedCount ?? 0),
                 myOpenIds: nextIds,
+                myReadyIds: Array.isArray(sum.myReadyIds) ? sum.myReadyIds : [],
+                myUnlockedIds: nextUnlockedIds,
                 topOpen: topOpen2,
                 createdOpenCount: Number(sum.createdOpenCount ?? 0),
                 totalOpenCount: sum.totalOpenCount ?? null,
@@ -5079,7 +5421,7 @@
                 height: 5,
                 borderRadius: "50%",
                 flex: "none",
-                background: item.overdue || item.priority === "high" ? C.bad : C.brand
+                background: item.overdue || item.upstream_overdue || item.priority === "high" ? C.bad : item.blocked ? C.warn : C.brand
               }
             }),
             h(
@@ -5091,10 +5433,10 @@
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  color: C.text
+                  color: item.blocked ? C.dim : C.text
                 }
               },
-              item.project_name ? `[${item.project_name}] ${item.title}` : item.title
+              `${item.blocked ? "\u23F3 " : ""}${item.project_name ? `[${item.project_name}] ${item.title}` : item.title}`
             ),
             item.due_date ? h(
               "span",
@@ -5518,7 +5860,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
