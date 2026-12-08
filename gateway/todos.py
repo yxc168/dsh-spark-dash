@@ -41,6 +41,7 @@ from projects import (
 from attachments import _load_todo_attachments_map
 from comments import _delete_comments_for, _load_comments_map
 from notify import notify_event_async
+from domains import GLOBAL_DOMAIN, can_manage_todo, can_read_todo, readable_domains, todo_domain
 from todo_helpers import (
     _maybe_spawn_reply_summary,
     _todo_public,
@@ -57,7 +58,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
 
     action = str(body.get("action") or "list").strip()
     admin = is_admin_user(user)
-    can_view_all = has_capability(actor, user, "todos.view_all")
+    # 0.50.0: 待办 is a global function; every account may ask for `scope=all`.
+    # What comes back is limited by data domain, not by a separate "view all"
+    # capability -- holding a menu grants everything that menu covers.
+    can_view_all = True
     today = day_stamp()
 
     if action == "summary":
@@ -96,15 +100,15 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 elif scope == "created":
                     clauses.append("creator = ?")
                     params.append(actor)
-                elif scope == "all" and not admin and _has_any_projects(conn):
-                    if allowed_pids:
-                        placeholders = ",".join("?" for _ in allowed_pids)
-                        clauses.append(f"(project_id IN ({placeholders}) OR (project_id IS NULL AND (creator = ? OR assignee = ?)))")
-                        params.extend(sorted(allowed_pids))
-                        params.extend([actor, actor])
-                    else:
-                        clauses.append("(project_id IS NULL AND (creator = ? OR assignee = ?))")
-                        params.extend([actor, actor])
+                elif scope == "all" and not admin:
+                    domains = readable_domains(conn, actor, user, allowed_pids)
+                    if "*" not in domains:
+                        placeholders = ",".join("?" for _ in domains)
+                        clauses.append(
+                            f"(domain IN ({placeholders}) OR creator = ? OR assignee = ? OR transfer_to = ?)"
+                        )
+                        params.extend(sorted(domains))
+                        params.extend([actor, actor, actor])
 
                 if proj_ref == "NONE":
                     clauses.append("project_id IS NULL")
@@ -213,6 +217,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     return a_code or 400, {"ok": False, "error": a_err}
 
                 pid = int(project_row["id"]) if project_row else None
+                domain = f"project:{pid}" if pid is not None else str(body.get("domain") or GLOBAL_DOMAIN).strip()
+                if pid is None and domain != GLOBAL_DOMAIN and "*" not in (domains := readable_domains(conn, actor, user, allowed_pids)) and domain not in domains:
+                    return 400, {"ok": False, "error": f"this account has no menu for domain '{domain}'"}
 
                 if body.get("dryRun") is True:
                     return 200, {
@@ -232,10 +239,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     }
                 cur = conn.execute(
                     """
-                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, project_id, created_at, updated_at, completed_at)
-                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL)
+                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, project_id, domain, created_at, updated_at, completed_at)
+                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL)
                     """,
-                    (title, description, actor, assignee, priority, due_date, pid, now, now),
+                    (title, description, actor, assignee, priority, due_date, pid, domain, now, now),
                 )
                 todo_id = cur.lastrowid
                 conn.commit()
@@ -268,7 +275,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
                 is_assignee = existing["assignee"] == actor
-                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
 
                 if not (is_creator or is_assignee or is_manager):
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "result": "denied"})
@@ -451,7 +458,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
                 is_assignee = existing["assignee"] == actor
-                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
                 if not (is_creator or is_assignee or is_manager):
                     audit({"kind": "todo", "op": "reply", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to reply to this todo"}
@@ -526,8 +533,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 }
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
-                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
-                if not (is_creator or is_manager) and target_user == existing["creator"]:
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                # Bouncing the work back is a creator/admin privilege only: inside a
+                # domain a manager could otherwise rubber-stamp their own transfer.
+                if not (is_creator or admin) and target_user == existing["creator"]:
                     audit({"kind": "todo", "op": "transfer", "account": actor, "todoId": todo_id, "to": target_user, "result": "denied"})
                     return 403, {"ok": False, "error": "不能把任务转交或退回给发起人"}
                 target_project_row = None
@@ -579,7 +588,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
                 if existing["assignee"] != actor and existing["creator"] != actor and not is_manager:
                     return 403, {"ok": False, "error": "not allowed to cancel this transfer"}
                 if not existing.get("transfer_to"):
@@ -699,8 +708,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     int(r["project_id"])
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
-                existing_pid = int(row["project_id"]) if row["project_id"] is not None else None
-                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, row, actor, user, allowed_pids) and row["assignee"] != actor
                 if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}

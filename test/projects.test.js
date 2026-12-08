@@ -59,8 +59,8 @@ for step in json.loads(sys.stdin.read()):
         actor = arg
         user = gw.load_users().get(actor)
         out.append(gw.op_members(actor, user))
-    elif kind == "set_caps":
-        out.append(gw.set_account_caps(arg[0], arg[1])[1])
+    elif kind == "set_menus":
+        out.append(gw.set_account_menus(arg[0], arg[1])[1])
     elif kind == "todo":
         actor, body = arg[0], arg[1]
         user = gw.load_users().get(actor)
@@ -200,14 +200,14 @@ test("cross-org isolation restricts projects, members, todos, assignments, and s
     assert.equal(bobAllScope.body.todos.length, 1);
     assert.equal(ownerAllScope.body.todos.length, 2);
 
-    // Supervisor with todos.view_all only sees authorized project's todos in scope=all
+    // A project menu grants that project: scope=all inside the project only
     const [, supAll, supEditOtherDenied] = state.run([
-      ["set_caps", ["bob", ["tab.overview", "tab.todos", "todos.view_all"]]],
+      ["set_menus", ["bob", ["menu.overview"]]],
       ["todo", ["bob", { action: "list", scope: "all", status: "open" }]],
       ["todo", ["bob", { action: "update", id: 2, status: "done" }]],
     ]);
     assert.equal(supAll.status, 200);
-    assert.deepEqual(supAll.body.todos.map((t) => t.title), ["核对11月账单"], "supervisor view_all stays inside authorized projects");
+    assert.deepEqual(supAll.body.todos.map((t) => t.title), ["核对11月账单"], "project-domain listing never crosses into another project");
     assert.equal(supEditOtherDenied.status, 403, "supervisor cannot mutate unauthorized project's todo");
 
     assert.ok(auditRows.some((r) => r.kind === "admin" && r.op === "project-assign"));

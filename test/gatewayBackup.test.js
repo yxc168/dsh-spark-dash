@@ -176,8 +176,8 @@ spec = importlib.util.spec_from_file_location("gw", ${JSON.stringify(GATEWAY_PY)
 gw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gw)
 required = [
-    "STATE", "MCP_SERVER_VERSION", "CAPABILITIES", "OPS",
-    "load_users", "save_users", "caps_public", "admin_projects_dispatch",
+    "STATE", "MCP_SERVER_VERSION", "MENUS", "OPS",
+    "load_users", "save_users", "menus_public", "admin_projects_dispatch",
     "todo_dispatch", "todo_summary", "todo_parse_dispatch",
     "project_items_dispatch", "todo_attachments_dispatch",
     "mcp_handle_rpc", "_mcp_execute_tool", "Handler", "main",

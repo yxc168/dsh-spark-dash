@@ -54,90 +54,134 @@ def _archive_legacy_groups() -> None:
         pass
 
 
-def _migrate_legacy_groups(users: dict) -> dict:
-    """One-time migration: capability groups → per-account `caps`.
+def _migrate_accounts(users: dict) -> dict:
+    """One-time translation of every retired permission vocabulary into `menus`.
 
-    Groups existed so a capability set could be shared between colleagues. The
-    roster is small and every account was managed by hand, so the set now lives
-    on the account itself. Each account keeps exactly the capabilities it had
-    through its groups; the old file is archived, so the migration is reversible.
+    Chain: capability groups (0.30.0-0.48.x) → per-account `caps` (0.49.0) →
+    per-account `menus` (0.50.0). Only the last form is used now; every earlier
+    form is read once, translated, and the old file archived (never deleted), so
+    a machine can jump several versions and land with the same access it had.
     """
-    try:
-        legacy = _read_json(GROUPS, {}) or {}
-    except Exception:
-        legacy = {}
-    groups = legacy.get("groups") if isinstance(legacy.get("groups"), dict) else {}
-    assignments = legacy.get("accounts") if isinstance(legacy.get("accounts"), dict) else {}
-    default_ids = ["member"] if "member" in groups else []
-    migrated = 0
-    for name, row in users.items():
-        if not isinstance(row, dict) or isinstance(row.get("caps"), list):
+    translated = 0
+
+    # Step 1: a groups.json still on disk means this account file predates 0.49.0.
+    if GROUPS.exists():
+        try:
+            legacy = _read_json(GROUPS, {}) or {}
+        except Exception:
+            legacy = {}
+        groups = legacy.get("groups") if isinstance(legacy.get("groups"), dict) else {}
+        assignments = legacy.get("accounts") if isinstance(legacy.get("accounts"), dict) else {}
+        default_ids = ["member"] if "member" in groups else []
+        for name, row in users.items():
+            if not isinstance(row, dict) or isinstance(row.get("caps"), list) or isinstance(row.get("menus"), list):
+                continue
+            caps = set()
+            for gid in assignments.get(name) or default_ids:
+                group = groups.get(gid)
+                if isinstance(group, dict):
+                    caps.update(cap for cap in (group.get("caps") or []))
+            row["caps"] = sorted(caps)
+
+    # Step 2: caps → menus. An unknown capability simply disappears (待办 is
+    # global now, project access lives in project_members).
+    for row in users.values():
+        if not isinstance(row, dict):
             continue
-        ids = assignments.get(name) or default_ids
-        caps = set()
-        for gid in ids:
-            group = groups.get(gid)
-            if isinstance(group, dict):
-                caps.update(cap for cap in (group.get("caps") or []) if cap in CAPABILITIES)
-        row["caps"] = sorted(caps)
-        migrated += 1
-    if migrated:
+        caps = row.pop("caps", None)
+        if not isinstance(caps, list) or isinstance(row.get("menus"), list):
+            continue
+        menus = {LEGACY_CAP_MENUS[cap] for cap in caps if cap in LEGACY_CAP_MENUS}
+        row["menus"] = sorted(menus & set(MENUS))
+        translated += 1
+
+    if translated:
         save_users(users)
+        audit({"kind": "admin", "op": "caps-migrated-to-menus", "accounts": translated})
     _archive_legacy_groups()
-    audit({"kind": "admin", "op": "groups-migrated-to-caps", "accounts": migrated})
     return users
 
 
-def capabilities_for(name: str, user: dict | None = None) -> list[str]:
-    """Admin is everything (`*`); a member holds exactly the caps on their row."""
+def menus_for(name: str, user: dict | None = None) -> list[str]:
+    """Admin is everything (`*`); an account holds exactly the menus on its row.
+
+    Project menus are NOT in this list: they come from `project_members`, so a
+    project has one source of truth (see `project_ids_for`).
+    """
     row = user if isinstance(user, dict) and "role" in user else None
     if row is None:
         row = load_users().get(name) or {}
     if row.get("role") == "admin":
         return ["*"]
-    caps = row.get("caps")
-    if isinstance(caps, list):
-        return sorted({cap for cap in caps if cap in CAPABILITIES})
-    return sorted(DEFAULT_ACCOUNT_CAPS)
+    menus = row.get("menus")
+    if isinstance(menus, list):
+        return sorted({menu for menu in menus if menu in MENUS})
+    return sorted(DEFAULT_MENUS)
+
+
+def project_ids_for(name: str, user: dict | None = None) -> set[int]:
+    """The projects whose menu this account may open (admin: every project)."""
+    if (user or {}).get("role") == "admin":
+        return set()
+    return {int(pid) for pid in user_project_ids(name)}
 
 
 def has_capability(name: str, user: dict | None, need: str | None) -> bool:
+    """The single gate. Names in `need` are menu ids, plus the global functions.
+
+    Kept under its old name because it is one gate today (a menu is the
+    permission); the vocabulary is what changed.
+    """
     if not need:
         return True
-    caps = capabilities_for(name, user)
-    return "*" in caps or need in caps
+    if need in ("tab.todos", "todos.view_all", "comments", "members"):
+        # 待办 is a global function: everyone signed in may open it. What it can
+        # READ is limited by `domain` rules, not by this gate.
+        return True
+    menus = menus_for(name, user)
+    if "*" in menus:
+        return True
+    if need == "tab.projects":
+        return bool(project_ids_for(name, user))
+    if need.startswith(PROJECT_MENU_PREFIX):
+        return int(need[len(PROJECT_MENU_PREFIX):]) in project_ids_for(name, user)
+    translated = LEGACY_CAP_MENUS.get(need, need)
+    return translated in menus
 
 
-def caps_public() -> dict:
+def menus_public() -> dict:
     users = load_users()
-    rows = [{"username": name, "capabilities": capabilities_for(name, row)} for name, row in sorted(users.items())]
-    return {"ok": True, "accounts": rows, "catalog": list(CAPABILITIES)}
+    rows = [
+        {"username": name, "menus": menus_for(name, row), "projects": sorted(project_ids_for(name, row))}
+        for name, row in sorted(users.items())
+    ]
+    return {"ok": True, "accounts": rows, "catalog": list(MENUS)}
 
 
-def set_account_caps(username: str, caps: list[str]) -> tuple[int, dict]:
-    """Grant one account its own capability set (REQ-003 replacement, audited)."""
+def set_account_menus(username: str, menus: list[str]) -> tuple[int, dict]:
+    """Grant one account its menus (0.50.0: a menu is the permission, audited)."""
     target = str(username or "").strip()
     users = load_users()
     row = users.get(target)
     if not isinstance(row, dict):
         return 404, {"ok": False, "error": "unknown account"}
     if row.get("role") == "admin":
-        return 200, {"ok": True, "username": target, "capabilities": ["*"], "note": "管理员始终拥有全部权限"}
-    clean = sorted({cap for cap in (caps or []) if cap in CAPABILITIES})
-    row["caps"] = clean
+        return 200, {"ok": True, "username": target, "menus": ["*"], "note": "管理员始终拥有全部权限"}
+    clean = sorted({menu for menu in (menus or []) if menu in MENUS})
+    row["menus"] = clean
     save_users(users)
-    audit({"kind": "admin", "op": "account-caps", "account": target, "caps": clean})
-    return 200, {"ok": True, "username": target, "capabilities": clean}
+    audit({"kind": "admin", "op": "account-menus", "account": target, "menus": clean})
+    return 200, {"ok": True, "username": target, "menus": clean}
 
 
 def load_users() -> dict:
     users = _read_json(USERS, {})
     if not isinstance(users, dict):
         return {}
-    # A leftover groups.json means this account file predates per-account caps;
-    # convert it on the first read so every later call sees plain accounts.
-    if GROUPS.exists():
-        users = _migrate_legacy_groups(users)
+    # A leftover groups.json or a `caps` row means this account file predates the
+    # menu model; translate it on the first read so later calls see plain accounts.
+    if GROUPS.exists() or any(isinstance(row, dict) and "caps" in row for row in users.values()):
+        users = _migrate_accounts(users)
     return users
 
 
@@ -168,7 +212,7 @@ def user_public(name: str, row: dict) -> dict:
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
         "projects": sorted(user_project_ids(name)),
-        "capabilities": capabilities_for(name, row),
+        "menus": menus_for(name, row),
     }
 
 

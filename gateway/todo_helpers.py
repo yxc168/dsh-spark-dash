@@ -34,6 +34,18 @@ from projects import _has_any_projects, _project_lookup_map, user_project_ids
 from attachments import _load_todo_attachments_map
 
 
+# Data domains live in `domains.py` (no import cycle with attachments). Re-exported
+# here so todo-side callers keep importing one module.
+from domains import (  # noqa: E402
+    GLOBAL_DOMAIN,
+    MENU_DOMAINS,
+    can_manage_todo,
+    can_read_todo,
+    readable_domains,
+    todo_domain,
+)
+
+
 def extract_json_payload(raw_text: str):
     """Tolerantly extract a JSON object/array from an LLM reply that may include
     <think>...</think> tags, markdown code fences, or surrounding prose."""
@@ -168,6 +180,7 @@ def _todo_public(
         "status": item["status"],
         "due_date": due,
         "project_id": pid,
+        "domain": todo_domain(item),
         "project_name": pname,
         "org_name": oname,
         "reply_text": (item.get("reply_text") or "") if include_replies else "",
@@ -339,23 +352,15 @@ def todo_summary(actor: str, user: dict | None) -> dict:
                 "SELECT COUNT(*) FROM todos WHERE creator = ? AND status != 'done'",
                 (actor,),
             ).fetchone()[0]
-            if not can_view_all:
-                total_open = None
-            elif admin or not _has_any_projects(conn):
+            if admin:
                 total_open = conn.execute("SELECT COUNT(*) FROM todos WHERE status != 'done'").fetchone()[0]
             else:
-                pids = [int(r["project_id"]) for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()]
-                if pids:
-                    placeholders = ",".join("?" for _ in pids)
-                    total_open = conn.execute(
-                        f"SELECT COUNT(*) FROM todos WHERE status != 'done' AND (project_id IN ({placeholders}) OR (project_id IS NULL AND (creator = ? OR assignee = ?)))",
-                        [*pids, actor, actor],
-                    ).fetchone()[0]
-                else:
-                    total_open = conn.execute(
-                        "SELECT COUNT(*) FROM todos WHERE status != 'done' AND project_id IS NULL AND (creator = ? OR assignee = ?)",
-                        (actor, actor),
-                    ).fetchone()[0]
+                domains = readable_domains(conn, actor, user)
+                placeholders = ",".join("?" for _ in domains)
+                total_open = conn.execute(
+                    f"SELECT COUNT(*) FROM todos WHERE status != 'done' AND (domain IN ({placeholders}) OR creator = ? OR assignee = ?)",
+                    [*sorted(domains), actor, actor],
+                ).fetchone()[0]
             if admin:
                 pend_items = conn.execute("SELECT COUNT(*) FROM project_items WHERE status = 'pending'").fetchone()[0]
                 ready_todos = conn.execute("SELECT COUNT(*) FROM todos WHERE project_id IS NOT NULL AND status = 'done' AND (synced_ref IS NULL OR synced_ref = '')").fetchone()[0]

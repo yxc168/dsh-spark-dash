@@ -42,8 +42,9 @@ from storage import (
     usage_public,
 )
 from auth import (
-    capabilities_for,
-    caps_public,
+    menus_for,
+    menus_public,
+    project_ids_for,
     chat_base_for,
     chat_token_for,
     has_capability,
@@ -56,7 +57,7 @@ from auth import (
     register_failure,
     reset_lock_if_expired,
     save_users,
-    set_account_caps,
+    set_account_menus,
     set_account_note,
     user_public,
     verify_password,
@@ -425,9 +426,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not session:
                     audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
                     return self._send(401, {"ok": False, "error": "sign in first"})
-                # The panel hides what a group may not see; the gateway refuses it
-                # anyway, because a client can be edited and a token cannot.
-                need = OP_CAPS.get(op)
+                # The panel hides what an account may not see; the gateway refuses
+                # it anyway, because a client can be edited and a token cannot.
+                need = MENU_OPS.get(op)
                 if need and not has_capability(session[0], session[1], need):
                     audit({"kind": "read", "op": op, "account": session[0], "result": "denied", "need": need})
                     return self._send(403, {"ok": False, "error": f"this account has no {need}"})
@@ -569,7 +570,8 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "username": username,
                 "role": user.get("role", "member"),
-                "capabilities": capabilities_for(username, user),
+                "menus": menus_for(username, user),
+                "projects": sorted(project_ids_for(username, user)),
                 **session,
             },
         )
@@ -675,15 +677,15 @@ class Handler(BaseHTTPRequestHandler):
         if op == "notify":
             code, payload = admin_notify_dispatch(body)
             return self._send(code, payload)
-        if op == "caps":
+        if op == "menus":
             action = str(body.get("action") or "list")
             if action == "assign":
                 target = str(body.get("username") or "").strip()
                 if target not in load_users():
                     return self._send(404, {"ok": False, "error": "unknown account"})
-                code, out = set_account_caps(target, body.get("caps") or [])
-                return self._send(code, {**out, **caps_public()})
-            return self._send(200, caps_public())
+                code, out = set_account_menus(target, body.get("menus") or [])
+                return self._send(code, {**out, **menus_public()})
+            return self._send(200, menus_public())
         if op == "sites":
             action = str(body.get("action") or "list")
             if action == "save":

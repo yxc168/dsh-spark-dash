@@ -79,40 +79,39 @@ INVITE_TTL_HOURS = int(os.environ.get("SPARK_DASH_INVITE_HOURS", "24"))
 LOCK_AFTER_FAILURES = 5
 LOCK_MINUTES = 15
 
-# ── capabilities (REQ-003, REQ-015; per account since 0.49.0) ──────────────
-# One vocabulary, shared with the panel's own permission table. An account may
-# only hold ids from this tuple, so a typo in users.json cannot widen anything.
-# There are no capability groups any more: the roster is small and every account
-# is granted its own set, stored on the account row (`users.json`).
-CAPABILITIES = (
-    "tab.overview",
-    "tab.todos",
-    "tab.projects",
-    "tab.agents",
-    "card.sites",
-    "action.agents.write",
-    "view.overview.metrics",
-    "todos.view_all",
-)
-# What a member gets when nobody has granted anything explicitly. It is the set
-# the old base `member` group held, so an account upgraded from groups keeps the
-# panel it always had.
-DEFAULT_ACCOUNT_CAPS = ("tab.overview", "tab.todos", "tab.projects", "tab.agents", "card.sites", "action.agents.write")
-# The read/collab operations that need more than "signed in". Everything a member
-# can legitimately ask for is in the default set; metrics/dashboard are the
-# machine's internals, and todos require `tab.todos`.
-OP_CAPS = {
-    "metrics": "view.overview.metrics",
-    "dashboard": "view.overview.metrics",
-    "sites": "card.sites",
-    "members": "tab.todos",
-    "projects": "tab.projects",
-    "projects/items": "tab.projects",
-    "projects/attachments": "tab.projects",
-    "todos": "tab.todos",
-    "todos/parse": "tab.todos",
-    "comments": "tab.todos",
+# ── menus (0.50.0: one menu = one permission) ──────────────────────────────
+# A menu id is the permission. Granting `menu.models` gives everything inside the
+# 模型管理 menu -- its cards, its APIs and its data -- and nothing outside it.
+# Two things are deliberately not in this list:
+#   * 待办 (todos) is a global function every signed-in account has, so it is
+#     never granted; what it may READ is limited by the account's menus (the
+#     `domain` rules in todos.py).
+#   * a project menu (`project:<id>`) is materialised from `project_members`,
+#     so project access keeps exactly one source of truth.
+MENUS = ("menu.overview", "menu.aiagent", "menu.models")
+# What a brand-new account gets. Nothing: it can use 待办 and 账号, and sees a
+# machine only after the owner grants a menu.
+DEFAULT_MENUS: tuple[str, ...] = ()
+# One-time translation of the retired capability vocabulary (0.30.0-0.49.0).
+# Anything absent here simply disappears: 待办 is global, project access is
+# `project_members`, and the old per-card switches fold into their menu.
+LEGACY_CAP_MENUS = {
+    "tab.overview": "menu.overview",
+    "view.overview.metrics": "menu.overview",
+    "tab.agents": "menu.aiagent",
+    "action.agents.write": "menu.aiagent",
+    "tab.models": "menu.models",
+    "tab.services": "menu.models",
 }
+# The read operations that need a menu. Everything else is either personal
+# (usage = your own tokens), project-scoped (checked against `project_members`),
+# or global (todos, member directory, site list).
+MENU_OPS = {
+    "metrics": "menu.overview",
+    "dashboard": "menu.overview",
+    "models": "menu.models",
+}
+PROJECT_MENU_PREFIX = "project:"
 
 WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

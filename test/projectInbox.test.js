@@ -61,7 +61,7 @@ users = gw.load_users()
 
 # The retired group file is folded into each account's own caps on first read
 migrated = gw.load_users()
-member_caps = migrated["alice"]["caps"]
+member_caps = migrated["alice"]["menus"]
 legacy_groups_archived = not gw.GROUPS.exists()
 
 # Sites automatically migrated into projects with url (idempotent on second call)
@@ -152,7 +152,7 @@ print(json.dumps({
 }, ensure_ascii=False))
 `);
 
-  assert.deepEqual(res.member_caps, ["tab.agents", "tab.overview", "tab.todos"], "legacy group caps move onto the account");
+  assert.deepEqual(res.member_caps, ["menu.aiagent", "menu.overview"], "legacy group caps translate into menus");
   assert.equal(res.legacy_groups_archived, true, "the retired groups.json is archived, not deleted");
   assert.equal(res.migrated_count_idempotent, true, "sites.json migrated once idempotently into projects");
   assert.equal(res.hf_url, "https://songshu-hf.example.com");

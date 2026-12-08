@@ -304,6 +304,7 @@ def _todos_conn() -> sqlite3.Connection:
             status TEXT NOT NULL DEFAULT 'open',
             due_date TEXT,
             project_id INTEGER,
+            domain TEXT NOT NULL DEFAULT 'org',
             depends_on INTEGER,
             reply_text TEXT NOT NULL DEFAULT '',
             reply_summary TEXT NOT NULL DEFAULT '',
@@ -401,10 +402,15 @@ def _todos_conn() -> sqlite3.Connection:
         conn.execute("ALTER TABLE todos ADD COLUMN transfer_reject_note TEXT NOT NULL DEFAULT ''")
     if "transfer_rejected_by" not in cols:
         conn.execute("ALTER TABLE todos ADD COLUMN transfer_rejected_by TEXT")
+    # 0.50.0: a todo belongs to a data domain and the domain is the permission.
+    if "domain" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN domain TEXT NOT NULL DEFAULT 'org'")
+    conn.execute("UPDATE todos SET domain = 'project:' || project_id WHERE project_id IS NOT NULL AND (domain IS NULL OR domain = '' OR domain = 'org')")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_assignee_status ON todos(assignee, status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_creator ON todos(creator)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_project ON todos(project_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_transfer_to ON todos(transfer_to)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_domain ON todos(domain)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todo_attachments_todo ON todo_attachments(todo_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(username)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_items_proj_status ON project_items(project_id, status)")

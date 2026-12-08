@@ -32,9 +32,10 @@ for step in json.loads(sys.stdin.read()):
         out.append({"ok": True})
     elif kind == "user_caps":
         users = gw.load_users()
-        out.append({"caps": users.get(arg, {}).get("caps"), "archived": not gw.GROUPS.exists()})
-    elif kind == "set_caps":
-        out.append(gw.set_account_caps(arg[0], arg[1])[1])
+        row = users.get(arg, {})
+        out.append({"caps": row.get("menus"), "archived": not gw.GROUPS.exists()})
+    elif kind == "set_menus":
+        out.append(gw.set_account_menus(arg[0], arg[1])[1])
     elif kind == "members":
         out.append(gw.active_members())
     elif kind == "todo":
@@ -116,7 +117,7 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
       created,
       bobSeesMine,
       carolSeesMine,
-      aliceSeesAllDenied,
+      aliceSeesAll,
       carolUpdateDenied,
       bobEditTitleDenied,
       bobDeleteDenied,
@@ -150,7 +151,9 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
     assert.equal(bobSeesMine.body.todos.length, 1);
     assert.equal(bobSeesMine.body.summary.myOpenCount, 1);
     assert.equal(carolSeesMine.body.todos.length, 0, "unrelated member does not see bob's task");
-    assert.equal(aliceSeesAllDenied.status, 403, "member without todos.view_all cannot list all");
+    assert.equal(aliceSeesAll.status, 200, "待办 is global: every account may list all");
+    assert.equal(aliceSeesAll.body.todos.length, 1, "the general-domain todo is hers, so it shows");
+    assert.equal(aliceSeesAll.body.summary.canViewAll, true);
     assert.equal(carolUpdateDenied.status, 403, "unrelated member cannot update");
     assert.equal(bobEditTitleDenied.status, 403, "assignee alone cannot edit content");
     assert.equal(bobDeleteDenied.status, 403, "assignee alone cannot delete");
@@ -175,7 +178,6 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
     assert.ok(ops.includes("create:ok"));
     assert.ok(ops.includes("update:ok"));
     assert.ok(ops.includes("delete:ok"));
-    assert.ok(ops.includes("list:denied"));
     assert.ok(ops.includes("update:denied"));
     assert.ok(ops.includes("delete:denied"));
   } finally {
@@ -183,40 +185,33 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
   }
 });
 
-test("todos.view_all supervisor and admin can view all, edit, and delete; an account without tab.todos is refused", () => {
+test("a menu grants the whole domain: same-domain accounts read and manage each other's todos; org stays personal", () => {
   const state = withState();
   try {
-    const [, , , created, leadListAll, leadEdit, ownerDelete, bobDenied] = state.run([
+    const [, , , sparkTodo, orgTodo, carolListAll, bobListAll, carolEditsOrg, carolEditsSpark, bobSeesAssigned] = state.run([
       ["seed_users", USERS],
-      // Carol is the supervisor; Bob keeps only the overview tab (checked in the second run)
-      ["set_caps", ["carol", ["tab.overview", "tab.todos", "todos.view_all"]]],
-      ["set_caps", ["bob", ["tab.overview"]]],
-      ["todo", ["alice", { action: "create", title: "核对运费账单", assignee: "alice" }]],
-      ["todo", ["owner", { action: "list", scope: "all", status: "open" }]],
-      ["todo", ["owner", { action: "update", id: 1, title: "管理员改标题" }]],
-      ["todo", ["owner", { action: "delete", id: 1 }]],
-      ["todo", ["owner", { action: "summary" }]],
-    ]);
-    assert.equal(created.status, 200);
-    assert.equal(leadListAll.status, 200);
-    assert.equal(leadListAll.body.todos.length, 1);
-    assert.equal(leadEdit.status, 200);
-    assert.equal(ownerDelete.status, 200);
-    assert.equal(bobDenied.status, 200);
-
-    const [t2, carolAll, carolEdit, carolDel, bobNoCap] = state.run([
-      ["todo", ["alice", { action: "create", title: "主管代管任务", assignee: "alice" }]],
+      ["set_menus", ["carol", ["menu.overview"]]],
+      ["set_menus", ["alice", ["menu.overview"]]],
+      ["todo", ["alice", { action: "create", title: "升级 vLLM 镜像", assignee: "alice", domain: "overview" }]],
+      ["todo", ["alice", { action: "create", title: "整理办公室", assignee: "alice" }]],
       ["todo", ["carol", { action: "list", scope: "all", status: "open" }]],
-      ["todo", ["carol", { action: "update", id: 2, title: "主管已更新" }]],
-      ["todo", ["carol", { action: "delete", id: 2 }]],
+      ["todo", ["bob", { action: "list", scope: "all", status: "open" }]],
+      ["todo", ["carol", { action: "update", id: 2, title: "偷偷改办公室任务" }]],
+      ["todo", ["carol", { action: "update", id: 1, title: "升级 vLLM 镜像（已排期）" }]],
       ["todo", ["bob", { action: "list", scope: "mine", status: "open" }]],
     ]);
-    assert.equal(t2.status, 200);
-    assert.equal(carolAll.status, 200, "group with todos.view_all sees team tasks");
-    assert.equal(carolAll.body.todos.length, 1);
-    assert.equal(carolEdit.status, 200, "supervisor can edit");
-    assert.equal(carolDel.status, 200, "supervisor can delete");
-    assert.equal(bobNoCap.status, 403, "group without tab.todos is refused");
+    assert.equal(sparkTodo.status, 200);
+    assert.equal(sparkTodo.body.todo.domain, "overview", "a todo remembers its domain");
+    assert.equal(orgTodo.status, 200);
+    assert.equal(orgTodo.body.todo.domain, "org");
+
+    const carolTitles = carolListAll.body.todos.map((item) => item.title);
+    assert.deepEqual(carolTitles, ["升级 vLLM 镜像"], "carol holds menu.overview: she sees that domain only, never the general task");
+    assert.equal(bobListAll.body.todos.length, 0, "bob holds no menu, so a team-wide list stays empty");
+    assert.equal(carolEditsOrg.status, 403, "the general domain has no menu: only its creator manages it");
+    assert.equal(carolEditsSpark.status, 200, "holding the menu may manage everything inside it");
+    assert.equal(carolEditsSpark.body.todo.title, "升级 vLLM 镜像（已排期）");
+    assert.equal(bobSeesAssigned.status, 200);
   } finally {
     state.restore();
   }
@@ -267,7 +262,7 @@ test("default sorting places overdue first, then due date asc, priority high>nor
   }
 });
 
-test("validation rejects bad input, and a legacy groups.json folds into per-account caps exactly once", () => {
+test("validation rejects bad input, and a legacy groups.json folds straight into menus exactly once", () => {
   const state = withState();
   try {
     const [, badTitle, badAssignee, badDate, , migrated, , afterEdit] = state.run([
@@ -277,15 +272,15 @@ test("validation rejects bad input, and a legacy groups.json folds into per-acco
       ["todo", ["alice", { action: "create", title: "测试", assignee: "bob", due_date: "2026-02-30" }]],
       ["write_groups", { groups: { member: { name: "成员", caps: ["tab.overview", "tab.agents"] } }, accounts: {} }],
       ["user_caps", "alice"],
-      ["set_caps", ["alice", ["tab.overview"]]],
+      ["set_menus", ["alice", ["menu.overview"]]],
       ["user_caps", "alice"],
     ]);
     assert.equal(badTitle.status, 400);
     assert.equal(badAssignee.status, 400);
     assert.equal(badDate.status, 400);
-    assert.deepEqual(migrated.caps, ["tab.agents", "tab.overview"], "legacy group caps move onto the account unchanged");
+    assert.deepEqual(migrated.caps, ["menu.aiagent", "menu.overview"], "legacy caps translate into menus");
     assert.equal(migrated.archived, true, "the retired groups.json is archived after migrating");
-    assert.deepEqual(afterEdit.caps, ["tab.overview"], "a later manual edit is not re-migrated");
+    assert.deepEqual(afterEdit.caps, ["menu.overview"], "a later manual edit is not re-migrated");
   } finally {
     state.restore();
   }

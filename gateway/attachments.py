@@ -29,6 +29,7 @@ from pathlib import Path
 from config import *
 from storage import _todos_conn, audit
 from auth import has_capability, is_admin_user
+from domains import can_manage_todo
 from projects import _can_access_project, _can_view_todo
 
 def _sanitize_filename(raw_name: str) -> str:
@@ -217,7 +218,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
 
     action = str(body.get("action") or "").strip()
     admin = is_admin_user(user)
-    can_view_all = has_capability(actor, user, "todos.view_all")
+    # 0.50.0: visibility is a data-domain question; see todo_helpers.can_read_todo.
 
     if action == "upload":
         try:
@@ -253,7 +254,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = admin or (can_view_all and (pid is None or (allowed_pids is not None and pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
                 if not (existing["assignee"] == actor or existing["creator"] == actor or is_manager):
                     audit({"kind": "todo-att", "op": "upload", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to upload attachment to this todo"}
@@ -316,7 +317,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = admin or (can_view_all and (pid is None or (allowed_pids is not None and pid in allowed_pids)))
+                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
                 is_creator = existing["creator"] == actor
                 if existing["status"] == "done" and not (is_creator or is_manager):
                     return 403, {"ok": False, "error": "任务完成后不能删除附件"}
