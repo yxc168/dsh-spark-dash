@@ -235,19 +235,23 @@ def push_backup_remote(
             "warning": f"NAS remote backup skipped (SSH failed; local backup preserved): {(prep.stderr or prep.stdout or '').strip()[:300]}",
         }
 
-    # 2. Push archive via scp (strictly no proxy)
-    scp_cmd = [
-        "scp", *base_ssh_opts, "-P", str(remote_port),
-        str(archive_path), f"{target}:{remote_dir}/{archive_path.name}",
+    # 2. Stream archive atomically over ssh (avoids UGOS SFTP chroot path mismatch in OpenSSH 9 scp)
+    tmp_remote = f"{remote_dir}/.{archive_path.name}.tmp"
+    final_remote = f"{remote_dir}/{archive_path.name}"
+    upload_cmd = [
+        "ssh", *base_ssh_opts, "-p", str(remote_port), target,
+        f"set -e; cat > '{tmp_remote}'; chmod 600 '{tmp_remote}' 2>/dev/null || true; mv -f '{tmp_remote}' '{final_remote}'",
     ]
-    pushed = subprocess.run(scp_cmd, capture_output=True, text=True, timeout=180)
+    with archive_path.open("rb") as fh:
+        pushed = subprocess.run(upload_cmd, stdin=fh, capture_output=True, timeout=180)
     if pushed.returncode != 0:
+        err_msg = (pushed.stderr or pushed.stdout or b"").decode("utf-8", errors="replace").strip()[:300]
         return {
             "ok": False,
-            "stage": "scp-upload",
+            "stage": "ssh-upload",
             "target": f"{target}:{remote_port}",
             "remoteDir": remote_dir,
-            "warning": f"NAS upload failed (local backup preserved): {(pushed.stderr or pushed.stdout or '').strip()[:300]}",
+            "warning": f"NAS upload failed (local backup preserved): {err_msg}",
         }
 
     # 3. Verify remote file size and prune older backups beyond keep_remote
