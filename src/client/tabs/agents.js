@@ -62,7 +62,6 @@ export function AgentPick({ ctx }) {
                 model.running ? t('runningNow') : t('notRunning')
               ),
               description: meta || (model.running ? t('runningNow') : t('notRunning')),
-              accent: usable ? C.brand : null,
               footer: h(
                 'button',
                 {

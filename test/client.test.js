@@ -907,6 +907,7 @@ test("cards follow the unified header/body/footer hierarchy and hover states", a
   );
   assert.ok(overviewTree.includes("sd-card sd-card-clickable"), "site cards are clickable cards");
   assert.ok(overviewTree.includes("Qwen4-35B") && overviewTree.includes("runningNow"), "agent card keeps title and status badge");
+  assert.ok(!overviewTree.includes('"borderColor":"var(--dsw-alias-brand-primary)"'), "agent card shares the standard neutral card border");
   store.reset();
 });
 

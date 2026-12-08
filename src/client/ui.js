@@ -39,7 +39,7 @@ export const PANEL_CSS = `
   }
   .sd-card-clickable:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover) !important;
-    border-color: var(--dsw-alias-brand-primary) !important;
+    border-color: var(--dsw-alias-label-tertiary) !important;
   }
   .sd-card-clickable:active:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-active) !important;

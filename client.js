@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.35.0";
+  var BUNDLE = "0.35.1";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -729,7 +729,7 @@
   }
   .sd-card-clickable:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover) !important;
-    border-color: var(--dsw-alias-brand-primary) !important;
+    border-color: var(--dsw-alias-label-tertiary) !important;
   }
   .sd-card-clickable:active:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-active) !important;
@@ -2582,7 +2582,6 @@
               model.running ? t("runningNow") : t("notRunning")
             ),
             description: meta || (model.running ? t("runningNow") : t("notRunning")),
-            accent: usable ? C.brand : null,
             footer: h(
               "button",
               {
