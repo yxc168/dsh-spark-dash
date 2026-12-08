@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.33.0";
+  var BUNDLE = "0.34.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -645,6 +645,39 @@
     warn: "var(--dsw-alias-state-warn-primary)",
     bad: "var(--dsw-alias-state-error-primary)"
   };
+  var PANEL_CSS = `
+  .sd-btn:hover:not(:disabled), .sd-tab:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .sd-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
+  .sd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .sd-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+  .sd-btn:focus-visible, .sd-input:focus-visible, .sd-tab:focus-visible, .sd-card-clickable:focus-visible {
+    outline: 2px solid var(--dsw-alias-brand-primary);
+    outline-offset: 1px;
+  }
+  .sd-card {
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+  .sd-card-clickable:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover) !important;
+    border-color: var(--dsw-alias-brand-primary) !important;
+  }
+  .sd-card-clickable:active:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-active) !important;
+  }
+  .sd-num { font-variant-numeric: tabular-nums; }
+`;
+  function ensurePanelCss() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function" || !document.head) return;
+    const existing = document.getElementById("spark-dash-css");
+    if (existing) {
+      if (existing.textContent !== PANEL_CSS) existing.textContent = PANEL_CSS;
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = "spark-dash-css";
+    style.textContent = PANEL_CSS;
+    document.head.appendChild(style);
+  }
   var S = {
     sheet: {
       position: "fixed",
@@ -838,35 +871,139 @@
     flexDirection: "column",
     gap: 6
   };
-  function Card({ label, value, unit, sub, tone, large, accent, onClick, footer, children }) {
+  function Card({
+    title,
+    label,
+    badge,
+    value,
+    unit,
+    description,
+    sub,
+    tone,
+    large,
+    accent,
+    onClick,
+    footer,
+    children,
+    style: extraStyle
+  }) {
     const body = [];
-    if (label) body.push(h("div", { key: "l", style: { color: C.dim, fontSize: 11 } }, label));
+    if (title || label || badge) {
+      body.push(
+        h(
+          "div",
+          {
+            key: "h",
+            style: {
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              minWidth: 0
+            }
+          },
+          title ? h(
+            "div",
+            {
+              style: {
+                fontSize: 13,
+                fontWeight: 600,
+                lineHeight: 1.35,
+                color: C.text,
+                minWidth: 0,
+                overflowWrap: "anywhere"
+              }
+            },
+            title
+          ) : label ? h(
+            "div",
+            {
+              style: {
+                fontSize: 11.5,
+                fontWeight: 500,
+                lineHeight: 1.35,
+                color: C.dim,
+                minWidth: 0,
+                overflowWrap: "anywhere"
+              }
+            },
+            label
+          ) : h("span", null),
+          badge ? h("div", { style: { flex: "none", display: "inline-flex", alignItems: "center", gap: 4 } }, badge) : null
+        )
+      );
+    }
     if (value !== void 0 && value !== null) {
       body.push(
         h(
           "div",
-          { key: "v", style: { fontSize: large ? 20 : 14, fontWeight: 600, lineHeight: 1.3, color: tone ?? C.text, wordBreak: "break-all" } },
+          {
+            key: "v",
+            className: "sd-num",
+            style: {
+              fontSize: large ? 20 : 16,
+              fontWeight: 600,
+              lineHeight: 1.25,
+              color: tone ?? C.text,
+              fontVariantNumeric: "tabular-nums",
+              wordBreak: "break-all"
+            }
+          },
           String(value),
           unit ? h("span", { style: { fontSize: 11, fontWeight: 400, color: C.dim, marginLeft: 4 } }, unit) : null
         )
       );
     }
-    if (children) body.push(h("div", { key: "c", style: { display: "flex", flexDirection: "column", gap: 6 } }, children));
-    if (sub) body.push(h("div", { key: "s", style: { color: C.dim, fontSize: 11, overflowWrap: "anywhere", marginTop: "auto" } }, sub));
-    if (footer) body.push(h("div", { key: "f", style: { marginTop: "auto" } }, footer));
+    if (description) {
+      body.push(
+        h(
+          "div",
+          {
+            key: "d",
+            style: { fontSize: 12, lineHeight: 1.45, color: C.dim, overflowWrap: "anywhere" }
+          },
+          description
+        )
+      );
+    }
+    if (children) {
+      body.push(h("div", { key: "c", style: { display: "flex", flexDirection: "column", gap: 6 } }, children));
+    }
+    if (sub || footer) {
+      body.push(
+        h(
+          "div",
+          {
+            key: "f",
+            style: {
+              marginTop: "auto",
+              paddingTop: 2,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6
+            }
+          },
+          sub ? h("div", { style: { color: C.dim, fontSize: 11, lineHeight: 1.4, overflowWrap: "anywhere" } }, sub) : null,
+          footer ? h("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } }, footer) : null
+        )
+      );
+    }
     const style = {
       ...CARD_STYLE,
       ...accent ? { borderColor: accent } : null,
-      ...onClick ? { cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" } : null
+      ...onClick ? { cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" } : null,
+      ...extraStyle ?? null
     };
-    return onClick ? h("button", { type: "button", style, onClick }, body) : h("div", { style }, body);
+    const className = onClick ? "sd-card sd-card-clickable" : "sd-card";
+    return onClick ? h("button", { type: "button", className, style, onClick }, body) : h("div", { className, style }, body);
   }
   var CARD_GRID = { display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 };
   var CardGrid = ({ children }) => h("div", { style: CARD_GRID }, children);
-  function Kpi({ label, value, unit, sub, percentage, tone }) {
+  function Kpi({ label, value, unit, sub, badge, percentage, tone }) {
     const hasBar = percentage != null && Number.isFinite(Number(percentage));
     return h(Card, {
       label,
+      badge,
       value,
       unit,
       sub,
@@ -936,8 +1073,8 @@
       "div",
       null,
       h(
-        "div",
-        { style: { display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 } },
+        CardGrid,
+        null,
         tiles.map((tile) => h(Kpi, { key: tile.label, ...tile }))
       ),
       h(
@@ -1948,13 +2085,16 @@
     const auth = useSlice("auth");
     const accounts = useSlice("accounts");
     const usage = useSlice("usage").data;
+    const username = auth.session?.session?.username ?? "\u2014";
+    const role = auth.session?.session?.role ?? "member";
     return h(
       "div",
       null,
-      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
+      h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
       h(Card, {
-        label: t("account"),
-        sub: `${t("signedInAs")}\uFF1A${auth.session?.session?.username ?? "\u2014"}\uFF08${auth.session?.session?.role ?? "member"}\uFF09`,
+        title: username !== "\u2014" ? username : t("account"),
+        badge: h("span", { style: S.pill(C.dim) }, role),
+        description: `${t("signedInAs")}\uFF1A${username}\uFF08${role}\uFF09`,
         children: [
           h(
             "div",
@@ -1963,12 +2103,12 @@
           ),
           h("div", { style: { ...S.h, margin: "8px 0 4px" } }, t("changePassword")),
           h(PasswordFields, { t, accounts, actions: actions2 }),
-          noteLine(accounts.pwNote, { marginTop: 4 }),
-          // This button used to post a *login* with empty credentials: it passed a
-          // "logout" argument to an action that took none. Signing out is its own
-          // action now.
-          h("button", { type: "button", style: { ...S.btn, marginTop: 8, alignSelf: "flex-start" }, onClick: () => void actions2.signOut() }, t("signOut"))
-        ]
+          noteLine(accounts.pwNote, { marginTop: 4 })
+        ],
+        // This button used to post a *login* with empty credentials: it passed a
+        // "logout" argument to an action that took none. Signing out is its own
+        // action now.
+        footer: h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.signOut() }, t("signOut"))
       }),
       h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
     );
@@ -2175,11 +2315,21 @@
         live.map((model) => {
           const name = model.servedModelName ?? model.id;
           const usable = Boolean(model.running) && Boolean(baseURL);
+          const meta = [
+            model.contextLength ? `${t("context")} ${kb(model.contextLength)}` : null,
+            model.port ? `${t("portHint")} ${model.port}` : null
+          ].filter(Boolean).join(" \xB7 ");
           return h(Card, {
             key: model.id ?? name,
-            label: name,
+            title: name,
+            badge: h(
+              "span",
+              { style: { ...S.pill(model.running ? C.okc : C.dim), display: "inline-flex", alignItems: "center", gap: 4 } },
+              h("span", { style: S.dot(Boolean(model.running)) }),
+              model.running ? t("runningNow") : t("notRunning")
+            ),
+            description: meta || (model.running ? t("runningNow") : t("notRunning")),
             accent: usable ? C.brand : null,
-            sub: h("span", { style: { color: model.running ? C.okc : C.dim } }, model.running ? t("runningNow") : t("notRunning")),
             footer: h(
               "button",
               {
@@ -2499,9 +2649,9 @@
       rows.map(
         (site) => h(Card, {
           key: site.key,
-          label: site.name,
-          value: String(site.url ?? "").replace(/^https?:\/\//, ""),
-          sub: "\u2197",
+          title: site.name,
+          badge: h("span", { "aria-hidden": true, style: { color: C.tertiary, fontSize: 12, lineHeight: 1 } }, "\u2197"),
+          description: String(site.url ?? "").replace(/^https?:\/\//, ""),
           onClick: () => window.open(site.url, "_blank", "noopener,noreferrer")
         })
       )
@@ -2626,13 +2776,16 @@
     const [open, setOpen2] = useState(false);
     const days = usage?.account?.days ?? [];
     const expandable = days.length >= 2;
+    const reqCount = usage?.account?.usage?.requests;
     return h(Card, {
       label: t("tokensMine"),
+      badge: reqCount != null ? h("span", { className: "sd-num", style: S.pill(C.dim) }, `${reqCount} ${t("requests")}`) : null,
       value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
       unit: "tokens",
-      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)} \xB7 ${usage.account.usage.requests ?? 0} ${t("requests")}` : t("tokensNeedLogin"),
+      large: true,
+      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)}` : t("tokensNeedLogin"),
       ...expandable ? { onClick: () => setOpen2(!open) } : null,
-      footer: expandable ? h("span", { style: { fontSize: 11, color: C.dim } }, open ? t("trendHide") : t("trendShow")) : null,
+      footer: expandable ? h("span", { style: { fontSize: 11, color: C.brand } }, open ? t("trendHide") : t("trendShow")) : null,
       children: open && expandable ? usageSparkline(days, t) : null
     });
   }
@@ -2983,6 +3136,9 @@
     const loadSites = actions.loadSites;
     const loadAll = actions.loadAll;
     useEffect(() => {
+      ensurePanelCss();
+    }, []);
+    useEffect(() => {
       if (!open) return;
       loadAll();
       if (canMetrics) void loadDashboard();
@@ -3285,6 +3441,7 @@
               {
                 key: id,
                 type: "button",
+                className: "sd-tab",
                 style: S.tab(tab === id),
                 onClick: () => setTab(id)
               },
@@ -3324,8 +3481,9 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { ModelRows, DashboardPanel, Kpi, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits },
         apply(ctx) {
+          ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
           ctx.effect(() => ctx.locale.register("sparkDash", "zh", DICT.zh));
           const t = ctx.locale.bind("sparkDash");

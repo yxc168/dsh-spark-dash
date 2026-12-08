@@ -6,7 +6,7 @@
  * The pick (cards + result) is a component of its own because REQ-004 put the
  * same picker on a member's home page.
  */
-import { h } from '../core.js';
+import { h, kb } from '../core.js';
 import { C, Card, CardGrid, S, sectionEl } from '../ui.js';
 import { useSlice } from '../state.js';
 
@@ -48,11 +48,21 @@ export function AgentPick({ ctx }) {
           live.map((model) => {
             const name = model.servedModelName ?? model.id;
             const usable = Boolean(model.running) && Boolean(baseURL);
+            const meta = [
+              model.contextLength ? `${t('context')} ${kb(model.contextLength)}` : null,
+              model.port ? `${t('portHint')} ${model.port}` : null,
+            ].filter(Boolean).join(' · ');
             return h(Card, {
               key: model.id ?? name,
-              label: name,
+              title: name,
+              badge: h(
+                'span',
+                { style: { ...S.pill(model.running ? C.okc : C.dim), display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                h('span', { style: S.dot(Boolean(model.running)) }),
+                model.running ? t('runningNow') : t('notRunning')
+              ),
+              description: meta || (model.running ? t('runningNow') : t('notRunning')),
               accent: usable ? C.brand : null,
-              sub: h('span', { style: { color: model.running ? C.okc : C.dim } }, model.running ? t('runningNow') : t('notRunning')),
               footer: h(
                 'button',
                 {

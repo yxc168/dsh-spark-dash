@@ -824,3 +824,60 @@ test("a member without the metrics capability never asks for the dashboard", asy
     delete globalThis.document;
   }
 });
+
+/**
+ * REQ-014: every card shares the same header / body / footer grammar and
+ * hover feedback — entity cards put the name in a bold primary header and the
+ * secondary URL/meta in the body, while KPI tiles keep a muted dimension label
+ * and tabular-nums figure.
+ */
+test("cards follow the unified header/body/footer hierarchy and hover states", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { Card, Kpi, PANEL_CSS, store, tabs } = mod.__internals;
+
+  assert.match(PANEL_CSS, /\.sd-card\b/, "base card class exists in stylesheet");
+  assert.match(PANEL_CSS, /\.sd-card-clickable:hover/, "clickable cards get hover feedback");
+  assert.match(PANEL_CSS, /\.sd-card-clickable:active/, "clickable cards get active feedback");
+  assert.match(PANEL_CSS, /\.sd-card-clickable:focus-visible/, "clickable cards get focus ring");
+  assert.match(sourceText(), /ensurePanelCss\(\)/, "the stylesheet is actually injected into the document");
+
+  const entity = render(
+    Card({
+      title: "三只松鼠 · 合肥",
+      badge: "↗",
+      description: "songshu-hf.cangjiyuncang.cn",
+      footer: "open",
+      onClick: () => {},
+    })
+  );
+  assert.equal(entity.type, "button", "a clickable card is a button");
+  assert.equal(entity.props.className, "sd-card sd-card-clickable");
+  const entityJson = JSON.stringify(entity);
+  assert.ok(entityJson.includes('"fontSize":13'), "entity title uses 13px");
+  assert.ok(entityJson.includes('"fontWeight":600'), "entity title is semibold");
+  assert.ok(entityJson.includes('"marginTop":"auto"'), "footer is anchored to the bottom");
+
+  const metric = render(Kpi({ label: "GPU", value: 42, unit: "%", sub: "ok", percentage: 42 }));
+  assert.equal(metric.type, "div", "a static KPI tile is a div");
+  assert.equal(metric.props.className, "sd-card");
+  const metricJson = JSON.stringify(metric);
+  assert.ok(metricJson.includes('"fontSize":11.5'), "KPI label uses 11.5px");
+  assert.ok(metricJson.includes('"className":"sd-num"'), "KPI value uses tabular-nums");
+
+  // Verify SiteCards and AgentPick migrated to entity headers (title + badge + description)
+  store.reset();
+  store.set("gateway", { data: { ok: true, mode: "member" } });
+  store.set("auth", { session: { ok: true, session: { username: "alice", role: "member" } } });
+  store.set("status", { row: { ok: true, endpoint: { baseURL: "http://x/v1", model: "Qwen4" } } });
+  store.set("models", { rows: [{ id: "m1", servedModelName: "Qwen4-35B", running: true, ready: true, port: 8888, contextLength: 262144 }] });
+  store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.cn" }] });
+  store.set("usage", { data: { ok: true, account: { usage: { prompt: 10, completion: 20, requests: 2 }, days: [] } } });
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+  const overviewTree = JSON.stringify(
+    render(tabs.ALL_TABS.overview.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
+  );
+  assert.ok(overviewTree.includes("sd-card sd-card-clickable"), "site cards are clickable cards");
+  assert.ok(overviewTree.includes("Qwen4-35B") && overviewTree.includes("runningNow"), "agent card keeps title and status badge");
+  store.reset();
+});

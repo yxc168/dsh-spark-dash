@@ -54,15 +54,23 @@ export function TokenCard({ t, usage }) {
   const [open, setOpen] = useState(false);
   const days = usage?.account?.days ?? [];
   const expandable = days.length >= 2;
+  const reqCount = usage?.account?.usage?.requests;
   return h(Card, {
     label: t('tokensMine'),
+    badge:
+      reqCount != null
+        ? h('span', { className: 'sd-num', style: S.pill(C.dim) }, `${reqCount} ${t('requests')}`)
+        : null,
     value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : '—',
     unit: 'tokens',
+    large: true,
     sub: usage?.account
-      ? `prompt ${bigNumber(usage.account.usage.prompt)} · completion ${bigNumber(usage.account.usage.completion)} · ${usage.account.usage.requests ?? 0} ${t('requests')}`
+      ? `prompt ${bigNumber(usage.account.usage.prompt)} · completion ${bigNumber(usage.account.usage.completion)}`
       : t('tokensNeedLogin'),
     ...(expandable ? { onClick: () => setOpen(!open) } : null),
-    footer: expandable ? h('span', { style: { fontSize: 11, color: C.dim } }, open ? t('trendHide') : t('trendShow')) : null,
+    footer: expandable
+      ? h('span', { style: { fontSize: 11, color: C.brand } }, open ? t('trendHide') : t('trendShow'))
+      : null,
     children: open && expandable ? usageSparkline(days, t) : null,
   });
 }

@@ -204,15 +204,18 @@ function MemberAccountBody({ ctx }) {
   const accounts = useSlice('accounts');
   const usage = useSlice('usage').data;
 
-  // REQ-008: one card holds everything a member came here for — the bill, the
-  // password, and the way out. It used to be three loose blocks in a section.
+  // REQ-008 & REQ-014: one card holds everything a member came here for —
+  // identity in the header, bill + password in the body, sign-out in the footer.
+  const username = auth.session?.session?.username ?? '—';
+  const role = auth.session?.session?.role ?? 'member';
   return h(
     'div',
     null,
-    h('button', { type: 'button', style: { ...S.btn, marginBottom: 10 }, onClick: () => actions.openTab('overview') }, t('back')),
+    h('button', { type: 'button', className: 'sd-btn', style: { ...S.btn, marginBottom: 10 }, onClick: () => actions.openTab('overview') }, t('back')),
     h(Card, {
-      label: t('account'),
-      sub: `${t('signedInAs')}：${auth.session?.session?.username ?? '—'}（${auth.session?.session?.role ?? 'member'}）`,
+      title: username !== '—' ? username : t('account'),
+      badge: h('span', { style: S.pill(C.dim) }, role),
+      description: `${t('signedInAs')}：${username}（${role}）`,
       children: [
         h(
           'div',
@@ -222,11 +225,11 @@ function MemberAccountBody({ ctx }) {
         h('div', { style: { ...S.h, margin: '8px 0 4px' } }, t('changePassword')),
         h(PasswordFields, { t, accounts, actions }),
         noteLine(accounts.pwNote, { marginTop: 4 }),
-        // This button used to post a *login* with empty credentials: it passed a
-        // "logout" argument to an action that took none. Signing out is its own
-        // action now.
-        h('button', { type: 'button', style: { ...S.btn, marginTop: 8, alignSelf: 'flex-start' }, onClick: () => void actions.signOut() }, t('signOut')),
       ],
+      // This button used to post a *login* with empty credentials: it passed a
+      // "logout" argument to an action that took none. Signing out is its own
+      // action now.
+      footer: h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.signOut() }, t('signOut')),
     }),
     h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('memberAccountHint'))
   );

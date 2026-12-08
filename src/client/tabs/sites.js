@@ -19,9 +19,9 @@ function SiteCards({ t, rows }) {
     rows.map((site) =>
       h(Card, {
         key: site.key,
-        label: site.name,
-        value: String(site.url ?? '').replace(/^https?:\/\//, ''),
-        sub: '↗',
+        title: site.name,
+        badge: h('span', { 'aria-hidden': true, style: { color: C.tertiary, fontSize: 12, lineHeight: 1 } }, '↗'),
+        description: String(site.url ?? '').replace(/^https?:\/\//, ''),
         onClick: () => window.open(site.url, '_blank', 'noopener,noreferrer'),
       })
     )

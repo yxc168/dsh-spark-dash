@@ -30,15 +30,30 @@ export const PANEL_CSS = `
   .sd-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
   .sd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .sd-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
-  .sd-btn:focus-visible, .sd-input:focus-visible, .sd-tab:focus-visible {
+  .sd-btn:focus-visible, .sd-input:focus-visible, .sd-tab:focus-visible, .sd-card-clickable:focus-visible {
     outline: 2px solid var(--dsw-alias-brand-primary);
     outline-offset: 1px;
+  }
+  .sd-card {
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+  .sd-card-clickable:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover) !important;
+    border-color: var(--dsw-alias-brand-primary) !important;
+  }
+  .sd-card-clickable:active:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-active) !important;
   }
   .sd-num { font-variant-numeric: tabular-nums; }
 `;
 
 export function ensurePanelCss() {
-  if (typeof document === 'undefined' || document.getElementById('spark-dash-css')) return;
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || !document.head) return;
+  const existing = document.getElementById('spark-dash-css');
+  if (existing) {
+    if (existing.textContent !== PANEL_CSS) existing.textContent = PANEL_CSS;
+    return;
+  }
   const style = document.createElement('style');
   style.id = 'spark-dash-css';
   style.textContent = PANEL_CSS;
@@ -252,9 +267,13 @@ export function PanelBoundary({ children, t }) {
 }
 
 /**
- * The one card chrome every page uses: label, value (or children), context,
- * and an action. Overview tiles, company sites and model cards all render
- * through this, so identical-looking things cannot drift apart again.
+ * The one card chrome every page uses (REQ-014):
+ *   1. Header: left title (entity 13px/600 primary) or label (metric 11.5px dim),
+ *      right badge slot (status pill, dot, external ↗).
+ *   2. Body: tabular-nums value + unit, or secondary description (12px dim),
+ *      plus custom children (progress bar, sparkline, form).
+ *   3. Footer: anchored to the bottom (`marginTop: 'auto'`) for sub-copy and actions.
+ *   4. Interactive state: `.sd-card` and `.sd-card-clickable` hover/active/focus.
  */
 export const CARD_STYLE = {
   border: `1px solid ${C.line2}`,
@@ -267,38 +286,150 @@ export const CARD_STYLE = {
   gap: 6,
 };
 
-export function Card({ label, value, unit, sub, tone, large, accent, onClick, footer, children }) {
+export function Card({
+  title,
+  label,
+  badge,
+  value,
+  unit,
+  description,
+  sub,
+  tone,
+  large,
+  accent,
+  onClick,
+  footer,
+  children,
+  style: extraStyle,
+}) {
   const body = [];
-  if (label) body.push(h('div', { key: 'l', style: { color: C.dim, fontSize: 11 } }, label));
+  if (title || label || badge) {
+    body.push(
+      h(
+        'div',
+        {
+          key: 'h',
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            minWidth: 0,
+          },
+        },
+        title
+          ? h(
+              'div',
+              {
+                style: {
+                  fontSize: 13,
+                  fontWeight: 600,
+                  lineHeight: 1.35,
+                  color: C.text,
+                  minWidth: 0,
+                  overflowWrap: 'anywhere',
+                },
+              },
+              title
+            )
+          : label
+            ? h(
+                'div',
+                {
+                  style: {
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    lineHeight: 1.35,
+                    color: C.dim,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
+                  },
+                },
+                label
+              )
+            : h('span', null),
+        badge
+          ? h('div', { style: { flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 } }, badge)
+          : null
+      )
+    );
+  }
   if (value !== undefined && value !== null) {
     body.push(
       h(
         'div',
-        { key: 'v', style: { fontSize: large ? 20 : 14, fontWeight: 600, lineHeight: 1.3, color: tone ?? C.text, wordBreak: 'break-all' } },
+        {
+          key: 'v',
+          className: 'sd-num',
+          style: {
+            fontSize: large ? 20 : 16,
+            fontWeight: 600,
+            lineHeight: 1.25,
+            color: tone ?? C.text,
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'break-all',
+          },
+        },
         String(value),
         unit ? h('span', { style: { fontSize: 11, fontWeight: 400, color: C.dim, marginLeft: 4 } }, unit) : null
       )
     );
   }
-  if (children) body.push(h('div', { key: 'c', style: { display: 'flex', flexDirection: 'column', gap: 6 } }, children));
-  if (sub) body.push(h('div', { key: 's', style: { color: C.dim, fontSize: 11, overflowWrap: 'anywhere', marginTop: 'auto' } }, sub));
-  if (footer) body.push(h('div', { key: 'f', style: { marginTop: 'auto' } }, footer));
+  if (description) {
+    body.push(
+      h(
+        'div',
+        {
+          key: 'd',
+          style: { fontSize: 12, lineHeight: 1.45, color: C.dim, overflowWrap: 'anywhere' },
+        },
+        description
+      )
+    );
+  }
+  if (children) {
+    body.push(h('div', { key: 'c', style: { display: 'flex', flexDirection: 'column', gap: 6 } }, children));
+  }
+  if (sub || footer) {
+    body.push(
+      h(
+        'div',
+        {
+          key: 'f',
+          style: {
+            marginTop: 'auto',
+            paddingTop: 2,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          },
+        },
+        sub ? h('div', { style: { color: C.dim, fontSize: 11, lineHeight: 1.4, overflowWrap: 'anywhere' } }, sub) : null,
+        footer ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } }, footer) : null
+      )
+    );
+  }
   const style = {
     ...CARD_STYLE,
     ...(accent ? { borderColor: accent } : null),
     ...(onClick ? { cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit' } : null),
+    ...(extraStyle ?? null),
   };
-  return onClick ? h('button', { type: 'button', style, onClick }, body) : h('div', { style }, body);
+  const className = onClick ? 'sd-card sd-card-clickable' : 'sd-card';
+  return onClick
+    ? h('button', { type: 'button', className, style, onClick }, body)
+    : h('div', { className, style }, body);
 }
 
 export const CARD_GRID = { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 };
 export const CardGrid = ({ children }) => h('div', { style: CARD_GRID }, children);
 
 /** One dashboard tile: a big number, a unit, and a line of context. */
-export function Kpi({ label, value, unit, sub, percentage, tone }) {
+export function Kpi({ label, value, unit, sub, badge, percentage, tone }) {
   const hasBar = percentage != null && Number.isFinite(Number(percentage));
   return h(Card, {
     label,
+    badge,
     value,
     unit,
     sub,
@@ -378,8 +509,8 @@ export function DashboardPanel({ data, error, t }) {
     'div',
     null,
     h(
-      'div',
-      { style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 } },
+      CardGrid,
+      null,
       tiles.map((tile) => h(Kpi, { key: tile.label, ...tile }))
     ),
     h(

@@ -1,6 +1,6 @@
 import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, useIsOpen, useEffect, useState } from './core.js';
 import { permits } from './permissions.js';
-import { C, Field, PasswordField, S, kvRows } from './ui.js';
+import { C, Field, PasswordField, S, ensurePanelCss, kvRows } from './ui.js';
 import { store, useSlice } from './state.js';
 import { actions, setTranslator } from './actions.js';
 import { ALL_TABS, TABS } from './tabs/index.js';
@@ -151,6 +151,10 @@ export function SparkPage(props) {
   const loadUsage = actions.loadUsage;
   const loadSites = actions.loadSites;
   const loadAll = actions.loadAll;
+
+  useEffect(() => {
+    ensurePanelCss();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -517,6 +521,7 @@ export function SparkPage(props) {
             {
               key: id,
               type: 'button',
+              className: 'sd-tab',
               style: S.tab(tab === id),
               onClick: () => setTab(id),
             },
