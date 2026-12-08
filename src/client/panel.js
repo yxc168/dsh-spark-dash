@@ -118,12 +118,19 @@ export function SparkPage(props) {
   // The gateway's capability list wins when it is there (REQ-003): the client is
   // a hint, the gateway is the decision.
   const gw = gateway;
+  // Dev preview: the owner can render the page as a member would, to check the
+  // colleague's view without logging out. It changes permissions only — requests
+  // still run as the owner, so the numbers stay real.
+  const previewMember = gw?.mode !== 'member' && ui.preview === 'member';
+  const memberView = gw?.mode === 'member' || previewMember;
   const capabilities = auth.session?.capabilities;
   const viewer = {
-    member: gw?.mode === 'member',
-    admin: gw?.mode !== 'member',
-    roles: gw?.mode === 'member' ? ['member'] : ['member', 'admin'],
-    caps: Array.isArray(capabilities) ? capabilities : null,
+    member: memberView,
+    admin: gw?.mode !== 'member' && !previewMember,
+    roles: memberView ? ['member'] : ['member', 'admin'],
+    // A preview must fall back to the role table; the owner's group capabilities
+    // would hand back every admin permission and defeat the point.
+    caps: previewMember ? null : Array.isArray(capabilities) ? capabilities : null,
   };
   // The dashboard is the one read a group can be denied; a member who was denied
   // it must not poll a 403 every two seconds.
@@ -412,6 +419,7 @@ export function SparkPage(props) {
         'div',
         { style: S.head },
         h('h2', { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t('title')} · ${BUNDLE}`),
+        previewMember ? h('span', { style: S.pill(C.warn) }, t('previewBadge')) : null,
         status.row?.host?.alias
           ? h(
               'select',
@@ -431,6 +439,21 @@ export function SparkPage(props) {
         // The account lives in this panel's own status bar, not the DSH shell:
         // it is this panel's session, and it must not clutter the harness UI.
         AccountChip({ auth: auth.session, t, onOpen: () => setTab('accounts') }),
+        // Owner only: flip the page to the member view and back, for checking a
+        // colleague's screen (or developing one) without a second account.
+        gw?.mode !== 'member'
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                style: { ...S.btn, ...(previewMember ? { borderColor: C.warn, color: C.warn, fontWeight: 600 } : null) },
+                title: t('previewHint'),
+                onClick: () => actions.setPreview(previewMember ? null : 'member'),
+              },
+              previewMember ? t('previewExit') : t('previewEnter')
+            )
+          : null,
         // The upgrade action sits with refresh: it is a top-level action, not a
         // detail of one tab, and a red button there is the most visible place.
         h('span', { style: { ...S.mono, fontSize: 11, color: C.dim } }, `v${pluginInfo?.running ?? BUNDLE}`),

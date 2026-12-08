@@ -62,7 +62,8 @@ export const initialState = {
   /** Plugin version and the update/rollback actions. */
   plugin: { info: null, busy: false, note: null },
   /** Shell state: which tab, which host, which dialog is open. */
-  ui: { tab: 'overview', hostChoice: null, restartOpen: false, restartRunning: 0, restartNote: null },
+  /** Page chrome: active tab, host choice, dialogs. `preview` is a dev-only role override. */
+  ui: { tab: 'overview', hostChoice: null, preview: null, restartOpen: false, restartRunning: 0, restartNote: null },
 };
 
 const clone = (value) => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
@@ -113,7 +114,16 @@ function createStore(initial) {
   };
 }
 
-export const store = createStore(initialState);
+/** A dev preview survives a reload; without storage (tests, SSR) it simply does not. */
+function savedPreview() {
+  try {
+    return localStorage.getItem('spark-dash.preview') === 'member' ? 'member' : null;
+  } catch {
+    return null;
+  }
+}
+
+export const store = createStore({ ...initialState, ui: { ...initialState.ui, preview: savedPreview() } });
 
 /** Subscribe a component to one slice. Extra fields of the same slice are cheap. */
 export const useSlice = (name) => useSyncExternalStore(store.channel(name), () => store.get(name), () => store.get(name));

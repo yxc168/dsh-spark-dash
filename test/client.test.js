@@ -210,11 +210,22 @@ test("the permission table says what a member may see, and admin implies member"
   assert.doesNotMatch(source, /'tab\.sites'/, "there is no site tab to permit");
   assert.match(source, /'card\.sites': \['member', 'admin'\]/, "the site cards are a card-level permission now");
   assert.match(source, /export function SitesSection/, "the site cards render as their own block");
-  assert.match(source, /roles: gw\?\.mode === 'member' \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
+  assert.match(source, /const memberView = gw\?\.mode === 'member' \|\| previewMember/, "member view covers the real role and the dev preview");
+  assert.match(source, /roles: memberView \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
+  assert.match(source, /caps: previewMember \? null/, "a preview ignores the owner's group capabilities");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
   assert.match(source, /TABS\.filter\(\(entry\) => gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)/, "the tab rail is derived from the table");
   assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
+});
+
+test("the owner can preview the member view without a second account", async () => {
+  const source = sourceText();
+  assert.match(source, /const previewMember = gw\?\.mode !== 'member' && ui\.preview === 'member'/, "preview only applies to a real owner");
+  assert.match(source, /localStorage\.setItem\('spark-dash\.preview'/, "the choice survives a reload");
+  assert.match(source, /localStorage\.getItem\('spark-dash\.preview'\)/, "and is read back at start");
+  assert.match(source, /previewEnter: 'Member view'/, "the header carries the toggle");
+  assert.match(source, /previewBadge/, "and the page says it is a preview");
 });
 
 /**

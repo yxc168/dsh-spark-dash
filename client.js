@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.32.0";
+  var BUNDLE = "0.33.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -150,6 +150,10 @@
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
       agentsAutoNote: "Written automatically after sign-in: this model is the default in DSH.",
+      previewEnter: "Member view",
+      previewExit: "Exit preview",
+      previewBadge: "preview: member",
+      previewHint: "Render this page with a member's permissions. Requests still run as the owner, so the data stays real. Click again to return.",
       agentsPick: "Pick a model, write it to your agents",
       agentsPickHint: "One card per model. Pick the running one and it is written to DSH, ZCode, Hermes and MiMo in one go.",
       writeToAgent: "Write to agents",
@@ -433,6 +437,10 @@
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
       agentsAutoNote: "\u767B\u5F55\u540E\u5DF2\u81EA\u52A8\u5199\u5165\uFF0C\u5E76\u8BBE\u4E3A DSH \u7684\u9ED8\u8BA4\u6A21\u578B\u3002",
+      previewEnter: "\u6210\u5458\u89C6\u89D2",
+      previewExit: "\u9000\u51FA\u9884\u89C8",
+      previewBadge: "\u9884\u89C8\uFF1A\u6210\u5458",
+      previewHint: "\u7528\u666E\u901A\u6210\u5458\u7684\u6743\u9650\u6E32\u67D3\u672C\u9875\uFF0C\u65B9\u4FBF\u68C0\u67E5\u540C\u4E8B\u770B\u5230\u7684\u754C\u9762\u3002\u63A5\u53E3\u4ECD\u4EE5\u7BA1\u7406\u5458\u8EAB\u4EFD\u8BF7\u6C42\uFF0C\u6570\u636E\u662F\u771F\u5B9E\u6570\u636E\u3002\u518D\u70B9\u4E00\u6B21\u56DE\u5230\u7BA1\u7406\u5458\u89C6\u89D2\u3002",
       agentsPick: "\u9009\u4E00\u4E2A\u6A21\u578B\uFF0C\u5199\u5165 Agent",
       agentsPickHint: "\u4E00\u4E2A\u6A21\u578B\u4E00\u5F20\u5361\u7247\u3002\u9009\u6B63\u5728\u8FD0\u884C\u7684\u90A3\u4E2A\uFF0C\u4E00\u952E\u5199\u8FDB DSH\u3001ZCode\u3001Hermes \u548C MiMo\u3002",
       writeToAgent: "\u5199\u5165 Agent",
@@ -1154,7 +1162,8 @@
     /** Plugin version and the update/rollback actions. */
     plugin: { info: null, busy: false, note: null },
     /** Shell state: which tab, which host, which dialog is open. */
-    ui: { tab: "overview", hostChoice: null, restartOpen: false, restartRunning: 0, restartNote: null }
+    /** Page chrome: active tab, host choice, dialogs. `preview` is a dev-only role override. */
+    ui: { tab: "overview", hostChoice: null, preview: null, restartOpen: false, restartRunning: 0, restartNote: null }
   };
   var clone = (value) => typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
   function createStore(initial) {
@@ -1192,7 +1201,14 @@
       }
     };
   }
-  var store = createStore(initialState);
+  function savedPreview() {
+    try {
+      return localStorage.getItem("spark-dash.preview") === "member" ? "member" : null;
+    } catch {
+      return null;
+    }
+  }
+  var store = createStore({ ...initialState, ui: { ...initialState.ui, preview: savedPreview() } });
   var useSlice = (name) => useSyncExternalStore(store.channel(name), () => store.get(name), () => store.get(name));
 
   // src/client/actions.js
@@ -1213,6 +1229,19 @@
     /** The page's own navigation: tabs are store state, not local state. */
     openTab(id) {
       store.set("ui", { tab: id });
+    },
+    /**
+     * Dev preview: render the page with a member's permissions so the owner can
+     * check the colleague's view without logging out. Display only — requests
+     * still run with the owner's credentials, so the data stays real.
+     */
+    setPreview(role) {
+      const value = role === "member" ? "member" : null;
+      store.set("ui", { preview: value });
+      try {
+        localStorage.setItem("spark-dash.preview", value ?? "");
+      } catch {
+      }
     },
     setAuthForm(patch) {
       store.set("auth", { form: { ...store.get("auth").form, ...patch } });
@@ -2927,12 +2956,16 @@
     const deploy = useSlice("deploy");
     const feedback = useSlice("feedback");
     const gw = gateway;
+    const previewMember = gw?.mode !== "member" && ui.preview === "member";
+    const memberView = gw?.mode === "member" || previewMember;
     const capabilities = auth.session?.capabilities;
     const viewer = {
-      member: gw?.mode === "member",
-      admin: gw?.mode !== "member",
-      roles: gw?.mode === "member" ? ["member"] : ["member", "admin"],
-      caps: Array.isArray(capabilities) ? capabilities : null
+      member: memberView,
+      admin: gw?.mode !== "member" && !previewMember,
+      roles: memberView ? ["member"] : ["member", "admin"],
+      // A preview must fall back to the role table; the owner's group capabilities
+      // would hand back every admin permission and defeat the point.
+      caps: previewMember ? null : Array.isArray(capabilities) ? capabilities : null
     };
     const canMetrics = permits(viewer, "view.overview.metrics");
     const tab = ui.tab;
@@ -3166,6 +3199,7 @@
           "div",
           { style: S.head },
           h("h2", { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t("title")} \xB7 ${BUNDLE}`),
+          previewMember ? h("span", { style: S.pill(C.warn) }, t("previewBadge")) : null,
           status.row?.host?.alias ? h(
             "select",
             {
@@ -3183,6 +3217,19 @@
           // The account lives in this panel's own status bar, not the DSH shell:
           // it is this panel's session, and it must not clutter the harness UI.
           AccountChip({ auth: auth.session, t, onOpen: () => setTab("accounts") }),
+          // Owner only: flip the page to the member view and back, for checking a
+          // colleague's screen (or developing one) without a second account.
+          gw?.mode !== "member" ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: { ...S.btn, ...previewMember ? { borderColor: C.warn, color: C.warn, fontWeight: 600 } : null },
+              title: t("previewHint"),
+              onClick: () => actions.setPreview(previewMember ? null : "member")
+            },
+            previewMember ? t("previewExit") : t("previewEnter")
+          ) : null,
           // The upgrade action sits with refresh: it is a top-level action, not a
           // detail of one tab, and a red button there is the most visible place.
           h("span", { style: { ...S.mono, fontSize: 11, color: C.dim } }, `v${pluginInfo?.running ?? BUNDLE}`),

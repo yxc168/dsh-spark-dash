@@ -93,6 +93,13 @@ answered — writing a LAN address that this Mac cannot reach is the fastest way
 to break all four agents at once, and that is exactly the mistake the form
 prevents.
 
+### Dev preview: see the member view
+
+The owner's header carries a **Member view** toggle. It renders the panel with a
+member's permissions (no Models/Services/Benchmark, member account page, member
+overview) while every request still runs as the owner, so the numbers stay real.
+The choice survives a reload; click **Exit preview** to return.
+
 ### Notes for maintainers
 
 - Panel routes live under `/spark-dash/api/…`, **not** `/api/…`: that prefix

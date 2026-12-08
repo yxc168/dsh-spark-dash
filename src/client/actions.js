@@ -39,6 +39,21 @@ export const actions = {
     store.set('ui', { tab: id });
   },
 
+  /**
+   * Dev preview: render the page with a member's permissions so the owner can
+   * check the colleague's view without logging out. Display only — requests
+   * still run with the owner's credentials, so the data stays real.
+   */
+  setPreview(role) {
+    const value = role === 'member' ? 'member' : null;
+    store.set('ui', { preview: value });
+    try {
+      localStorage.setItem('spark-dash.preview', value ?? '');
+    } catch {
+      /* a machine without storage just loses the choice on reload */
+    }
+  },
+
   setAuthForm(patch) {
     store.set('auth', { form: { ...store.get('auth').form, ...patch } });
   },
