@@ -19,12 +19,16 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkVerification, codeHashOfDir, readVerification } from "../lib/release-verify.js";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const REMOTE = "/var/www/spark-dash-dist";
 const HOST = "ai.cangjiyuncang.cn";
 const BASE = `https://${HOST}/spark-dash-dist`;
-const NOTES = process.argv.slice(2).join(" ") || "";
+const argv = process.argv.slice(2);
+const forceIndex = argv.indexOf("--force");
+const FORCED_REASON = forceIndex >= 0 ? String(argv[forceIndex + 1] ?? "").trim() : "";
+const NOTES = argv.filter((arg, index) => index !== forceIndex && index !== forceIndex + 1).join(" ") || "";
 
 const sh = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options });
@@ -36,6 +40,36 @@ const sha256 = (buffer) => createHash("sha256").update(buffer).digest("hex");
 sh("node", [path.join(ROOT, "scripts", "build-client.mjs")]);
 
 const version = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+
+/**
+ * The release gate: an artifact may only go out after the plugin was actually
+ * opened in a real DSH host and a real browser. A version string proves nothing;
+ * the record is bound to the shipped files by hash, so editing code after the run
+ * invalidates it.
+ */
+const codeHash = codeHashOfDir(ROOT);
+const gate = checkVerification(readVerification(ROOT, version), { version, codeHash });
+if (!gate.ok) {
+  if (!FORCED_REASON) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          version,
+          codeHash,
+          gate: gate.reason,
+          fix: `node scripts/e2e-panel.mjs --record   # then publish again`,
+          override: `node scripts/publish.mjs --force "<why>" "<notes>"`,
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+  console.error(`WARNING: publishing without a verification record (${gate.reason}); override reason: ${FORCED_REASON}`);
+}
+const verification = gate.ok ? { codeHash, at: readVerification(ROOT, version)?.at ?? null } : { codeHash, overridden: FORCED_REASON };
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "spark-dash-publish-"));
 
 try {
@@ -149,6 +183,7 @@ if bad:
       {
         ok,
         version,
+        verification,
         checks,
         tgz: { url: `${BASE}/${channel.tgz}`, sha256: tgzSha, size: tgzBytes.length },
         zip: { url: `${BASE}/${windows.zip}`, sha256: zipSha, size: zipBytes.length },

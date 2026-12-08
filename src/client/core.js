@@ -14,7 +14,9 @@ export const useState = (...args) => React.useState(...args);
 export const useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
 
 
-export const BUNDLE = '0.48.0';
+// Injected by scripts/build-client.mjs from package.json; the literal is only a
+// fallback for running the sources unbundled.
+export const BUNDLE = typeof __BUNDLE_VERSION__ === 'string' ? __BUNDLE_VERSION__ : '0.0.0-dev';
 
 export const fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => (vars[key] ?? ''));
 export const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
@@ -49,6 +51,22 @@ export const bigNumber = (value) => {
   if (n >= 1e4) return `${(n / 1e4).toFixed(0)} 万`;
   return String(Math.round(n));
 };
+
+/**
+ * Read an optional Cordis service from a slot callback.
+ *
+ * The client context is a strict proxy: a property the plugin did not declare in
+ * `inject` THROWS (`cannot get property "x" without inject`) instead of reading as
+ * undefined. A bare `ctx.uiWorkspace` inside a slot render therefore takes the
+ * whole panel down, so an optional service is always probed behind try/catch.
+ */
+export function optionalService(ctx, name) {
+  try {
+    return ctx?.[name] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export async function api(path, options) {
   const res = await fetch(path, { headers: { Accept: 'application/json' }, ...(options ?? {}) });

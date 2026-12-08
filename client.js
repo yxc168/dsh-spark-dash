@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.48.0";
+  var BUNDLE = true ? "0.48.4" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -37,6 +37,13 @@
     if (n >= 1e4) return `${(n / 1e4).toFixed(0)} \u4E07`;
     return String(Math.round(n));
   };
+  function optionalService(ctx, name) {
+    try {
+      return ctx?.[name] ?? null;
+    } catch {
+      return null;
+    }
+  }
   async function api(path, options) {
     const res = await fetch(path, { headers: { Accept: "application/json" }, ...options ?? {} });
     const json = await res.json().catch(() => null);
@@ -7747,7 +7754,7 @@ ${item.content}`);
             "shell.overlay",
             () => ctx.slots.register(
               { name: "shell.overlay", id: "spark-dash-panel", order: 40 },
-              (props) => h(PanelBoundary, { t: t2 }, h(SparkPage, { ...props, t: t2, uiWorkspace: ctx.uiWorkspace }))
+              (props) => h(PanelBoundary, { t: t2 }, h(SparkPage, { ...props, t: t2, uiWorkspace: optionalService(ctx, "uiWorkspace") }))
             )
           );
           ctx.slots.inject(

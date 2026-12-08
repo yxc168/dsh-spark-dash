@@ -118,7 +118,18 @@ function fakeCtx() {
       bind: () => (key) => key,
     },
   };
-  return { ctx, registered, injected };
+  // Cordis' client context is a strict proxy: a service the plugin did not
+  // declare in `inject` THROWS on read instead of reading as undefined. A plain
+  // object here is why 0.48.0's bare `ctx.uiWorkspace` passed every test and
+  // still blanked the panel in the app - the fake context was more forgiving.
+  const strict = new Proxy(ctx, {
+    get(target, prop, receiver) {
+      if (Reflect.has(target, prop)) return Reflect.get(target, prop, receiver);
+      if (typeof prop === "symbol" || prop === "then" || prop === "toJSON") return undefined;
+      throw new Error(`cannot get property "${String(prop)}" without inject`);
+    },
+  });
+  return { ctx: strict, registered, injected };
 }
 
 test("the client module declares its id, dependencies and two seat registrations", async () => {
@@ -185,6 +196,21 @@ test("the sidebar trigger renders closed and open", async () => {
   assert.ok(rail, "narrow rail still renders the icon");
 });
 
+test("the fake context throws for a service outside inject, exactly like cordis", async () => {
+  const { ctx } = fakeCtx();
+  assert.throws(() => ctx.uiWorkspace, /cannot get property "uiWorkspace" without inject/);
+});
+
+test("the page renders without uiWorkspace instead of blanking the panel", async () => {
+  // 0.48.0 read ctx.uiWorkspace directly inside the overlay slot render. Cordis
+  // threw, the slot render died, and the panel never appeared on macOS or
+  // Windows. The optional service must stay optional.
+  const opened = await applyWith(openStub(true));
+  const page = opened.find((entry) => entry.options.id === "spark-dash-panel");
+  const tree = render(page.component({ t: (key) => key }));
+  assert.ok(tree, "the panel still renders when the host has no uiWorkspace service");
+});
+
 test("a closed page renders nothing, an open one starts at the account gate", async () => {
   // `useSyncExternalStore` is the open flag: false = closed, true = open.
   const closed = await applyWith(openStub(false));
@@ -199,6 +225,14 @@ test("a closed page renders nothing, an open one starts at the account gate", as
   // not the data tabs: a colleague must be able to register without hunting
   assert.ok(!text.includes("tabOverview"), "the data tabs must wait for an account");
   assert.ok(text.includes("signIn") || text.includes("signUp"), "the gate is the first screen");
+});
+
+test("the page reports the package version, not a stale constant", async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8"));
+  const registered = await applyWith(React);
+  const probe = registered.find((entry) => /^spark-dash-probe-/.test(entry.options.id));
+  assert.ok(probe, "the version probe occupant is registered");
+  assert.equal(probe.options.id, `spark-dash-probe-${pkg.version}`, "the bundle carries the built package version");
 });
 
 test("the permission table says what a member may see, and admin implies member", async () => {

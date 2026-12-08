@@ -4,7 +4,7 @@
  * Source lives in this directory; `scripts/build-client.mjs` bundles it into
  * the single `client.js` the harness evaluates.
  */
-import { setReact, BUNDLE, fill, h } from './core.js';
+import { setReact, BUNDLE, fill, h, optionalService } from './core.js';
 import { DICT } from './i18n.js';
 import { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, ensurePanelCss, sectionEl, S, PanelBoundary } from './ui.js';
 import {
@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
         );
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: 'spark-dash-panel', order: 40 }, (props) =>
-            h(PanelBoundary, { t }, h(SparkPage, { ...props, t, uiWorkspace: ctx.uiWorkspace }))
+            h(PanelBoundary, { t }, h(SparkPage, { ...props, t, uiWorkspace: optionalService(ctx, 'uiWorkspace') }))
           )
         );
         // Diagnostic occupant: renders nothing, but its id carries the bundle
