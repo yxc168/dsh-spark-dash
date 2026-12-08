@@ -208,8 +208,8 @@ test("the permission table says what a member may see, and admin implies member"
   // REQ-004: the sites stopped being a tab and became cards on the overview,
   // where a colleague actually needs them once a day.
   assert.doesNotMatch(source, /'tab\.sites'/, "there is no site tab to permit");
-  assert.match(source, /'card\.sites': \['member', 'admin'\]/, "the site cards are a card-level permission now");
-  assert.match(source, /export function SitesSection/, "the site cards render as their own block");
+  assert.match(source, /'tab\.projects': \['member', 'admin'\]/, "REQ-023: sites unified into Projects tab");
+  assert.match(source, /export const PROJECTS = \{/, "the Projects tab module is present");
   assert.match(source, /const memberView = gw\?\.mode === 'member' \|\| previewMember/, "member view covers the real role and the dev preview");
   assert.match(source, /roles: memberView \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
   assert.match(source, /caps: previewMember \? null/, "a preview ignores the owner's group capabilities");
@@ -727,9 +727,10 @@ test("every tab renders from store data with clean values", async () => {
  */
 test("each tab body lives in tabs/ and the page only assembles them", () => {
   const files = allTabs();
-  for (const id of ["overview", "todos", "projects", "users", "models", "services", "agents", "bench", "account", "sites"]) {
+  for (const id of ["overview", "todos", "projects", "users", "models", "services", "agents", "bench", "account"]) {
     assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
   }
+  assert.ok(!files.includes("sites.js"), "REQ-026: dead tabs/sites.js is removed");
   const root = path.join(import.meta.dirname, "..", "src", "client");
   const panel = fs.readFileSync(path.join(root, "panel.js"), "utf8");
   assert.ok(panel.split("\n").length < 900, "panel.js is the shell, not the tab bodies");

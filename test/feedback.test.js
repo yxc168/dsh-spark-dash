@@ -16,7 +16,12 @@ test("the panel collects a diagnostic report and offers it in the UI", async () 
   const host = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
   assert.match(host, /pluginVersion: deps\.version/, "the host adds its version");
   assert.match(host, /gatewayCall\("\/v1\/feedback"/, "and forwards it to the gateway");
-  const gateway = fs.readFileSync(path.join(import.meta.dirname, "..", "gateway", "gateway.py"), "utf8");
+  const gwDir = path.join(import.meta.dirname, "..", "gateway");
+  const gateway = fs
+    .readdirSync(gwDir)
+    .filter((f) => f.endsWith(".py"))
+    .map((f) => fs.readFileSync(path.join(gwDir, f), "utf8"))
+    .join("\n");
   assert.match(gateway, /redacted-hex/, "the gateway redacts long hex strings");
   assert.match(gateway, /token\|password\|secret/, "and drops credential-like keys");
 });
