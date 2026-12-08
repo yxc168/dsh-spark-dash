@@ -123,9 +123,9 @@ test("a write to an unreachable endpoint is refused and touches no file", async 
 test("both write entry points probe before they write", () => {
   const root = path.join(import.meta.dirname, "..");
   const index = fs.readFileSync(path.join(root, "index.js"), "utf8");
-  const panel = fs.readFileSync(path.join(root, "lib", "panelApi.js"), "utf8");
-  for (const [name, source] of [["index.js", index], ["panelApi.js", panel]]) {
-    assert.match(source, /import \{[^}]*probeChatEndpoint[^}]*\} from "\.\/(lib\/)?manage\.js";/, `${name} imports the probe`);
+  const sparkRoute = fs.readFileSync(path.join(root, "lib", "routes", "spark.js"), "utf8");
+  for (const [name, source] of [["index.js", index], ["lib/routes/spark.js", sparkRoute]]) {
+    assert.match(source, /import \{[^}]*probeChatEndpoint[^}]*\} from "\.\.?\/(lib\/)?manage\.js";/, `${name} imports the probe`);
     const probeAt = source.indexOf("probeChatEndpoint(");
     const writeAt = source.indexOf("writeAgents({");
     assert.ok(probeAt >= 0 && writeAt >= 0 && probeAt < writeAt, `${name} probes before writeAgents`);

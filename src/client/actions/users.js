@@ -1,0 +1,159 @@
+import { api } from '../core.js';
+import { store } from '../state.js';
+import { hostChoice, message, post, query, resolvedHost, t as translate } from './shared.js';
+import { actions } from '../actions.js';
+
+export const usersActions = {
+  /** REQ-011 / REQ-028: single-roundtrip admin aggregate for Users workbench. */
+  async loadUsersOverview() {
+    try {
+      const res = await api('/spark-dash/api/users/overview');
+      if (res?.ok) {
+        store.set('accounts', { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
+        store.set('groups', { rows: res.groups ?? [], catalog: res.capabilities ?? [] });
+        store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+        store.set('feedback', { list: res.feedback ?? [] });
+        return res;
+      }
+    } catch {
+      /* fall back to individual endpoints */
+    }
+    await Promise.all([
+      actions.loadAccounts(),
+      actions.loadGroups(),
+      actions.loadAdminProjects(),
+      actions.loadFeedback(),
+    ]);
+    return null;
+  },
+
+  setAdminForm(patch) {
+    store.set('accounts', { form: { ...store.get('accounts').form, ...patch } });
+  },
+
+  async loadAccounts() {
+    const call = (op, args = {}) => post('/spark-dash/api/admin', { op, args });
+    const [acc, ses] = await Promise.all([call('accounts', { action: 'list' }), call('sessions', { action: 'list' })]);
+    store.set('accounts', { rows: acc.accounts ?? [], sessions: ses.sessions ?? [] });
+    if (!acc.ok && acc.error) store.set('accounts', { note: { tone: 'bad', text: acc.error } });
+  },
+
+  async accountAct(op, args) {
+    store.set('accounts', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', { op, args });
+      if (!res.ok) store.set('accounts', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else if (args.action === 'create') {
+        store.set('accounts', { note: { tone: 'ok', text: `邀请码 ${res.code}（${res.expiresInHours} 小时内有效）` } });
+      }
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('accounts', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  /**
+   * Capability groups (REQ-003). The gateway stores them and decides with them;
+   * this panel only edits the list and shows who is in what.
+   */
+  async loadGroups() {
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'list' } });
+      if (res.ok) store.set('groups', { rows: res.groups ?? [], catalog: res.catalog ?? [] });
+      else store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  setGroupForm(patch) {
+    store.set('groups', { form: { ...store.get('groups').form, ...patch } });
+  },
+
+  toggleGroupCap(cap) {
+    const form = store.get('groups').form;
+    const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
+    store.set('groups', { form: { ...form, caps } });
+  },
+
+  editGroup(group) {
+    store.set('groups', { form: { id: group.id, name: group.name, caps: [...(group.caps ?? [])] }, note: null });
+  },
+
+  async saveGroup() {
+    const form = store.get('groups').form;
+    store.set('groups', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'groups',
+        args: { action: 'save', id: form.id, name: form.name, caps: form.caps },
+      });
+      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('groups', { rows: res.groups ?? [], form: { id: '', name: '', caps: [] } });
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async deleteGroup(id) {
+    store.set('groups', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'delete', id } });
+      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      else store.set('groups', { rows: res.groups ?? [] });
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  /** Clicking one chip on an account toggles that group: no dialog, no form. */
+  async toggleMemberGroup(username, groupId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    const current = Array.isArray(row?.groups) ? row.groups : [];
+    const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'assign', username, groups: next } });
+      if (!res.ok) {
+        store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+        return;
+      }
+      store.set('groups', { rows: res.groups ?? [] });
+      // The accounts table shows each row's groups, so it has to be re-read.
+      await actions.loadAccounts();
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async toggleMemberProject(username, projectId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
+    const pid = Number(projectId);
+    const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'projects',
+        args: { action: 'assign-member', username, project_ids: next },
+      });
+      if (!res?.ok) {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+      await actions.loadAccounts();
+      void actions.loadProjects();
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async loadFeedback() {
+    try {
+      const res = await api('/spark-dash/api/feedback/list');
+      store.set('feedback', { list: res.ok ? res.reports ?? [] : [] });
+    } catch {
+      store.set('feedback', { list: [] });
+    }
+  },
+};

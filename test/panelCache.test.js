@@ -64,8 +64,12 @@ test("the cache never grows without bound", async () => {
 test("the panel defines the scan cache it calls", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const file = path.join(import.meta.dirname, "..", "lib", "panelApi.js");
-  const source = fs.readFileSync(file, "utf8");
+  const libDir = path.join(import.meta.dirname, "..", "lib");
+  const routesDir = path.join(libDir, "routes");
+  const source = [
+    fs.readFileSync(path.join(libDir, "panelApi.js"), "utf8"),
+    ...fs.readdirSync(routesDir).filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync(path.join(routesDir, f), "utf8")),
+  ].join("\n");
   const calls = source.match(/\bcached\(/g) ?? [];
   assert.ok(calls.length > 0, "the scan cache should be in use");
   assert.match(source, /createScanCache\(/, "the helper it calls must exist");
@@ -140,9 +144,9 @@ test("a different host never reads the previous host's snapshot", async () => {
 test("every helper the panel imports is actually imported", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
-  assert.match(source, /await sshExec\(/, "the ssh fallback is used");
-  assert.match(source, /import \{[^}]*sshExec[^}]*\} from "\.\/spark\.js"/, "and must be imported");
+  const ctxSource = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "routes", "context.js"), "utf8");
+  assert.match(ctxSource, /await sshExec\(/, "the ssh fallback is used");
+  assert.match(ctxSource, /import \{[^}]*sshExec[^}]*\} from "\.\.\/spark\.js"/, "and must be imported");
 });
 
 /**
@@ -153,8 +157,8 @@ test("every helper the panel imports is actually imported", async () => {
 test("the panel imports every helper it calls from agents.js", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const source = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
+  const ctxSource = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "routes", "context.js"), "utf8");
   for (const name of ["inspectAgents", "writeAgents", "agentPaths"]) {
-    assert.match(source, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./agents\\.js"`), `${name} must be imported`);
+    assert.match(ctxSource, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\.\\./agents\\.js"`), `${name} must be imported`);
   }
 });

@@ -13,7 +13,11 @@ test("the panel collects a diagnostic report and offers it in the UI", async () 
   assert.match(client, /api\/feedback/, "the client posts to the feedback route");
   assert.match(client, /navigator\.userAgent/, "it reports the platform once");
   assert.match(client, /agentResult/, "and the last agent write result");
-  const host = fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8");
+  const routesDir = path.join(import.meta.dirname, "..", "lib", "routes");
+  const host = [
+    fs.readFileSync(path.join(import.meta.dirname, "..", "lib", "panelApi.js"), "utf8"),
+    ...fs.readdirSync(routesDir).filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync(path.join(routesDir, f), "utf8")),
+  ].join("\n");
   assert.match(host, /pluginVersion: deps\.version/, "the host adds its version");
   assert.match(host, /gatewayCall\("\/v1\/feedback"/, "and forwards it to the gateway");
   const gwDir = path.join(import.meta.dirname, "..", "gateway");

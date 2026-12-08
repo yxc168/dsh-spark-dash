@@ -39,6 +39,8 @@ test("every route the panel needs is registered exactly once", async () => {
   try {
     const paths = routes.map((route) => route.path);
     const expected = [
+      "/spark-dash/api/overview",
+      "/spark-dash/api/users/overview",
       "/spark-dash/api/status",
       "/spark-dash/api/agents",
       "/spark-dash/api/capabilities",
@@ -62,6 +64,8 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/gateway/op",
       "/spark-dash/api/gateway/admin",
       // REQ-005: the company site cards, one list on the gateway.
+      "/spark-dash/api/overview",
+      "/spark-dash/api/users/overview",
       "/spark-dash/api/sites",
       // REQ-015 / REQ-022: team todos, attachments & active member directory.
       "/spark-dash/api/todos",
@@ -105,6 +109,8 @@ test("the routes that must exist for the new requirements are all there", async 
     // REQ-005 site list; REQ-003 groups travel through the admin op, so the admin
     // route and the auth route (which now carries capabilities) must both exist.
     for (const route of [
+      "/spark-dash/api/overview",
+      "/spark-dash/api/users/overview",
       "/spark-dash/api/sites",
       "/spark-dash/api/admin",
       "/spark-dash/api/auth",
@@ -117,6 +123,138 @@ test("the routes that must exist for the new requirements are all there", async 
     ]) {
       assert.ok(paths.includes(route), `${route} exists`);
     }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+function mockRes() {
+  return {
+    status: 0,
+    headers: {},
+    body: "",
+    writeHead(status, headers) {
+      this.status = status;
+      this.headers = headers || {};
+    },
+    end(chunk) {
+      this.body = String(chunk ?? "");
+    },
+    json() {
+      return JSON.parse(this.body || "{}");
+    },
+  };
+}
+
+test("REQ-011: panelApi.js <= 250 lines, routes/* & client actions/* are modularized <= 400 lines", () => {
+  const repo = path.join(import.meta.dirname, "..");
+  const panelApiLines = fs.readFileSync(path.join(repo, "lib", "panelApi.js"), "utf8").split("\n").length;
+  assert.ok(panelApiLines <= 250, `lib/panelApi.js should be <= 250 lines (got ${panelApiLines})`);
+
+  const routeFiles = fs.readdirSync(path.join(repo, "lib", "routes")).filter((f) => f.endsWith(".js"));
+  for (const name of ["context.js", "spark.js", "auth.js", "todos.js", "projects.js", "users.js", "plugin.js"]) {
+    assert.ok(routeFiles.includes(name), `lib/routes/${name} exists`);
+  }
+
+  const actionsDir = path.join(repo, "src", "client", "actions");
+  const actionFiles = fs.readdirSync(actionsDir).filter((f) => f.endsWith(".js"));
+  for (const name of ["shared.js", "spark.js", "auth.js", "users.js", "projects.js", "todos.js"]) {
+    assert.ok(actionFiles.includes(name), `src/client/actions/${name} exists`);
+  }
+  for (const f of actionFiles) {
+    const n = fs.readFileSync(path.join(actionsDir, f), "utf8").split("\n").length;
+    assert.ok(n <= 400, `src/client/actions/${f} should be <= 400 lines (got ${n})`);
+  }
+});
+
+test("REQ-011: /api/overview prunes dashboard for member & isolates partial failures; /api/users/overview aggregates & tolerates partial error", async () => {
+  const { createPanelApi } = await import("../lib/panelApi.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-agg-"));
+  try {
+    let dashboardCalls = 0;
+    const routes = [];
+    const register = createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({}),
+        discoverEndpoint: async () => null,
+        version: "0.46.0",
+        gatewayConfig: () => ({ mode: "member", admin: false, baseURL: "https://gw.test" }),
+        sessionInfo: () => ({ username: "alice", role: "member", expiresAt: 9999999999, capabilities: ["tab.overview"] }),
+        whoami: async () => ({ capabilities: ["tab.overview", "tab.todos"], groups: ["member"] }),
+        readOp: async (op) => {
+          if (op === "dashboard") {
+            dashboardCalls += 1;
+            return { ok: true };
+          }
+          if (op === "usage") throw new Error("usage down");
+          return { ok: true, models: [] };
+        },
+        adminCall: async (op) => {
+          if (op === "feedback") throw new Error("feedback unavailable");
+          if (op === "accounts") return { ok: true, accounts: [{ username: "alice", role: "member", status: "active" }] };
+          if (op === "sessions") return { ok: true, sessions: [] };
+          if (op === "groups") return { ok: true, groups: [{ id: "member", name: "成员", caps: [] }], capabilities: ["tab.overview"] };
+          if (op === "projects") return { ok: true, orgs: [{ id: 1, name: "默认组织" }], projects: [{ id: 1, name: "松鼠合肥" }] };
+          return { ok: true };
+        },
+      },
+    });
+    register({ register: (e) => { routes.push(e); return () => {}; } });
+
+    const overview = routes.find((r) => r.path === "/spark-dash/api/overview");
+    const res1 = mockRes();
+    await overview.handler({ method: "GET", url: "/spark-dash/api/overview" }, res1);
+    assert.equal(res1.status, 200);
+    const body1 = res1.json();
+    assert.equal(body1.ok, true);
+    assert.equal(body1.canMetrics, false, "member without view.overview.metrics cannot load machine dashboard");
+    assert.equal(body1.dashboard, null, "dashboard pruned for member");
+    assert.equal(dashboardCalls, 0, "dashboard never requested for member");
+    assert.equal(body1.usage.ok, false, "partial downstream failure isolated instead of failing overview");
+    assert.equal(body1.auth.session.username, "alice");
+
+    // Member calling /api/users/overview gets hard 403
+    const usersOverview = routes.find((r) => r.path === "/spark-dash/api/users/overview");
+    const res2 = mockRes();
+    await usersOverview.handler({ method: "GET", url: "/spark-dash/api/users/overview" }, res2);
+    assert.equal(res2.status, 403, "member is refused /api/users/overview");
+
+    // Admin calling /api/users/overview aggregates all slices and tolerates partial feedback error
+    const adminRoutes = [];
+    createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({}),
+        discoverEndpoint: async () => null,
+        version: "0.46.0",
+        gatewayConfig: () => ({ mode: "admin", admin: true, baseURL: "https://gw.test" }),
+        sessionInfo: () => ({ username: "owner", role: "admin", expiresAt: 9999999999 }),
+        adminCall: async (op) => {
+          if (op === "feedback") throw new Error("feedback unavailable");
+          if (op === "accounts") return { ok: true, accounts: [{ username: "alice", role: "member", status: "active" }] };
+          if (op === "sessions") return { ok: true, sessions: [{ account: "alice", deviceId: "d1" }] };
+          if (op === "groups") return { ok: true, groups: [{ id: "member", name: "成员", caps: [] }], capabilities: ["tab.overview"] };
+          if (op === "projects") return { ok: true, orgs: [{ id: 1, name: "默认组织" }], projects: [{ id: 1, name: "松鼠合肥" }] };
+          return { ok: true };
+        },
+      },
+    })({ register: (e) => { adminRoutes.push(e); return () => {}; } });
+
+    const adminUsersOverview = adminRoutes.find((r) => r.path === "/spark-dash/api/users/overview");
+    const res3 = mockRes();
+    await adminUsersOverview.handler({ method: "GET", url: "/spark-dash/api/users/overview" }, res3);
+    assert.equal(res3.status, 200);
+    const body3 = res3.json();
+    assert.equal(body3.ok, true);
+    assert.equal(body3.accounts.length, 1);
+    assert.equal(body3.sessions.length, 1);
+    assert.equal(body3.projects.length, 1);
+    assert.ok(body3.partialErrors.feedback, "records partial failure cleanly without crashing aggregate");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

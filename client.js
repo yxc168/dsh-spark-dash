@@ -10,10 +10,10 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.45.0";
+  var BUNDLE = "0.46.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
-  var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
+  var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
   var isOpen = false;
   var listeners = /* @__PURE__ */ new Set();
   var notify = () => listeners.forEach((fn) => fn());
@@ -1130,7 +1130,7 @@
       h("span", { style: S.dim }, String(stage.detail ?? "").slice(0, max))
     )
   );
-  function PanelBoundary({ children, t }) {
+  function PanelBoundary({ children, t: t2 }) {
     const Component = getReact()?.Component;
     if (!Component) return children;
     class Boundary extends Component {
@@ -1160,7 +1160,7 @@
                 font: "12px/1.5 ui-monospace, Menlo, monospace"
               }
             },
-            `${t ? t("error") : "Error"}: ${String(this.state.error?.message ?? this.state.error)}`
+            `${t2 ? t2("error") : "Error"}: ${String(this.state.error?.message ?? this.state.error)}`
           );
         }
         return this.props.children;
@@ -1329,8 +1329,8 @@
       ) : null
     });
   }
-  function DashboardPanel({ data, error, t }) {
-    if (!data) return h("div", { style: S.dim }, error ? `${t("error")}: ${error}` : t("loading"));
+  function DashboardPanel({ data, error, t: t2 }) {
+    if (!data) return h("div", { style: S.dim }, error ? `${t2("error")}: ${error}` : t2("loading"));
     const gpu = data.gpu ?? {};
     const mem = data.memory ?? {};
     const energy = data.energy ?? {};
@@ -1339,38 +1339,38 @@
     const gb2 = (mb) => typeof mb === "number" ? Math.round(mb / 1024 * 10) / 10 : null;
     const decode = llm.decodeActive ? llm.generationTps : llm.perStreamTps ?? llm.generationTps;
     const running = llm.requestsRunning ?? llm.slotsActive;
-    const decodeSub = llm.decodeActive ? running > 0 ? `${t("decoding")} \xB7 ${t("aggregate")} ${running} ${t("streams")}` : t("decoding") : t("idleCeiling");
+    const decodeSub = llm.decodeActive ? running > 0 ? `${t2("decoding")} \xB7 ${t2("aggregate")} ${running} ${t2("streams")}` : t2("decoding") : t2("idleCeiling");
     const tiles = [
-      { label: t("decodeRate"), value: decode ?? "\u2014", unit: "tok/s", sub: decodeSub, tone: llm.decodeActive ? C.okc : void 0 },
-      { label: t("gpuUsage"), value: gpu.usagePct ?? "\u2014", unit: "%", percentage: gpu.usagePct, sub: gpu.throttle ? `${t("throttleWarn")}: ${gpu.throttle}` : void 0 },
-      { label: t("gpuTemp"), value: gpu.temperatureC ?? "\u2014", unit: "\xB0C", tone: gpu.temperatureC >= 85 ? C.bad : void 0, sub: data.cpu?.temperatureC != null ? `CPU ${data.cpu.temperatureC} \xB0C` : void 0 },
-      { label: t("powerNow"), value: gpu.powerW ?? "\u2014", unit: "W", sub: gpu.systemPowerW != null ? `${t("systemDraw")} ${gpu.systemPowerW} W` : void 0 },
+      { label: t2("decodeRate"), value: decode ?? "\u2014", unit: "tok/s", sub: decodeSub, tone: llm.decodeActive ? C.okc : void 0 },
+      { label: t2("gpuUsage"), value: gpu.usagePct ?? "\u2014", unit: "%", percentage: gpu.usagePct, sub: gpu.throttle ? `${t2("throttleWarn")}: ${gpu.throttle}` : void 0 },
+      { label: t2("gpuTemp"), value: gpu.temperatureC ?? "\u2014", unit: "\xB0C", tone: gpu.temperatureC >= 85 ? C.bad : void 0, sub: data.cpu?.temperatureC != null ? `CPU ${data.cpu.temperatureC} \xB0C` : void 0 },
+      { label: t2("powerNow"), value: gpu.powerW ?? "\u2014", unit: "W", sub: gpu.systemPowerW != null ? `${t2("systemDraw")} ${gpu.systemPowerW} W` : void 0 },
       {
-        label: t("energy24h"),
+        label: t2("energy24h"),
         value: energy.kwh24h != null ? energy.kwh24h.toFixed(2) : "\u2014",
         unit: "kWh",
         sub: [
           energy.watts30s != null ? `${Math.round(energy.watts30s)} W \xB7 30s` : null,
-          energy.kwh31d != null ? `${t("energy31d")} ${energy.kwh31d.toFixed(1)} kWh` : null,
-          energy.estimated ? t("estimated") : null
+          energy.kwh31d != null ? `${t2("energy31d")} ${energy.kwh31d.toFixed(1)} kWh` : null,
+          energy.estimated ? t2("estimated") : null
         ].filter(Boolean).join(" \xB7 ")
       },
       {
-        label: t("memUsage"),
+        label: t2("memUsage"),
         value: mem.percentage ?? "\u2014",
         unit: "%",
         percentage: mem.percentage,
-        sub: `${gb2(mem.usedMb) ?? "\u2014"} / ${gb2(mem.totalMb) ?? "\u2014"} GB${mem.oomRisk ? ` \xB7 ${t("oomRisk")} ${mem.oomRisk}` : ""}`
+        sub: `${gb2(mem.usedMb) ?? "\u2014"} / ${gb2(mem.totalMb) ?? "\u2014"} GB${mem.oomRisk ? ` \xB7 ${t2("oomRisk")} ${mem.oomRisk}` : ""}`
       },
       {
-        label: t("diskUsage"),
+        label: t2("diskUsage"),
         value: disk.percentage ?? "\u2014",
         unit: "%",
         percentage: disk.percentage,
         sub: `${disk.usedGb ?? "\u2014"} / ${disk.totalGb ?? "\u2014"} GB`
       },
       {
-        label: t("ctxWindow"),
+        label: t2("ctxWindow"),
         value: llm.contextLength ? Math.round(llm.contextLength / 1024) : "\u2014",
         unit: "K",
         sub: llm.modelId ?? "\u2014"
@@ -1388,19 +1388,19 @@
         "div",
         { style: { marginTop: 10 } },
         kvRows([
-          [t("queueSlots"), `${llm.slotsActive ?? "\u2014"} / ${llm.slotsTotal ?? "\u2014"}${llm.requestsWaiting != null ? ` \xB7 ${llm.queued} ${llm.requestsWaiting}` : ""}`],
-          [t("ttft"), llm.ttftSeconds != null ? `${llm.ttftSeconds.toFixed(2)} s` : null],
-          [t("ttftP95"), llm.ttftP95Seconds != null ? `${llm.ttftP95Seconds.toFixed(1)} s` : null],
-          [t("tokensOut"), llm.totalOutputTokens != null ? llm.totalOutputTokens.toLocaleString() : null],
-          [t("tokensIn"), llm.totalPromptTokens != null ? llm.totalPromptTokens.toLocaleString() : null],
-          [t("perTokenEnergy"), energy.whPerOutputToken24h != null ? `${(energy.whPerOutputToken24h * 1e3).toFixed(2)} mWh/token` : null],
+          [t2("queueSlots"), `${llm.slotsActive ?? "\u2014"} / ${llm.slotsTotal ?? "\u2014"}${llm.requestsWaiting != null ? ` \xB7 ${llm.queued} ${llm.requestsWaiting}` : ""}`],
+          [t2("ttft"), llm.ttftSeconds != null ? `${llm.ttftSeconds.toFixed(2)} s` : null],
+          [t2("ttftP95"), llm.ttftP95Seconds != null ? `${llm.ttftP95Seconds.toFixed(1)} s` : null],
+          [t2("tokensOut"), llm.totalOutputTokens != null ? llm.totalOutputTokens.toLocaleString() : null],
+          [t2("tokensIn"), llm.totalPromptTokens != null ? llm.totalPromptTokens.toLocaleString() : null],
+          [t2("perTokenEnergy"), energy.whPerOutputToken24h != null ? `${(energy.whPerOutputToken24h * 1e3).toFixed(2)} mWh/token` : null],
           ["engine", llm.engineVersion ?? null]
         ])
       ),
       (data.containers ?? []).length > 0 ? h(
         "div",
         { style: { marginTop: 10 } },
-        h("div", { style: S.h }, t("perContainer")),
+        h("div", { style: S.h }, t2("perContainer")),
         h(
           "table",
           { style: S.table },
@@ -1418,31 +1418,31 @@
           )
         )
       ) : null,
-      h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, data.source === "sparkdash" ? t("sourceSparkdash") : t("sourceHost"))
+      h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, data.source === "sparkdash" ? t2("sourceSparkdash") : t2("sourceHost"))
     );
   }
-  function CapBadges({ modalities, t }) {
+  function CapBadges({ modalities, t: t2 }) {
     if (!modalities) return null;
-    const order = [["image", t("capImage")], ["video", t("capVideo")], ["audio", t("capAudio")], ["pdf", t("capPdf")]];
+    const order = [["image", t2("capImage")], ["video", t2("capVideo")], ["audio", t2("capAudio")], ["pdf", t2("capPdf")]];
     const on = order.filter(([key]) => modalities[key]);
     return h(
       "span",
       { style: { display: "inline-flex", gap: 4, marginLeft: 6, flexWrap: "wrap" } },
-      h("span", { style: S.pill(C.dim) }, t("capText")),
+      h("span", { style: S.pill(C.dim) }, t2("capText")),
       ...on.map(([key, label]) => h("span", { key, style: S.pill(C.brand) }, label))
     );
   }
-  function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, delAsk, onDelete, capsOf, onUpdate, updateBusy }) {
+  function ModelRows({ models, t: t2, switchAsk, setSwitchAsk, busy, onSwitch, delAsk, onDelete, capsOf, onUpdate, updateBusy }) {
     return h(
       "table",
       { style: S.table },
-      h("thead", null, h("tr", null, [t("model"), t("portHint"), t("context"), t("weights"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+      h("thead", null, h("tr", null, [t2("model"), t2("portHint"), t2("context"), t2("weights"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
       h(
         "tbody",
         null,
         models.map((model) => {
           const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
-          const label = model.running ? t("modelRunning") : model.ready ? t("modelReady") : t("modelBlocked");
+          const label = model.running ? t2("modelRunning") : model.ready ? t2("modelReady") : t2("modelBlocked");
           const caps = capsOf ? capsOf(model) : null;
           return h(
             "tr",
@@ -1450,7 +1450,7 @@
             h(
               "td",
               { style: S.td },
-              h("div", { style: S.mono }, model.servedModelName || model.id, caps ? h(CapBadges, { modalities: caps, t }) : null),
+              h("div", { style: S.mono }, model.servedModelName || model.id, caps ? h(CapBadges, { modalities: caps, t: t2 }) : null),
               h(
                 "div",
                 { style: { ...S.dim, fontSize: 11 } },
@@ -1472,7 +1472,7 @@
                   disabled: busy,
                   onClick: () => switchAsk === model.id ? void onSwitch(model) : setSwitchAsk(model.id)
                 },
-                switchAsk === model.id ? t("switchAsk") : t("switch")
+                switchAsk === model.id ? t2("switchAsk") : t2("switch")
               ) : null,
               h(
                 "button",
@@ -1482,7 +1482,7 @@
                   disabled: busy,
                   onClick: () => void onUpdate(model, false)
                 },
-                updateBusy === model.id ? t("updateRunning") : t("update")
+                updateBusy === model.id ? t2("updateRunning") : t2("update")
               ),
               h(
                 "button",
@@ -1492,7 +1492,7 @@
                   disabled: busy,
                   onClick: () => void onDelete(model)
                 },
-                delAsk === model.id ? t("removeAsk") : t("remove")
+                delAsk === model.id ? t2("removeAsk") : t2("remove")
               )
             )
           );
@@ -1501,7 +1501,7 @@
     );
   }
   function PasswordField(props) {
-    const t = props?.t ?? ((key) => key);
+    const t2 = props?.t ?? ((key) => key);
     const styles = props?.styles ?? S;
     const [visible, setVisible] = useState(false);
     return h(
@@ -1529,9 +1529,9 @@
               event.preventDefault();
               setVisible(!visible);
             },
-            title: visible ? t("hidePassword") : t("showPassword")
+            title: visible ? t2("hidePassword") : t2("showPassword")
           },
-          visible ? t("hidePassword") : t("showPassword")
+          visible ? t2("hidePassword") : t2("showPassword")
         )
       )
     );
@@ -1715,12 +1715,13 @@
   var store = createStore({ ...initialState, ui: { ...initialState.ui, preview: savedPreview() } });
   var useSlice = (name) => useSyncExternalStore(store.channel(name), () => store.get(name), () => store.get(name));
 
-  // src/client/actions.js
+  // src/client/actions/shared.js
   var translate = (key) => key;
   var setTranslator = (fn) => {
     translate = typeof fn === "function" ? fn : (key) => key;
   };
-  var post = (path, body) => api(path, {
+  var t = (key) => translate(key);
+  var post = (url, body) => api(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     ...body === void 0 ? null : { body: JSON.stringify(body) }
@@ -1729,27 +1730,9 @@
   var hostChoice = () => store.get("ui").hostChoice;
   var resolvedHost = () => store.get("status").row?.host?.alias ?? hostChoice() ?? void 0;
   var query = (host) => host ? `?host=${encodeURIComponent(host)}` : "";
-  var actions = {
-    /** The page's own navigation: tabs are store state, not local state. */
-    openTab(id) {
-      store.set("ui", { tab: id });
-    },
-    /**
-     * Dev preview: render the page with a member's permissions so the owner can
-     * check the colleague's view without logging out. Display only — requests
-     * still run with the owner's credentials, so the data stays real.
-     */
-    setPreview(role) {
-      const value = role === "member" ? "member" : null;
-      const currentTab = store.get("ui").tab;
-      const adminOnlyTabs = ["users", "models", "services", "bench"];
-      const nextTab = value === "member" && adminOnlyTabs.includes(currentTab) ? "overview" : currentTab;
-      store.set("ui", { preview: value, tab: nextTab });
-      try {
-        localStorage.setItem("spark-dash.preview", value ?? "");
-      } catch {
-      }
-    },
+
+  // src/client/actions/auth.js
+  var authActions = {
     setAuthForm(patch) {
       store.set("auth", { form: { ...store.get("auth").form, ...patch } });
     },
@@ -1759,165 +1742,12 @@
     setPwForm(patch) {
       store.set("accounts", { pwForm: { ...store.get("accounts").pwForm, ...patch } });
     },
-    setAdminForm(patch) {
-      store.set("accounts", { form: { ...store.get("accounts").form, ...patch } });
-    },
-    async loadStatus() {
-      store.set("status", { busy: true, error: null });
-      try {
-        let next = await api(`/spark-dash/api/status${query(hostChoice())}`);
-        if (!hostChoice() && !next.ok) {
-          for (const choice of (next.hosts ?? []).slice(0, 4)) {
-            if (choice.alias === next.host?.alias) continue;
-            const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
-            if (candidate?.ok || candidate?.reachable) {
-              next = candidate;
-              store.set("ui", { hostChoice: choice.alias });
-              break;
-            }
-          }
-        }
-        store.set("status", { row: next, busy: false });
-        if (next.endpoint) {
-          const form = store.get("agents").form;
-          store.set("agents", {
-            form: {
-              ...form,
-              baseURL: form.baseURL || next.endpoint.baseURL,
-              modelId: form.modelId || next.endpoint.model,
-              context: next.endpoint.contextLength || form.context
-            }
-          });
-        }
-      } catch (e) {
-        store.set("status", { busy: false, error: message(e) });
-      }
-    },
-    /** Capabilities cost an extra round trip, so they load with the tab that shows them. */
-    async loadCapabilities() {
-      if (store.get("agents").caps) return;
-      try {
-        const res = await post("/spark-dash/api/capabilities", { host: resolvedHost() });
-        if (res?.ok) store.set("agents", { caps: res });
-      } catch {
-      }
-    },
-    async loadDashboard() {
-      try {
-        const res = await api(`/spark-dash/api/dashboard${query(resolvedHost())}`);
-        if (res.ok) store.set("dashboard", { data: res, error: null });
-        else store.set("dashboard", { error: res.error ?? "cannot read the dashboard" });
-      } catch (e) {
-        store.set("dashboard", { error: message(e) });
-      }
-    },
-    async loadModels() {
-      store.set("models", { busy: true, error: null });
-      try {
-        const url = `/spark-dash/api/models${query(resolvedHost())}`;
-        const raw = await fetch(url, { headers: { Accept: "application/json" } });
-        const text = await raw.text();
-        let rows = 0;
-        try {
-          rows = (JSON.parse(text)?.models ?? []).length;
-        } catch {
-          rows = -1;
-        }
-        store.set("models", { debug: `${url} \u2192 HTTP ${raw.status} \xB7 rows: ${rows} \xB7 ${text.slice(0, 160)}` });
-        let res = null;
-        try {
-          res = JSON.parse(text);
-        } catch {
-          res = null;
-        }
-        if (!res) {
-          store.set("models", { rows: [], busy: false, error: "the server did not answer with JSON (see the line below)" });
-          return;
-        }
-        store.set("models", { rows: res.models ?? [], busy: false });
-        if (!res.ok && res.error) store.set("models", { error: res.error });
-      } catch (e) {
-        store.set("models", { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}` });
-      }
-    },
-    async switchModel(model) {
-      store.set("models", { switchAsk: null, switchJob: { state: "running", stages: [] }, error: null });
-      try {
-        const res = await post("/spark-dash/api/switch", { host: resolvedHost(), id: model.id, model });
-        if (res.job) store.set("models", { switchJob: res.job });
-        if (!res.ok && res.error) store.set("models", { error: res.error });
-      } catch (e) {
-        store.set("models", { error: message(e), switchJob: null });
-      }
-    },
-    async updateModel(model, restart) {
-      store.set("models", { updateJob: { state: "running", stages: [], modelId: model.id } });
-      try {
-        const res = await post("/spark-dash/api/update", { host: resolvedHost(), model, restart });
-        if (res.job) store.set("models", { updateJob: { ...res.job, modelId: model.id } });
-        if (!res.ok && res.error) store.set("models", { error: res.error });
-      } catch (e) {
-        store.set("models", { error: message(e), updateJob: null });
-      }
-    },
-    async askDelete(model) {
-      store.set("models", { delAsk: model.id, delPlan: null, delJob: null });
-      try {
-        const res = await post("/spark-dash/api/delete/plan", { host: resolvedHost(), model });
-        store.set("models", { delPlan: res });
-        if (!res.ok) store.set("models", { error: res.error ?? "cannot inspect this model" });
-      } catch (e) {
-        store.set("models", { error: message(e) });
-      }
-    },
-    async deleteModel(model) {
-      store.set("models", { delJob: { state: "running", stages: [] } });
-      try {
-        const res = await post("/spark-dash/api/delete", { host: resolvedHost(), model });
-        if (res.job) store.set("models", { delJob: res.job });
-        if (!res.ok && res.error) store.set("models", { error: res.error });
-      } catch (e) {
-        store.set("models", { error: message(e), delJob: null });
-      }
-    },
-    /** Follow a switch/update/delete job until it settles, then re-read what it changed. */
-    async pollSwitchJob(job) {
-      try {
-        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
-        store.set("models", { switchJob: res.job });
-        if (res.job?.state !== "running") {
-          await actions.loadStatus();
-          await actions.loadModels();
-        }
-      } catch {
-      }
-    },
-    async pollUpdateJob(job) {
-      try {
-        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
-        store.set("models", { updateJob: { ...res.job, modelId: job.modelId } });
-        if (res.job?.state !== "running") {
-          await actions.loadModels();
-          await actions.loadDashboard();
-        }
-      } catch {
-      }
-    },
     async loadGateway() {
       try {
         const res = await api("/spark-dash/api/gateway");
         store.set("gateway", { data: res.ok ? res : { ok: false, mode: "unpaired", error: res.error }, error: null });
       } catch (e) {
         store.set("gateway", { data: { ok: false, mode: "unpaired", error: message(e) }, error: message(e) });
-      }
-    },
-    async loadUsage() {
-      try {
-        const res = await api("/spark-dash/api/usage");
-        if (res?.ok) store.set("usage", { data: res, error: null });
-        else store.set("usage", { error: res?.error ?? "cannot read usage" });
-      } catch (e) {
-        store.set("usage", { error: message(e) });
       }
     },
     async loadAuth() {
@@ -1934,11 +1764,11 @@
       try {
         const res = await post("/spark-dash/api/auth", { action: mode, username: form.username, password: form.password });
         if (!res.ok) {
-          store.set("auth", { busy: false, error: res.error ?? translate("loginFailed") });
+          store.set("auth", { busy: false, error: res.error ?? t("loginFailed") });
           return;
         }
         if (res.pending) {
-          store.set("auth", { busy: false, mode: "login", form: { username: "", password: "" }, note: translate("pendingNote") });
+          store.set("auth", { busy: false, mode: "login", form: { username: "", password: "" }, note: t("pendingNote") });
           return;
         }
         store.set("auth", { busy: false, form: { username: "", password: "" }, note: null });
@@ -1982,36 +1812,76 @@
       store.set("mcp", { active: false, prefix: "", createdAt: null, lastUsedAt: null, revealedToken: null, note: null });
       await actions.loadAuth();
     },
-    async loadAccounts() {
-      const call = (op, args = {}) => post("/spark-dash/api/admin", { op, args });
-      const [acc, ses] = await Promise.all([call("accounts", { action: "list" }), call("sessions", { action: "list" })]);
-      store.set("accounts", { rows: acc.accounts ?? [], sessions: ses.sessions ?? [] });
-      if (!acc.ok && acc.error) store.set("accounts", { note: { tone: "bad", text: acc.error } });
-    },
-    async accountAct(op, args) {
-      store.set("accounts", { note: null });
-      try {
-        const res = await post("/spark-dash/api/admin", { op, args });
-        if (!res.ok) store.set("accounts", { note: { tone: "bad", text: res.error ?? "failed" } });
-        else if (args.action === "create") {
-          store.set("accounts", { note: { tone: "ok", text: `\u9080\u8BF7\u7801 ${res.code}\uFF08${res.expiresInHours} \u5C0F\u65F6\u5185\u6709\u6548\uFF09` } });
-        }
-        await actions.loadAccounts();
-      } catch (e) {
-        store.set("accounts", { note: { tone: "bad", text: message(e) } });
-      }
-    },
     async changeMyPassword() {
       const { pwForm } = store.get("accounts");
       store.set("accounts", { pwNote: null });
       try {
         const res = await post("/spark-dash/api/auth", { action: "password", current: pwForm.current, next: pwForm.next });
         store.set("accounts", {
-          pwNote: res.ok ? { tone: "ok", text: translate("passwordChanged") } : { tone: "bad", text: res.error ?? "failed" }
+          pwNote: res.ok ? { tone: "ok", text: t("passwordChanged") } : { tone: "bad", text: res.error ?? "failed" }
         });
         if (res.ok) store.set("accounts", { pwForm: { current: "", next: "" } });
       } catch (e) {
         store.set("accounts", { pwNote: { tone: "bad", text: message(e) } });
+      }
+    },
+    /** Personal MCP token management (REQ-018): status / rotate / revoke. */
+    async loadMcpToken() {
+      try {
+        const res = await api("/spark-dash/api/mcp/token");
+        if (res?.ok) {
+          store.set("mcp", {
+            active: Boolean(res.active),
+            prefix: res.prefix ?? "",
+            createdAt: res.createdAt ?? null,
+            lastUsedAt: res.lastUsedAt ?? null,
+            url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp"
+          });
+        }
+      } catch {
+      }
+    },
+    async rotateMcpToken() {
+      store.set("mcp", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/mcp/token", { action: "rotate" });
+        if (!res?.ok) {
+          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("mcp", {
+          busy: false,
+          active: true,
+          prefix: res.prefix ?? "",
+          createdAt: res.createdAt ?? null,
+          lastUsedAt: null,
+          url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp",
+          revealedToken: res.token ?? null,
+          note: { tone: "ok", text: t("mcpTokenIssued") }
+        });
+      } catch (e) {
+        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async revokeMcpToken() {
+      store.set("mcp", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/mcp/token", { action: "revoke" });
+        if (!res?.ok) {
+          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("mcp", {
+          busy: false,
+          active: false,
+          prefix: "",
+          createdAt: null,
+          lastUsedAt: null,
+          revealedToken: null,
+          note: { tone: "ok", text: t("mcpTokenRevoked") }
+        });
+      } catch (e) {
+        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
       }
     },
     async sendFeedback(summary) {
@@ -2032,90 +1902,70 @@
         });
         store.set("feedback", {
           busy: false,
-          note: res.ok ? { tone: "ok", text: `${translate("feedbackSent")}: ${res.id}` } : { tone: "bad", text: res.error ?? "failed" }
+          note: res.ok ? { tone: "ok", text: `${t("feedbackSent")}: ${res.id}` } : { tone: "bad", text: res.error ?? "failed" }
         });
       } catch (e) {
         store.set("feedback", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    }
+  };
+
+  // src/client/actions/plugin.js
+  var pluginActions = {
+    async checkPlugin() {
+      try {
+        const res = await api("/spark-dash/api/plugin");
+        store.set("plugin", { info: res });
+      } catch (e) {
+        store.set("plugin", { info: { ok: false, error: message(e) } });
+      }
+    },
+    async applyPluginUpdate() {
+      store.set("plugin", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/plugin/apply");
+        if (res.ok) {
+          store.set("plugin", {
+            busy: false,
+            note: { tone: "ok", text: `${t("updateDone")} \xB7 ${res.from} \u2192 ${res.to}` }
+          });
+          await actions.checkPlugin();
+        } else {
+          store.set("plugin", { busy: false, note: { tone: "bad", text: `${t("error")}: ${res.error}` } });
+        }
+      } catch (e) {
+        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async rollbackPlugin() {
+      store.set("plugin", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/plugin/rollback");
+        store.set("plugin", {
+          busy: false,
+          note: res.ok ? { tone: "ok", text: `${t("rollbackDone")} \u2192 v${res.restored}` } : { tone: "bad", text: res.error ?? "" }
+        });
+        await actions.checkPlugin();
+      } catch (e) {
+        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
       }
     },
     async restartApp(force) {
       store.set("ui", { restartNote: null });
       try {
         const res = await post("/spark-dash/api/restart", { confirm: true, force: Boolean(force) });
-        if (res.ok) store.set("ui", { restartOpen: false, restartNote: { tone: "ok", text: translate("restarting") } });
+        if (res.ok) store.set("ui", { restartOpen: false, restartNote: { tone: "ok", text: t("restarting") } });
         else if (res.running) {
-          store.set("ui", { restartRunning: res.running, restartNote: { tone: "bad", text: `${res.running} ${translate("restartRunning")}` } });
+          store.set("ui", { restartRunning: res.running, restartNote: { tone: "bad", text: `${res.running} ${t("restartRunning")}` } });
         } else store.set("ui", { restartNote: { tone: "bad", text: res.error ?? "failed" } });
       } catch (e) {
         store.set("ui", { restartNote: { tone: "bad", text: message(e) } });
       }
-    },
-    /**
-     * Capability groups (REQ-003). The gateway stores them and decides with them;
-     * this panel only edits the list and shows who is in what.
-     */
-    async loadGroups() {
-      try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "list" } });
-        if (res.ok) store.set("groups", { rows: res.groups ?? [], catalog: res.catalog ?? [] });
-        else store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    setGroupForm(patch) {
-      store.set("groups", { form: { ...store.get("groups").form, ...patch } });
-    },
-    toggleGroupCap(cap) {
-      const form = store.get("groups").form;
-      const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
-      store.set("groups", { form: { ...form, caps } });
-    },
-    editGroup(group) {
-      store.set("groups", { form: { id: group.id, name: group.name, caps: [...group.caps ?? []] }, note: null });
-    },
-    async saveGroup() {
-      const form = store.get("groups").form;
-      store.set("groups", { note: null });
-      try {
-        const res = await post("/spark-dash/api/admin", {
-          op: "groups",
-          args: { action: "save", id: form.id, name: form.name, caps: form.caps }
-        });
-        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-        else store.set("groups", { rows: res.groups ?? [], form: { id: "", name: "", caps: [] } });
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async deleteGroup(id) {
-      store.set("groups", { note: null });
-      try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "delete", id } });
-        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-        else store.set("groups", { rows: res.groups ?? [] });
-        await actions.loadAccounts();
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    /** Clicking one chip on an account toggles that group: no dialog, no form. */
-    async toggleMemberGroup(username, groupId) {
-      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
-      const current = Array.isArray(row?.groups) ? row.groups : [];
-      const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
-      try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "assign", username, groups: next } });
-        if (!res.ok) {
-          store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-          return;
-        }
-        store.set("groups", { rows: res.groups ?? [] });
-        await actions.loadAccounts();
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
+    }
+  };
+
+  // src/client/actions/projects.js
+  var projectsActions = {
     /** Organizations & projects management (REQ-017). */
     async loadAdminProjects() {
       try {
@@ -2325,132 +2175,6 @@
         store.set("projects", { note: { tone: "bad", text: message(e) } });
       }
     },
-    async toggleMemberProject(username, projectId) {
-      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
-      const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
-      const pid = Number(projectId);
-      const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
-      try {
-        const res = await post("/spark-dash/api/admin", {
-          op: "projects",
-          args: { action: "assign-member", username, project_ids: next }
-        });
-        if (!res?.ok) {
-          store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
-          return;
-        }
-        store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
-        await actions.loadAccounts();
-        void actions.loadProjects();
-      } catch (e) {
-        store.set("projects", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async loadFeedback() {
-      try {
-        const res = await api("/spark-dash/api/feedback/list");
-        store.set("feedback", { list: res.ok ? res.reports ?? [] : [] });
-      } catch {
-        store.set("feedback", { list: [] });
-      }
-    },
-    /** Personal MCP token management (REQ-018): status / rotate / revoke. */
-    async loadMcpToken() {
-      try {
-        const res = await api("/spark-dash/api/mcp/token");
-        if (res?.ok) {
-          store.set("mcp", {
-            active: Boolean(res.active),
-            prefix: res.prefix ?? "",
-            createdAt: res.createdAt ?? null,
-            lastUsedAt: res.lastUsedAt ?? null,
-            url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp"
-          });
-        }
-      } catch {
-      }
-    },
-    async rotateMcpToken() {
-      store.set("mcp", { busy: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/mcp/token", { action: "rotate" });
-        if (!res?.ok) {
-          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
-          return;
-        }
-        store.set("mcp", {
-          busy: false,
-          active: true,
-          prefix: res.prefix ?? "",
-          createdAt: res.createdAt ?? null,
-          lastUsedAt: null,
-          url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp",
-          revealedToken: res.token ?? null,
-          note: { tone: "ok", text: translate("mcpTokenIssued") }
-        });
-      } catch (e) {
-        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async revokeMcpToken() {
-      store.set("mcp", { busy: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/mcp/token", { action: "revoke" });
-        if (!res?.ok) {
-          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
-          return;
-        }
-        store.set("mcp", {
-          busy: false,
-          active: false,
-          prefix: "",
-          createdAt: null,
-          lastUsedAt: null,
-          revealedToken: null,
-          note: { tone: "ok", text: translate("mcpTokenRevoked") }
-        });
-      } catch (e) {
-        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async checkPlugin() {
-      try {
-        const res = await api("/spark-dash/api/plugin");
-        store.set("plugin", { info: res });
-      } catch (e) {
-        store.set("plugin", { info: { ok: false, error: message(e) } });
-      }
-    },
-    async applyPluginUpdate() {
-      store.set("plugin", { busy: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/plugin/apply");
-        if (res.ok) {
-          store.set("plugin", {
-            busy: false,
-            note: { tone: "ok", text: `${translate("updateDone")} \xB7 ${res.from} \u2192 ${res.to}` }
-          });
-          await actions.checkPlugin();
-        } else {
-          store.set("plugin", { busy: false, note: { tone: "bad", text: `${translate("error")}: ${res.error}` } });
-        }
-      } catch (e) {
-        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async rollbackPlugin() {
-      store.set("plugin", { busy: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/plugin/rollback");
-        store.set("plugin", {
-          busy: false,
-          note: res.ok ? { tone: "ok", text: `${translate("rollbackDone")} \u2192 v${res.restored}` } : { tone: "bad", text: res.error ?? "" }
-        });
-        await actions.checkPlugin();
-      } catch (e) {
-        store.set("plugin", { busy: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
     setSiteForm(patch) {
       store.set("sites", { form: { ...store.get("sites").form, ...patch } });
     },
@@ -2488,7 +2212,465 @@
       } catch (e) {
         store.set("sites", { busy: false, note: { tone: "bad", text: message(e) } });
       }
+    }
+  };
+
+  // src/client/actions/spark.js
+  var sparkActions = {
+    /** REQ-011: single-roundtrip overview aggregate with fallback. */
+    async loadOverview() {
+      store.set("status", { busy: true, error: null });
+      try {
+        const res = await api(`/spark-dash/api/overview${query(hostChoice())}`);
+        if (res?.ok) {
+          if (res.gateway) store.set("gateway", { data: res.gateway });
+          if (res.auth) store.set("auth", { session: res.auth });
+          if (res.usage) store.set("usage", { data: res.usage });
+          if (res.status) {
+            store.set("status", { row: res.status, busy: false });
+            if (res.status.endpoint) {
+              const form = store.get("agents").form;
+              store.set("agents", {
+                form: {
+                  ...form,
+                  baseURL: form.baseURL || res.status.endpoint.baseURL,
+                  modelId: form.modelId || res.status.endpoint.model,
+                  context: res.status.endpoint.contextLength || form.context
+                }
+              });
+            }
+          } else {
+            store.set("status", { busy: false });
+          }
+          if (res.dashboard) {
+            store.set("dashboard", res.dashboard.ok ? { data: res.dashboard, error: null } : { error: res.dashboard.error ?? "unavailable" });
+          }
+          return res;
+        }
+      } catch {
+      }
+      store.set("status", { busy: false });
+      return null;
     },
+    /** The page's own navigation: tabs are store state, not local state. */
+    openTab(id) {
+      store.set("ui", { tab: id });
+    },
+    /**
+     * Dev preview: render the page with a member's permissions so the owner can
+     * check the colleague's view without logging out. Display only — requests
+     * still run with the owner's credentials, so the data stays real.
+     */
+    setPreview(role) {
+      const value = role === "member" ? "member" : null;
+      const currentTab = store.get("ui").tab;
+      const adminOnlyTabs = ["users", "models", "services", "bench"];
+      const nextTab = value === "member" && adminOnlyTabs.includes(currentTab) ? "overview" : currentTab;
+      store.set("ui", { preview: value, tab: nextTab });
+      try {
+        localStorage.setItem("spark-dash.preview", value ?? "");
+      } catch {
+      }
+    },
+    async loadStatus() {
+      store.set("status", { busy: true, error: null });
+      try {
+        let next = await api(`/spark-dash/api/status${query(hostChoice())}`);
+        if (!hostChoice() && !next.ok) {
+          for (const choice of (next.hosts ?? []).slice(0, 4)) {
+            if (choice.alias === next.host?.alias) continue;
+            const candidate = await api(`/spark-dash/api/status?host=${encodeURIComponent(choice.alias)}`).catch(() => null);
+            if (candidate?.ok || candidate?.reachable) {
+              next = candidate;
+              store.set("ui", { hostChoice: choice.alias });
+              break;
+            }
+          }
+        }
+        store.set("status", { row: next, busy: false });
+        if (next.endpoint) {
+          const form = store.get("agents").form;
+          store.set("agents", {
+            form: {
+              ...form,
+              baseURL: form.baseURL || next.endpoint.baseURL,
+              modelId: form.modelId || next.endpoint.model,
+              context: next.endpoint.contextLength || form.context
+            }
+          });
+        }
+      } catch (e) {
+        store.set("status", { busy: false, error: message(e) });
+      }
+    },
+    /** Capabilities cost an extra round trip, so they load with the tab that shows them. */
+    async loadCapabilities() {
+      if (store.get("agents").caps) return;
+      try {
+        const res = await post("/spark-dash/api/capabilities", { host: resolvedHost() });
+        if (res?.ok) store.set("agents", { caps: res });
+      } catch {
+      }
+    },
+    async loadDashboard() {
+      try {
+        const res = await api(`/spark-dash/api/dashboard${query(resolvedHost())}`);
+        if (res.ok) store.set("dashboard", { data: res, error: null });
+        else store.set("dashboard", { error: res.error ?? "cannot read the dashboard" });
+      } catch (e) {
+        store.set("dashboard", { error: message(e) });
+      }
+    },
+    async loadModels() {
+      store.set("models", { busy: true, error: null });
+      try {
+        const url = `/spark-dash/api/models${query(resolvedHost())}`;
+        const raw = await fetch(url, { headers: { Accept: "application/json" } });
+        const text = await raw.text();
+        let rows = 0;
+        try {
+          rows = (JSON.parse(text)?.models ?? []).length;
+        } catch {
+          rows = -1;
+        }
+        store.set("models", { debug: `${url} \u2192 HTTP ${raw.status} \xB7 rows: ${rows} \xB7 ${text.slice(0, 160)}` });
+        let res = null;
+        try {
+          res = JSON.parse(text);
+        } catch {
+          res = null;
+        }
+        if (!res) {
+          store.set("models", { rows: [], busy: false, error: "the server did not answer with JSON (see the line below)" });
+          return;
+        }
+        store.set("models", { rows: res.models ?? [], busy: false });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}` });
+      }
+    },
+    async switchModel(model) {
+      store.set("models", { switchAsk: null, switchJob: { state: "running", stages: [] }, error: null });
+      try {
+        const res = await post("/spark-dash/api/switch", { host: resolvedHost(), id: model.id, model });
+        if (res.job) store.set("models", { switchJob: res.job });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), switchJob: null });
+      }
+    },
+    async updateModel(model, restart) {
+      store.set("models", { updateJob: { state: "running", stages: [], modelId: model.id } });
+      try {
+        const res = await post("/spark-dash/api/update", { host: resolvedHost(), model, restart });
+        if (res.job) store.set("models", { updateJob: { ...res.job, modelId: model.id } });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), updateJob: null });
+      }
+    },
+    async askDelete(model) {
+      store.set("models", { delAsk: model.id, delPlan: null, delJob: null });
+      try {
+        const res = await post("/spark-dash/api/delete/plan", { host: resolvedHost(), model });
+        store.set("models", { delPlan: res });
+        if (!res.ok) store.set("models", { error: res.error ?? "cannot inspect this model" });
+      } catch (e) {
+        store.set("models", { error: message(e) });
+      }
+    },
+    async deleteModel(model) {
+      store.set("models", { delJob: { state: "running", stages: [] } });
+      try {
+        const res = await post("/spark-dash/api/delete", { host: resolvedHost(), model });
+        if (res.job) store.set("models", { delJob: res.job });
+        if (!res.ok && res.error) store.set("models", { error: res.error });
+      } catch (e) {
+        store.set("models", { error: message(e), delJob: null });
+      }
+    },
+    /** Follow a switch/update/delete job until it settles, then re-read what it changed. */
+    async pollSwitchJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+        store.set("models", { switchJob: res.job });
+        if (res.job?.state !== "running") {
+          await actions.loadStatus();
+          await actions.loadModels();
+        }
+      } catch {
+      }
+    },
+    async pollUpdateJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/job?id=${encodeURIComponent(job.id)}`);
+        store.set("models", { updateJob: { ...res.job, modelId: job.modelId } });
+        if (res.job?.state !== "running") {
+          await actions.loadModels();
+          await actions.loadDashboard();
+        }
+      } catch {
+      }
+    },
+    async loadUsage() {
+      try {
+        const res = await api("/spark-dash/api/usage");
+        if (res?.ok) store.set("usage", { data: res, error: null });
+        else store.set("usage", { error: res?.error ?? "cannot read usage" });
+      } catch (e) {
+        store.set("usage", { error: message(e) });
+      }
+    },
+    async loadServices() {
+      store.set("services", { busy: "load", error: null });
+      try {
+        const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
+        store.set("services", { rows: res.services ?? [], busy: null });
+        if (!res.ok && res.error) store.set("services", { error: res.error });
+      } catch (e) {
+        store.set("services", { busy: null, error: message(e) });
+      }
+    },
+    async serviceAct(service, action) {
+      store.set("services", { busy: `${service.id}:${action}`, error: null });
+      try {
+        const res = await post("/spark-dash/api/services/action", { host: resolvedHost(), service, action });
+        const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
+        store.set("services", { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? "action failed" });
+        await actions.loadServices();
+      } catch (e) {
+        store.set("services", { busy: null, error: message(e) });
+      }
+    },
+    async loadBenchHistory() {
+      try {
+        const res = await api("/spark-dash/api/bench");
+        store.set("bench", { history: res.history ?? [] });
+      } catch {
+      }
+    },
+    async runBench() {
+      store.set("bench", { busy: true, error: null });
+      try {
+        const res = await post("/spark-dash/api/bench", { host: resolvedHost(), contextTokens: 131072 });
+        if (!res.ok) store.set("bench", { busy: false, error: res.error ?? "measurement failed" });
+        else store.set("bench", { busy: false, run: res.run, ...res.history ? { history: res.history } : null });
+        if (!res.history) await actions.loadBenchHistory();
+      } catch (e) {
+        store.set("bench", { busy: false, error: message(e) });
+      }
+    },
+    async checkPlan(kind = "llm") {
+      store.set("deploy", { planKind: kind, planBusy: true, plan: null });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/deploy/plan", { host: resolvedHost(), url: store.get("deploy").url, kind });
+        store.set("deploy", { plan: res, planBusy: false });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+      } catch (e) {
+        store.set("deploy", { planBusy: false });
+        store.set("status", { error: message(e) });
+      }
+    },
+    async startDeploy(kind = "llm") {
+      store.set("deploy", { planKind: kind, jobBusy: true });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/deploy", { host: resolvedHost(), url: store.get("deploy").url, kind });
+        if (res.job) store.set("deploy", { job: { ...res.job, stages: res.job.stages ?? [] } });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+      } catch (e) {
+        store.set("status", { error: message(e) });
+      } finally {
+        store.set("deploy", { jobBusy: false });
+      }
+    },
+    async pollDeployJob(job) {
+      try {
+        const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
+        store.set("deploy", { job: res.job });
+      } catch {
+      }
+    },
+    /** Write the endpoint into the local agents (member: their own DSH). */
+    async writeAgents(action, override = {}) {
+      const form = store.get("agents").form;
+      const caps = store.get("agents").caps ?? store.get("status").row?.capabilities;
+      store.set("agents", { busy: action });
+      store.set("status", { error: null });
+      try {
+        const res = await post("/spark-dash/api/agents", {
+          action,
+          host: resolvedHost(),
+          baseURL: override.baseURL ?? form.baseURL,
+          modelId: override.modelId ?? form.modelId,
+          context: override.context ?? (Number(form.context) || void 0),
+          alias: override.alias ?? (form.alias || void 0),
+          modalities: caps?.modalities
+        });
+        store.set("agents", { result: res, busy: null });
+        if (!res.ok && res.error) store.set("status", { error: res.error });
+        await actions.loadStatus();
+      } catch (e) {
+        store.set("agents", { busy: null });
+        store.set("status", { error: message(e) });
+      }
+    },
+    /**
+     * Every data source the page shows, so a new tab cannot be added without being
+     * loaded when the page opens.
+     *
+     * The dashboard is not here: it needs a capability (REQ-003), and a member
+     * without it must not poll a 403 every two seconds. The overview tab asks for
+     * it on entry instead.
+     */
+    loadAll() {
+      void actions.loadStatus();
+      void actions.loadBenchHistory();
+      void actions.loadModels();
+      void actions.loadServices();
+    }
+  };
+
+  // src/client/actions/todoFlow.js
+  var todoFlowActions = {
+    async submitTodoReply(id, replyText, mode = "complete") {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", {
+          action: "reply",
+          id,
+          reply_text: String(replyText ?? ""),
+          mode
+        });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return false;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async uploadTodoAttachment(todoId, file) {
+      if (!file) return false;
+      if (file.size > 20 * 1024 * 1024) {
+        store.set("todos", { note: { tone: "bad", text: "\u5355\u4E2A\u9644\u4EF6\u4E0D\u80FD\u8D85\u8FC7 20MB" } });
+        return false;
+      }
+      store.set("todos", { saving: true, note: null });
+      try {
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = String(reader.result ?? "");
+            const comma = result.indexOf(",");
+            resolve(comma >= 0 ? result.slice(comma + 1) : result);
+          };
+          reader.onerror = () => reject(new Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
+          reader.readAsDataURL(file);
+        });
+        const res = await post("/spark-dash/api/todos/attachments", {
+          action: "upload",
+          todo_id: todoId,
+          filename: file.name || "attachment.bin",
+          mime: file.type || "",
+          content_base64: base64
+        });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u4E0A\u4F20\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async deleteTodoAttachment(attId) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos/attachments", { action: "delete", id: attId });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u5220\u9664\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async transferTodo(id, to, note = "") {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "transfer", id, to, note });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u8F6C\u4EA4\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async cancelTodoTransfer(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "cancel_transfer", id });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u64A4\u56DE\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async acceptTodoTransfer(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "accept_transfer", id });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u63A5\u6536\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async rejectTodoTransfer(id, note = "") {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "reject_transfer", id, note });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u9000\u56DE\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    }
+  };
+
+  // src/client/actions/todos.js
+  var todosActions = {
     /** Team todos (REQ-015): badges, directory, list and mutations. */
     async loadTodoSummary() {
       try {
@@ -2691,7 +2873,7 @@
           drafts: remaining,
           ...remaining.length === 0 ? { nlText: "" } : null,
           ...lastSummary ? { summary: lastSummary } : null,
-          note: remaining.length === 0 ? { tone: "ok", text: `${translate("todoDraftsPublished")} (${publishedCount})` } : { tone: "bad", text: `${publishedCount} / ${drafts.length}` }
+          note: remaining.length === 0 ? { tone: "ok", text: `${t("todoDraftsPublished")} (${publishedCount})` } : { tone: "bad", text: `${publishedCount} / ${drafts.length}` }
         });
         await actions.loadTodos();
       } catch (e) {
@@ -2777,138 +2959,6 @@
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
     },
-    async submitTodoReply(id, replyText, mode = "complete") {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", {
-          action: "reply",
-          id,
-          reply_text: String(replyText ?? ""),
-          mode
-        });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
-          return false;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-        return true;
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-        return false;
-      }
-    },
-    async uploadTodoAttachment(todoId, file) {
-      if (!file) return false;
-      if (file.size > 20 * 1024 * 1024) {
-        store.set("todos", { note: { tone: "bad", text: "\u5355\u4E2A\u9644\u4EF6\u4E0D\u80FD\u8D85\u8FC7 20MB" } });
-        return false;
-      }
-      store.set("todos", { saving: true, note: null });
-      try {
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const result = String(reader.result ?? "");
-            const comma = result.indexOf(",");
-            resolve(comma >= 0 ? result.slice(comma + 1) : result);
-          };
-          reader.onerror = () => reject(new Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
-          reader.readAsDataURL(file);
-        });
-        const res = await post("/spark-dash/api/todos/attachments", {
-          action: "upload",
-          todo_id: todoId,
-          filename: file.name || "attachment.bin",
-          mime: file.type || "",
-          content_base64: base64
-        });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u4E0A\u4F20\u5931\u8D25" } });
-          return false;
-        }
-        store.set("todos", { saving: false });
-        await actions.loadTodos();
-        return true;
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-        return false;
-      }
-    },
-    async deleteTodoAttachment(attId) {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos/attachments", { action: "delete", id: attId });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u5220\u9664\u5931\u8D25" } });
-          return false;
-        }
-        store.set("todos", { saving: false });
-        await actions.loadTodos();
-        return true;
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-        return false;
-      }
-    },
-    async transferTodo(id, to, note = "") {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", { action: "transfer", id, to, note });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u8F6C\u4EA4\u5931\u8D25" } });
-          return false;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-        return true;
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-        return false;
-      }
-    },
-    async cancelTodoTransfer(id) {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", { action: "cancel_transfer", id });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u64A4\u56DE\u5931\u8D25" } });
-          return;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async acceptTodoTransfer(id) {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", { action: "accept_transfer", id });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u63A5\u6536\u5931\u8D25" } });
-          return;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async rejectTodoTransfer(id, note = "") {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", { action: "reject_transfer", id, note });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u9000\u56DE\u5931\u8D25" } });
-          return;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
     async deleteTodo(id) {
       store.set("todos", { saving: true, note: null });
       try {
@@ -2922,142 +2972,186 @@
       } catch (e) {
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
-    },
-    async loadServices() {
-      store.set("services", { busy: "load", error: null });
+    }
+  };
+
+  // src/client/actions/users.js
+  var usersActions = {
+    /** REQ-011 / REQ-028: single-roundtrip admin aggregate for Users workbench. */
+    async loadUsersOverview() {
       try {
-        const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
-        store.set("services", { rows: res.services ?? [], busy: null });
-        if (!res.ok && res.error) store.set("services", { error: res.error });
-      } catch (e) {
-        store.set("services", { busy: null, error: message(e) });
-      }
-    },
-    async serviceAct(service, action) {
-      store.set("services", { busy: `${service.id}:${action}`, error: null });
-      try {
-        const res = await post("/spark-dash/api/services/action", { host: resolvedHost(), service, action });
-        const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
-        store.set("services", { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? "action failed" });
-        await actions.loadServices();
-      } catch (e) {
-        store.set("services", { busy: null, error: message(e) });
-      }
-    },
-    async loadBenchHistory() {
-      try {
-        const res = await api("/spark-dash/api/bench");
-        store.set("bench", { history: res.history ?? [] });
+        const res = await api("/spark-dash/api/users/overview");
+        if (res?.ok) {
+          store.set("accounts", { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
+          store.set("groups", { rows: res.groups ?? [], catalog: res.capabilities ?? [] });
+          store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+          store.set("feedback", { list: res.feedback ?? [] });
+          return res;
+        }
       } catch {
       }
+      await Promise.all([
+        actions.loadAccounts(),
+        actions.loadGroups(),
+        actions.loadAdminProjects(),
+        actions.loadFeedback()
+      ]);
+      return null;
     },
-    async runBench() {
-      store.set("bench", { busy: true, error: null });
+    setAdminForm(patch) {
+      store.set("accounts", { form: { ...store.get("accounts").form, ...patch } });
+    },
+    async loadAccounts() {
+      const call = (op, args = {}) => post("/spark-dash/api/admin", { op, args });
+      const [acc, ses] = await Promise.all([call("accounts", { action: "list" }), call("sessions", { action: "list" })]);
+      store.set("accounts", { rows: acc.accounts ?? [], sessions: ses.sessions ?? [] });
+      if (!acc.ok && acc.error) store.set("accounts", { note: { tone: "bad", text: acc.error } });
+    },
+    async accountAct(op, args) {
+      store.set("accounts", { note: null });
       try {
-        const res = await post("/spark-dash/api/bench", { host: resolvedHost(), contextTokens: 131072 });
-        if (!res.ok) store.set("bench", { busy: false, error: res.error ?? "measurement failed" });
-        else store.set("bench", { busy: false, run: res.run, ...res.history ? { history: res.history } : null });
-        if (!res.history) await actions.loadBenchHistory();
+        const res = await post("/spark-dash/api/admin", { op, args });
+        if (!res.ok) store.set("accounts", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else if (args.action === "create") {
+          store.set("accounts", { note: { tone: "ok", text: `\u9080\u8BF7\u7801 ${res.code}\uFF08${res.expiresInHours} \u5C0F\u65F6\u5185\u6709\u6548\uFF09` } });
+        }
+        await actions.loadAccounts();
       } catch (e) {
-        store.set("bench", { busy: false, error: message(e) });
-      }
-    },
-    async checkPlan(kind = "llm") {
-      store.set("deploy", { planKind: kind, planBusy: true, plan: null });
-      store.set("status", { error: null });
-      try {
-        const res = await post("/spark-dash/api/deploy/plan", { host: resolvedHost(), url: store.get("deploy").url, kind });
-        store.set("deploy", { plan: res, planBusy: false });
-        if (!res.ok && res.error) store.set("status", { error: res.error });
-      } catch (e) {
-        store.set("deploy", { planBusy: false });
-        store.set("status", { error: message(e) });
-      }
-    },
-    async startDeploy(kind = "llm") {
-      store.set("deploy", { planKind: kind, jobBusy: true });
-      store.set("status", { error: null });
-      try {
-        const res = await post("/spark-dash/api/deploy", { host: resolvedHost(), url: store.get("deploy").url, kind });
-        if (res.job) store.set("deploy", { job: { ...res.job, stages: res.job.stages ?? [] } });
-        if (!res.ok && res.error) store.set("status", { error: res.error });
-      } catch (e) {
-        store.set("status", { error: message(e) });
-      } finally {
-        store.set("deploy", { jobBusy: false });
-      }
-    },
-    async pollDeployJob(job) {
-      try {
-        const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
-        store.set("deploy", { job: res.job });
-      } catch {
-      }
-    },
-    /** Write the endpoint into the local agents (member: their own DSH). */
-    async writeAgents(action, override = {}) {
-      const form = store.get("agents").form;
-      const caps = store.get("agents").caps ?? store.get("status").row?.capabilities;
-      store.set("agents", { busy: action });
-      store.set("status", { error: null });
-      try {
-        const res = await post("/spark-dash/api/agents", {
-          action,
-          host: resolvedHost(),
-          baseURL: override.baseURL ?? form.baseURL,
-          modelId: override.modelId ?? form.modelId,
-          context: override.context ?? (Number(form.context) || void 0),
-          alias: override.alias ?? (form.alias || void 0),
-          modalities: caps?.modalities
-        });
-        store.set("agents", { result: res, busy: null });
-        if (!res.ok && res.error) store.set("status", { error: res.error });
-        await actions.loadStatus();
-      } catch (e) {
-        store.set("agents", { busy: null });
-        store.set("status", { error: message(e) });
+        store.set("accounts", { note: { tone: "bad", text: message(e) } });
       }
     },
     /**
-     * Every data source the page shows, so a new tab cannot be added without being
-     * loaded when the page opens.
-     *
-     * The dashboard is not here: it needs a capability (REQ-003), and a member
-     * without it must not poll a 403 every two seconds. The overview tab asks for
-     * it on entry instead.
+     * Capability groups (REQ-003). The gateway stores them and decides with them;
+     * this panel only edits the list and shows who is in what.
      */
-    loadAll() {
-      void actions.loadStatus();
-      void actions.loadBenchHistory();
-      void actions.loadModels();
-      void actions.loadServices();
+    async loadGroups() {
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "list" } });
+        if (res.ok) store.set("groups", { rows: res.groups ?? [], catalog: res.catalog ?? [] });
+        else store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    setGroupForm(patch) {
+      store.set("groups", { form: { ...store.get("groups").form, ...patch } });
+    },
+    toggleGroupCap(cap) {
+      const form = store.get("groups").form;
+      const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
+      store.set("groups", { form: { ...form, caps } });
+    },
+    editGroup(group) {
+      store.set("groups", { form: { id: group.id, name: group.name, caps: [...group.caps ?? []] }, note: null });
+    },
+    async saveGroup() {
+      const form = store.get("groups").form;
+      store.set("groups", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "groups",
+          args: { action: "save", id: form.id, name: form.name, caps: form.caps }
+        });
+        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("groups", { rows: res.groups ?? [], form: { id: "", name: "", caps: [] } });
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async deleteGroup(id) {
+      store.set("groups", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "delete", id } });
+        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+        else store.set("groups", { rows: res.groups ?? [] });
+        await actions.loadAccounts();
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    /** Clicking one chip on an account toggles that group: no dialog, no form. */
+    async toggleMemberGroup(username, groupId) {
+      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
+      const current = Array.isArray(row?.groups) ? row.groups : [];
+      const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "assign", username, groups: next } });
+        if (!res.ok) {
+          store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+          return;
+        }
+        store.set("groups", { rows: res.groups ?? [] });
+        await actions.loadAccounts();
+      } catch (e) {
+        store.set("groups", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async toggleMemberProject(username, projectId) {
+      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
+      const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
+      const pid = Number(projectId);
+      const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "projects",
+          args: { action: "assign-member", username, project_ids: next }
+        });
+        if (!res?.ok) {
+          store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+        await actions.loadAccounts();
+        void actions.loadProjects();
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async loadFeedback() {
+      try {
+        const res = await api("/spark-dash/api/feedback/list");
+        store.set("feedback", { list: res.ok ? res.reports ?? [] : [] });
+      } catch {
+        store.set("feedback", { list: [] });
+      }
     }
+  };
+
+  // src/client/actions.js
+  var actions = {
+    ...sparkActions,
+    ...pluginActions,
+    ...authActions,
+    ...usersActions,
+    ...projectsActions,
+    ...todosActions,
+    ...todoFlowActions
   };
 
   // src/client/tabs/account.js
   var noteLine = (note, style) => note ? h("div", { style: { ...style ?? {}, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
-  function PasswordFields({ t, accounts, actions: actions2 }) {
+  function PasswordFields({ t: t2, accounts, actions: actions2 }) {
     return h(
       "div",
       { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
       h(PasswordField, {
-        label: t("currentPassword"),
+        label: t2("currentPassword"),
         value: accounts.pwForm.current,
         onChange: (value) => actions2.setPwForm({ current: value }),
-        t,
+        t: t2,
         styles: S
       }),
       h(PasswordField, {
-        label: t("newPassword"),
+        label: t2("newPassword"),
         value: accounts.pwForm.next,
         onChange: (value) => actions2.setPwForm({ next: value }),
-        t,
+        t: t2,
         styles: S
       }),
-      h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
+      h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t2("changePassword"))
     );
   }
-  function McpAccessSection({ t, actions: actions2 }) {
+  function McpAccessSection({ t: t2, actions: actions2 }) {
     const mcp = useSlice("mcp");
     const [open, setOpen2] = useState(false);
     const [copied, setCopied] = useState("");
@@ -3086,19 +3180,19 @@
     return h(
       Card,
       {
-        title: t("mcpAccess"),
+        title: t2("mcpAccess"),
         badge: h(
           "span",
           { style: S.pill(mcp.active ? C.okc : C.dim) },
-          mcp.active ? `${t("mcpTokenActive")}${mcp.prefix ? ` \xB7 ${mcp.prefix}` : ""}` : t("mcpTokenNone")
+          mcp.active ? `${t2("mcpTokenActive")}${mcp.prefix ? ` \xB7 ${mcp.prefix}` : ""}` : t2("mcpTokenNone")
         ),
-        description: t("mcpAccessHint"),
+        description: t2("mcpAccessHint"),
         style: { marginTop: 12, marginBottom: 14 },
         children: open ? [
           h(
             "div",
             { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-            h("span", { style: S.key }, t("mcpEndpoint")),
+            h("span", { style: S.key }, t2("mcpEndpoint")),
             h("code", { style: { ...S.mono, background: C.layer2, padding: "2px 6px", borderRadius: 4 } }, url)
           ),
           h(
@@ -3113,7 +3207,7 @@
                 disabled: Boolean(mcp.busy),
                 onClick: () => void actions2.rotateMcpToken()
               },
-              mcp.active ? t("mcpTokenRotate") : t("mcpTokenGenerate")
+              mcp.active ? t2("mcpTokenRotate") : t2("mcpTokenGenerate")
             ),
             mcp.active ? h(
               "button",
@@ -3124,7 +3218,7 @@
                 disabled: Boolean(mcp.busy),
                 onClick: () => void actions2.revokeMcpToken()
               },
-              t("mcpTokenRevoke")
+              t2("mcpTokenRevoke")
             ) : null,
             h(
               "button",
@@ -3134,7 +3228,7 @@
                 style: S.btn,
                 onClick: () => copyText("cfg", sample)
               },
-              copied === "cfg" ? t("mcpCopied") : t("mcpCopyConfig")
+              copied === "cfg" ? t2("mcpCopied") : t2("mcpCopyConfig")
             )
           ),
           mcp.revealedToken ? h(
@@ -3150,7 +3244,7 @@
                 gap: 6
               }
             },
-            h("div", { style: { fontSize: 11.5, color: C.warn, fontWeight: 600 } }, t("mcpTokenOnceWarn")),
+            h("div", { style: { fontSize: 11.5, color: C.warn, fontWeight: 600 } }, t2("mcpTokenOnceWarn")),
             h(
               "div",
               { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
@@ -3163,12 +3257,12 @@
                   style: S.btn,
                   onClick: () => copyText("tok", mcp.revealedToken)
                 },
-                copied === "tok" ? t("mcpCopied") : t("mcpCopyToken")
+                copied === "tok" ? t2("mcpCopied") : t2("mcpCopyToken")
               )
             )
           ) : null,
           noteLine(mcp.note, { fontSize: 12 }),
-          h("div", { style: { ...S.label, marginTop: 4 } }, t("mcpConfigSample")),
+          h("div", { style: { ...S.label, marginTop: 4 } }, t2("mcpConfigSample")),
           h(
             "pre",
             {
@@ -3194,21 +3288,21 @@
             style: S.btn,
             onClick: () => setOpen2(!open)
           },
-          open ? t("mcpCollapse") : t("mcpExpand")
+          open ? t2("mcpCollapse") : t2("mcpExpand")
         )
       }
     );
   }
-  function SignInSection({ t, auth, actions: actions2 }) {
+  function SignInSection({ t: t2, auth, actions: actions2 }) {
     return sectionEl(
-      t("signIn"),
+      t2("signIn"),
       h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, "\u8FD9\u53F0\u673A\u5668\u5DF2\u6709\u7BA1\u7406\u5458\u4EE4\u724C\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7BA1\u7406\uFF1B\u767B\u5F55\u540E\u6539\u7528\u4F60\u7684\u8D26\u53F7\u8EAB\u4EFD\uFF08\u4F1A\u8BDD 30 \u5929\uFF09\u3002"),
-      h(Field, { label: t("username"), value: auth.form.username, onChange: (value) => actions2.setAuthForm({ username: value }) }),
+      h(Field, { label: t2("username"), value: auth.form.username, onChange: (value) => actions2.setAuthForm({ username: value }) }),
       h(PasswordField, {
-        label: t("password"),
+        label: t2("password"),
         value: auth.form.password,
         onChange: (value) => actions2.setAuthForm({ password: value }),
-        t,
+        t: t2,
         styles: S
       }),
       auth.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, auth.error) : null,
@@ -3216,17 +3310,17 @@
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
-        h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, disabled: auth.busy, onClick: () => void actions2.submitAuth() }, auth.mode === "login" ? t("signIn") : t("signUp")),
+        h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, disabled: auth.busy, onClick: () => void actions2.submitAuth() }, auth.mode === "login" ? t2("signIn") : t2("signUp")),
         h(
           "button",
           { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.setAuthMode(auth.mode === "login" ? "register" : "login") },
-          auth.mode === "login" ? t("signUp") : t("signIn")
+          auth.mode === "login" ? t2("signUp") : t2("signIn")
         )
       )
     );
   }
   function AccountBody({ ctx }) {
-    const { t, actions: actions2, viewer } = ctx;
+    const { t: t2, actions: actions2, viewer } = ctx;
     const auth = useSlice("auth");
     const accounts = useSlice("accounts");
     const usage = useSlice("usage").data;
@@ -3237,48 +3331,48 @@
     return h(
       "div",
       null,
-      h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
+      h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t2("back")),
       signedIn ? h(Card, {
-        title: username !== "\u2014" ? username : t("account"),
+        title: username !== "\u2014" ? username : t2("account"),
         badge: h("span", { style: S.pill(C.dim) }, role),
-        description: `${t("signedInAs")}\uFF1A${username}\uFF08${role}\uFF09`,
+        description: `${t2("signedInAs")}\uFF1A${username}\uFF08${role}\uFF09`,
         children: [
           h(
             "div",
             { style: { ...S.mono, fontSize: 12 } },
-            `${t("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(myUsage?.completion)} \xB7 ${t("requests")} ${myUsage?.requests ?? 0}`
+            `${t2("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage?.prompt)} \xB7 ${t2("genTokens")} ${bigNumber(myUsage?.completion)} \xB7 ${t2("requests")} ${myUsage?.requests ?? 0}`
           ),
-          h("div", { style: { ...S.h, margin: "8px 0 4px" } }, t("changePassword")),
-          h(PasswordFields, { t, accounts, actions: actions2 }),
+          h("div", { style: { ...S.h, margin: "8px 0 4px" } }, t2("changePassword")),
+          h(PasswordFields, { t: t2, accounts, actions: actions2 }),
           noteLine(accounts.pwNote, { marginTop: 4 })
         ],
-        footer: h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.signOut() }, t("signOut"))
+        footer: h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.signOut() }, t2("signOut"))
       }) : h(
         "div",
         null,
         myUsage ? h(Card, {
-          title: t("tokensMine"),
+          title: t2("tokensMine"),
           badge: h("span", { style: S.pill(C.dim) }, role),
           children: [
             h(
               "div",
               { style: { ...S.mono, fontSize: 12 } },
-              `${t("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage.prompt)} \xB7 ${t("genTokens")} ${bigNumber(myUsage.completion)} \xB7 ${t("requests")} ${myUsage.requests ?? 0}`
+              `${t2("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage.prompt)} \xB7 ${t2("genTokens")} ${bigNumber(myUsage.completion)} \xB7 ${t2("requests")} ${myUsage.requests ?? 0}`
             )
           ],
           style: { marginBottom: 12 }
         }) : null,
-        h(SignInSection, { t, auth, actions: actions2 })
+        h(SignInSection, { t: t2, auth, actions: actions2 })
       ),
-      h(McpAccessSection, { t, actions: actions2 }),
-      viewer?.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint")) : null
+      h(McpAccessSection, { t: t2, actions: actions2 }),
+      viewer?.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t2("memberAccountHint")) : null
     );
   }
   var ACCOUNT = {
     id: "accounts",
     // Reached from the account chip, never from the tab rail.
     needs: null,
-    label: (t) => t("account"),
+    label: (t2) => t2("account"),
     enter: (ctx) => {
       void ctx.actions.loadMcpToken();
       void ctx.actions.loadUsage();
@@ -3288,7 +3382,7 @@
 
   // src/client/tabs/agents.js
   function AgentPick({ ctx }) {
-    const { t, actions: actions2, viewer } = ctx;
+    const { t: t2, actions: actions2, viewer } = ctx;
     const agents = useSlice("agents");
     const models = useSlice("models").rows;
     const status = useSlice("status").row;
@@ -3302,15 +3396,15 @@
     return h(
       "div",
       null,
-      h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t("agentsPickHint")),
+      h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, t2("agentsPickHint")),
       live.length === 0 ? h(
         "div",
         null,
-        h("div", { style: S.dim }, t("noRunningModel")),
+        h("div", { style: S.dim }, t2("noRunningModel")),
         h(
           "div",
           { style: { marginTop: 8 } },
-          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels() }, t("refresh"))
+          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels() }, t2("refresh"))
         )
       ) : h(
         CardGrid,
@@ -3319,8 +3413,8 @@
           const name = model.servedModelName ?? model.id;
           const usable = Boolean(model.running) && Boolean(baseURL);
           const meta = [
-            model.contextLength ? `${t("context")} ${kb(model.contextLength)}` : null,
-            model.port ? `${t("portHint")} ${model.port}` : null
+            model.contextLength ? `${t2("context")} ${kb(model.contextLength)}` : null,
+            model.port ? `${t2("portHint")} ${model.port}` : null
           ].filter(Boolean).join(" \xB7 ");
           return h(Card, {
             key: model.id ?? name,
@@ -3329,9 +3423,9 @@
               "span",
               { style: { ...S.pill(model.running ? C.okc : C.dim), display: "inline-flex", alignItems: "center", gap: 4 } },
               h("span", { style: S.dot(Boolean(model.running)) }),
-              model.running ? t("runningNow") : t("notRunning")
+              model.running ? t2("runningNow") : t2("notRunning")
             ),
-            description: meta || (model.running ? t("runningNow") : t("notRunning")),
+            description: meta || (model.running ? t2("runningNow") : t2("notRunning")),
             footer: h(
               "button",
               {
@@ -3339,10 +3433,10 @@
                 className: "sd-btn sd-btn-primary",
                 style: S.primary,
                 disabled: !usable || agents.busy != null,
-                title: usable ? t("writeToAgent") : t("switchFirst"),
+                title: usable ? t2("writeToAgent") : t2("switchFirst"),
                 onClick: () => void writeModel(model)
               },
-              agents.busy === "write" ? t("writing") : t("writeToAgent")
+              agents.busy === "write" ? t2("writing") : t2("writeToAgent")
             )
           });
         })
@@ -3359,23 +3453,23 @@
         (agents.result.results ?? []).map((row) => `${row.agent} ${row.status === "error" ? "\u2717" : row.status === "noop" ? "\xB7" : "\u2713"}`).join("   "),
         (agents.result.results ?? []).some((row) => row.status === "error") ? h("span", { style: { ...S.dim, marginLeft: 8 } }, (agents.result.results ?? []).find((row) => row.status === "error")?.error ?? "") : null
       ) : null,
-      viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("agentsAutoNote")) : null
+      viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t2("agentsAutoNote")) : null
     );
   }
   function AgentsBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
+    const { t: t2, actions: actions2 } = ctx;
     const agents = useSlice("agents");
     return h(
       "div",
       null,
-      sectionEl(t("agentsPick"), h(AgentPick, { ctx })),
+      sectionEl(t2("agentsPick"), h(AgentPick, { ctx })),
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
         h(
           "button",
           { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.writeAgents("remove"), disabled: agents.busy != null },
-          t("rollback")
+          t2("rollback")
         )
       )
     );
@@ -3383,7 +3477,7 @@
   var AGENTS = {
     id: "agents",
     needs: "tab.agents",
-    label: (t) => t("tabAgents"),
+    label: (t2) => t2("tabAgents"),
     /** Capability badges cost a round trip, so they load with this tab. */
     enter: (ctx) => ctx.actions.loadCapabilities(),
     render: (ctx) => h(AgentsBody, { ctx })
@@ -3391,7 +3485,7 @@
 
   // src/client/tabs/bench.js
   function BenchBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
+    const { t: t2, actions: actions2 } = ctx;
     const bench = useSlice("bench");
     const endpoint = useSlice("status").row?.endpoint;
     const section = sectionEl;
@@ -3400,33 +3494,33 @@
       "div",
       null,
       section(
-        t("tabBench"),
+        t2("tabBench"),
         h(
           "div",
           { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 10, flexWrap: "wrap" } },
           h(
             "button",
             { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.runBench(), disabled: bench.busy || !endpoint },
-            bench.busy ? t("benchRunning") : t("benchRun")
+            bench.busy ? t2("benchRunning") : t2("benchRun")
           ),
-          h("span", { style: S.dim }, t("benchHint"))
+          h("span", { style: S.dim }, t2("benchHint"))
         ),
-        bench.error ? h("div", { style: S.err }, `${t("error")}: ${bench.error}`) : null,
+        bench.error ? h("div", { style: S.err }, `${t2("error")}: ${bench.error}`) : null,
         bench.run ? kv([
           [
-            `${t("prefill")}`,
-            `${tps(bench.run.prefill?.tokensPerSecond)} tok/s \xB7 ${bench.run.prefill?.promptTokens ?? "?"} ${t("promptTokens")} (${t("requested")} ${bench.run.targetContextTokens}) \xB7 ${t("ttft")} ${secs(bench.run.prefill?.ttftMs)}`
+            `${t2("prefill")}`,
+            `${tps(bench.run.prefill?.tokensPerSecond)} tok/s \xB7 ${bench.run.prefill?.promptTokens ?? "?"} ${t2("promptTokens")} (${t2("requested")} ${bench.run.targetContextTokens}) \xB7 ${t2("ttft")} ${secs(bench.run.prefill?.ttftMs)}`
           ],
-          [`${t("decode")}`, `${tps(bench.run.decode?.tokensPerSecond)} tok/s \xB7 concurrency ${bench.run.decode?.concurrency ?? 1}`],
-          [t("model"), `${bench.run.model} @ ${bench.run.baseURL}`]
-        ]) : h("div", { style: S.dim }, t("benchEmpty"))
+          [`${t2("decode")}`, `${tps(bench.run.decode?.tokensPerSecond)} tok/s \xB7 concurrency ${bench.run.decode?.concurrency ?? 1}`],
+          [t2("model"), `${bench.run.model} @ ${bench.run.baseURL}`]
+        ]) : h("div", { style: S.dim }, t2("benchEmpty"))
       ),
       bench.history.length > 0 ? section(
-        t("history"),
+        t2("history"),
         h(
           "table",
           { style: S.table },
-          h("thead", null, h("tr", null, [t("prefill"), t("decode"), t("context"), t("model"), "time"].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h("thead", null, h("tr", null, [t2("prefill"), t2("decode"), t2("context"), t2("model"), "time"].map((label) => h("th", { key: label, style: S.th }, label)))),
           h(
             "tbody",
             null,
@@ -3449,13 +3543,13 @@
   var BENCH = {
     id: "bench",
     needs: "tab.bench",
-    label: (t) => t("tabBench"),
+    label: (t2) => t2("tabBench"),
     render: (ctx) => h(BenchBody, { ctx })
   };
 
   // src/client/tabs/models.js
   function ModelsBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
+    const { t: t2, actions: actions2 } = ctx;
     const models = useSlice("models");
     const deploy = useSlice("deploy");
     const status = useSlice("status").row;
@@ -3467,32 +3561,32 @@
       "div",
       null,
       section(
-        t("addRecipe"),
-        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
-        h(Field, { label: t("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+        t2("addRecipe"),
+        h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("addRecipeHint")),
+        h(Field, { label: t2("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
         h(
           "div",
           { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
           h(
             "button",
             { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan(), disabled: deploy.planBusy || !deploy.url.trim() },
-            deploy.planBusy ? t("deployChecking") : t("check")
+            deploy.planBusy ? t2("deployChecking") : t2("check")
           ),
           h(
             "button",
             { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy(), disabled: deploy.jobBusy || !deploy.url.trim() },
-            deploy.jobBusy ? t("deployRunning") : t("deploy")
+            deploy.jobBusy ? t2("deployRunning") : t2("deploy")
           )
         ),
         deploy.plan ? h(
           "div",
           { style: { marginTop: 10 } },
           deploy.plan.ok ? kv([
-            [t("model"), deploy.plan.plan?.model],
-            [t("image"), deploy.plan.plan?.image],
+            [t2("model"), deploy.plan.plan?.model],
+            [t2("image"), deploy.plan.plan?.image],
             ["served", deploy.plan.plan?.servedModelName],
-            [t("portHint"), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null]
-          ]) : h("div", { style: S.err }, deploy.plan.error ?? t("error"))
+            [t2("portHint"), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null]
+          ]) : h("div", { style: S.err }, deploy.plan.error ?? t2("error"))
         ) : null,
         deploy.job ? h(
           "div",
@@ -3507,21 +3601,21 @@
         ) : null
       ),
       section(
-        t("tabModels"),
-        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("modelsHint")),
-        models.error ? h("div", { style: S.err }, `${t("error")}: ${models.error}`) : null,
-        models.busy && models.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : models.rows.length === 0 ? h(
+        t2("tabModels"),
+        h("div", { style: { ...S.dim, marginBottom: 10 } }, t2("modelsHint")),
+        models.error ? h("div", { style: S.err }, `${t2("error")}: ${models.error}`) : null,
+        models.busy && models.rows.length === 0 ? h("div", { style: S.dim }, t2("loading")) : models.rows.length === 0 ? h(
           "div",
           null,
-          h("div", { style: S.dim }, `${t("modelsEmpty")}${status?.host?.alias ? ` (${t("host")}: ${status.host.alias})` : ""}`),
+          h("div", { style: S.dim }, `${t2("modelsEmpty")}${status?.host?.alias ? ` (${t2("host")}: ${status.host.alias})` : ""}`),
           h(
             "div",
             { style: { marginTop: 8 } },
-            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels(), disabled: models.busy }, t("refresh"))
+            h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels(), disabled: models.busy }, t2("refresh"))
           )
         ) : h(ModelRows, {
           models: llm,
-          t,
+          t: t2,
           switchAsk: models.switchAsk,
           setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
           busy: models.switchJob?.state === "running" || models.delJob?.state === "running",
@@ -3534,7 +3628,7 @@
         })
       ),
       models.updateJob ? section(
-        t("update"),
+        t2("update"),
         h(
           "div",
           { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
@@ -3542,7 +3636,7 @@
           h(
             "span",
             { style: S.mono },
-            models.updateJob.state === "running" ? t("updateRunning") : `${models.updateJob.state}${models.updateJob.error ? ` \xB7 ${models.updateJob.error}` : ""}`
+            models.updateJob.state === "running" ? t2("updateRunning") : `${models.updateJob.state}${models.updateJob.error ? ` \xB7 ${models.updateJob.error}` : ""}`
           )
         ),
         stages(models.updateJob.stages, 200),
@@ -3560,17 +3654,17 @@
                 if (model) void actions2.updateModel(model, true);
               }
             },
-            t("updateRestart")
+            t2("updateRestart")
           )
         ) : null
       ) : null,
       models.delPlan && models.delPlan.ok ? section(
-        t("removePlanTitle"),
+        t2("removePlanTitle"),
         h("div", { style: { ...S.dim, marginBottom: 6 } }, `${models.delPlan.model?.servedModelName ?? models.delPlan.model?.id ?? ""} \xB7 ${models.delPlan.model?.dir ?? ""}`),
         h(
           "table",
           { style: S.table },
-          h("thead", null, h("tr", null, ["", "target", t("result")].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h("thead", null, h("tr", null, ["", "target", t2("result")].map((label) => h("th", { key: label, style: S.th }, label)))),
           h(
             "tbody",
             null,
@@ -3578,7 +3672,7 @@
               (target) => h(
                 "tr",
                 { key: target.kind },
-                h("td", { style: S.td }, h("span", { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t("remove") : t("kept"))),
+                h("td", { style: S.td }, h("span", { style: { ...S.pill(target.removes ? C.bad : C.dim) } }, target.removes ? t2("remove") : t2("kept"))),
                 h("td", { style: S.td }, h("div", { style: S.mono }, target.label), h("div", { style: { ...S.dim, fontSize: 11 } }, target.kind)),
                 h("td", { style: S.td }, h("span", { style: S.dim }, target.detail))
               )
@@ -3597,7 +3691,7 @@
               disabled: models.delJob?.state === "running",
               onClick: () => void actions2.deleteModel(models.rows.find((row) => row.id === models.delAsk) ?? {})
             },
-            models.delJob?.state === "running" ? t("removing") : t("removeConfirm")
+            models.delJob?.state === "running" ? t2("removing") : t2("removeConfirm")
           ),
           h(
             "button",
@@ -3607,7 +3701,7 @@
               style: S.btn,
               onClick: () => ctx.store.set("models", { delPlan: null, delAsk: null, delJob: null })
             },
-            t("close")
+            t2("close")
           )
         ),
         models.delJob ? h(
@@ -3619,7 +3713,7 @@
       ) : null,
       models.debug ? h("div", { style: { ...S.mono, color: C.dim, marginTop: 10, fontSize: 11, overflowWrap: "anywhere" } }, models.debug) : null,
       models.switchJob ? section(
-        t("result"),
+        t2("result"),
         h(
           "div",
           { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 6 } },
@@ -3627,7 +3721,7 @@
           h(
             "span",
             { style: S.mono },
-            models.switchJob.state === "running" ? t("switching") : `${models.switchJob.state}${models.switchJob.error ? ` \xB7 ${models.switchJob.error}` : ""}`
+            models.switchJob.state === "running" ? t2("switching") : `${models.switchJob.state}${models.switchJob.error ? ` \xB7 ${models.switchJob.error}` : ""}`
           )
         ),
         stages(models.switchJob.stages)
@@ -3637,7 +3731,7 @@
   var MODELS = {
     id: "models",
     needs: "tab.models",
-    label: (t) => t("tabModels"),
+    label: (t2) => t2("tabModels"),
     /** The list is live: re-read it on entry instead of showing the last visit. */
     enter: (ctx) => ctx.actions.loadModels(),
     render: (ctx) => h(ModelsBody, { ctx })
@@ -3645,7 +3739,7 @@
 
   // src/client/tabs/overview.js
   var dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
-  function usageSparkline(days, t) {
+  function usageSparkline(days, t2) {
     const points = (days ?? []).map((row) => ({ ...row, total: dayTotal(row) }));
     if (points.length < 2) return null;
     const width = 240;
@@ -3656,7 +3750,7 @@
     const xy = points.map((point, index) => [pad + index * step, height - pad - point.total / max * (height - pad * 2)]);
     return h(
       "svg",
-      { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": t("trendTitle"), style: { display: "block" } },
+      { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": t2("trendTitle"), style: { display: "block" } },
       h("polyline", {
         points: xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
         fill: "none",
@@ -3668,45 +3762,45 @@
         ([x, y], index) => h(
           "circle",
           { key: points[index].day, cx: x, cy: y, r: 3, fill: C.brand },
-          h("title", null, `${points[index].day} \xB7 ${bigNumber(points[index].total)} tokens \xB7 ${points[index].requests ?? 0} ${t("requests")}`)
+          h("title", null, `${points[index].day} \xB7 ${bigNumber(points[index].total)} tokens \xB7 ${points[index].requests ?? 0} ${t2("requests")}`)
         )
       )
     );
   }
-  function TokenCard({ t, usage }) {
+  function TokenCard({ t: t2, usage }) {
     const [open, setOpen2] = useState(false);
     const days = usage?.account?.days ?? [];
     const expandable = days.length >= 2;
     const reqCount = usage?.account?.usage?.requests;
     return h(Card, {
-      label: t("tokensMine"),
-      badge: reqCount != null ? h("span", { className: "sd-num", style: S.pill(C.dim) }, `${reqCount} ${t("requests")}`) : null,
+      label: t2("tokensMine"),
+      badge: reqCount != null ? h("span", { className: "sd-num", style: S.pill(C.dim) }, `${reqCount} ${t2("requests")}`) : null,
       value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
       unit: "tokens",
       large: true,
-      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)}` : t("tokensNeedLogin"),
+      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)}` : t2("tokensNeedLogin"),
       ...expandable ? { onClick: () => setOpen2(!open) } : null,
-      footer: expandable ? h("span", { style: { fontSize: 11, color: C.brand } }, open ? t("trendHide") : t("trendShow")) : null,
-      children: open && expandable ? usageSparkline(days, t) : null
+      footer: expandable ? h("span", { style: { fontSize: 11, color: C.brand } }, open ? t2("trendHide") : t2("trendShow")) : null,
+      children: open && expandable ? usageSparkline(days, t2) : null
     });
   }
   function OverviewBody({ ctx }) {
-    const { t, viewer } = ctx;
+    const { t: t2, viewer } = ctx;
     const status = useSlice("status").row;
     const dashboard = useSlice("dashboard");
     const usage = useSlice("usage").data;
     const section = sectionEl;
     const kv = kvRows;
-    const mine = h(TokenCard, { t, usage });
+    const mine = h(TokenCard, { t: t2, usage });
     const writeAgents = permits(viewer, "action.agents.write");
     const seeMetrics = permits(viewer, "view.overview.metrics");
     if (viewer.member) {
       return h(
         "div",
         null,
-        section(t("tokensMine"), h(CardGrid, null, mine)),
-        seeMetrics ? section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
-        writeAgents ? section(t("agentsPick"), h(AgentPick, { ctx })) : null
+        section(t2("tokensMine"), h(CardGrid, null, mine)),
+        seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
+        writeAgents ? section(t2("agentsPick"), h(AgentPick, { ctx })) : null
       );
     }
     const agents = (status?.agents ?? []).filter((row) => row.configured);
@@ -3714,22 +3808,22 @@
     return h(
       "div",
       null,
-      section(t("tokensMine"), h(CardGrid, null, mine)),
+      section(t2("tokensMine"), h(CardGrid, null, mine)),
       section(
-        t("host"),
+        t2("host"),
         h(
           "div",
           { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
           h("span", { style: S.dot(Boolean(status?.reachable)) }),
           h("span", { style: S.mono }, status?.host ? `${status.host.alias} \xB7 ${status.host.host}:${status.host.port}` : "\u2014"),
-          h("span", { style: S.dim }, status?.reachable ? t("reachable") : t("unreachable")),
-          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t("version")} ${status.version}`) : null
+          h("span", { style: S.dim }, status?.reachable ? t2("reachable") : t2("unreachable")),
+          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t2("version")} ${status.version}`) : null
         )
       ),
-      seeMetrics ? section(t("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
+      seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
       section(
-        t("engines"),
-        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t("enginesEmpty")) : h(
+        t2("engines"),
+        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t2("enginesEmpty")) : h(
           "table",
           { style: S.table },
           h(
@@ -3748,17 +3842,17 @@
         )
       ),
       section(
-        t("endpoint"),
+        t2("endpoint"),
         endpoint ? kv([
           ["URL", endpoint.baseURL],
-          [t("model"), endpoint.model],
-          [t("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
-          [t("via"), endpoint.via]
-        ]) : h("div", { style: S.err }, status?.endpointError ?? t("endpointEmpty"))
+          [t2("model"), endpoint.model],
+          [t2("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
+          [t2("via"), endpoint.via]
+        ]) : h("div", { style: S.err }, status?.endpointError ?? t2("endpointEmpty"))
       ),
       section(
-        t("agentsNow"),
-        agents.length === 0 ? h("div", { style: S.dim }, t("agentEmpty")) : h(
+        t2("agentsNow"),
+        agents.length === 0 ? h("div", { style: S.dim }, t2("agentEmpty")) : h(
           "table",
           { style: S.table },
           h("thead", null, h("tr", null, h("th", { style: S.th }, "agent"), h("th", { style: S.th }, "provider"), h("th", { style: S.th }, "base URL"))),
@@ -3766,7 +3860,7 @@
             "tbody",
             null,
             agents.flatMap((row) => {
-              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t("agentEmpty"), baseURL: "\u2014" }];
+              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t2("agentEmpty"), baseURL: "\u2014" }];
               return list.map(
                 (endpointRow, index) => h(
                   "tr",
@@ -3785,7 +3879,7 @@
   var OVERVIEW = {
     id: "overview",
     needs: "tab.overview",
-    label: (t) => t("tabOverview"),
+    label: (t2) => t2("tabOverview"),
     /**
      * The dashboard is live data: re-read it whenever the tab is opened — but only
      * for a viewer whose group includes `view.overview.metrics` (REQ-003). The
@@ -3805,7 +3899,7 @@
     return `${(n / (1024 * 1024)).toFixed(1)}MB`;
   };
   var itemStatusTone = (st) => st === "done" ? C.okc : st === "accepted" ? C.brand : st === "rejected" ? C.bad : C.warn;
-  var itemStatusLabel = (st, t) => st === "done" ? t("projectItemStatusDone") : st === "accepted" ? t("projectItemStatusAccepted") : st === "rejected" ? t("projectItemStatusRejected") : t("projectItemStatusPending");
+  var itemStatusLabel = (st, t2) => st === "done" ? t2("projectItemStatusDone") : st === "accepted" ? t2("projectItemStatusAccepted") : st === "rejected" ? t2("projectItemStatusRejected") : t2("projectItemStatusPending");
   function visibleProjectsForViewer(projectsState, todosState, viewer) {
     const list = (projectsState.visible ?? []).length > 0 ? projectsState.visible : todosState.projects ?? [];
     if (!viewer?.member) return list;
@@ -3813,7 +3907,7 @@
     if (!me) return list;
     return list.filter((p) => (p.members ?? []).some((m) => m.username === me));
   }
-  function ProjectComposer({ project, kind, t, submitting, onClose, actions: actions2 }) {
+  function ProjectComposer({ project, kind, t: t2, submitting, onClose, actions: actions2 }) {
     const [title, setTitle] = useState("");
     const [content, setContent] = useState("");
     const [files, setFiles] = useState([]);
@@ -3821,13 +3915,13 @@
     return h(
       Card,
       {
-        title: `${project.name} \xB7 ${kind === "bug" ? t("projectSubmitBug") : t("projectSubmitReq")}`,
+        title: `${project.name} \xB7 ${kind === "bug" ? t2("projectSubmitBug") : t2("projectSubmitReq")}`,
         style: { marginBottom: 14, borderColor: kind === "bug" ? C.bad : C.brand },
         children: [
           h("input", {
             type: "text",
             className: "sd-input",
-            placeholder: t("projectItemTitle"),
+            placeholder: t2("projectItemTitle"),
             value: title,
             onChange: (event) => setTitle(event.target.value),
             style: { ...S.input, marginBottom: 6, fontWeight: 600 }
@@ -3835,7 +3929,7 @@
           h("textarea", {
             rows: 4,
             className: "sd-input",
-            placeholder: t("projectItemContent"),
+            placeholder: t2("projectItemContent"),
             value: content,
             onChange: (event) => setContent(event.target.value),
             style: { ...S.input, resize: "vertical", lineHeight: 1.5, marginBottom: 6 }
@@ -3846,7 +3940,7 @@
             h(
               "label",
               { className: "sd-btn", style: { ...S.btn, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 } },
-              `\u{1F4CE} ${t("todoUploadAttachment")}`,
+              `\u{1F4CE} ${t2("todoUploadAttachment")}`,
               h("input", {
                 type: "file",
                 multiple: true,
@@ -3858,7 +3952,7 @@
                 }
               })
             ),
-            files.length > 0 ? h("span", { style: { fontSize: 11.5, color: C.dim } }, files.map((f) => `${f.name} (${formatSize(f.size)})`).join("\u3001")) : h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t("todoAttachments")} (0/10 \xB7 \u226420MB)`)
+            files.length > 0 ? h("span", { style: { fontSize: 11.5, color: C.dim } }, files.map((f) => `${f.name} (${formatSize(f.size)})`).join("\u3001")) : h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoAttachments")} (0/10 \xB7 \u226420MB)`)
           )
         ],
         footer: [
@@ -3875,7 +3969,7 @@
                 if (ok) onClose();
               }
             },
-            submitting ? t("todoUploading") : t("projectItemSubmit")
+            submitting ? t2("todoUploading") : t2("projectItemSubmit")
           ),
           h(
             "button",
@@ -3886,22 +3980,22 @@
               style: S.btn,
               onClick: onClose
             },
-            t("cancel")
+            t2("cancel")
           )
         ]
       }
     );
   }
-  function ProjectInboxDetail({ project, projectsState, t, actions: actions2 }) {
+  function ProjectInboxDetail({ project, projectsState, t: t2, actions: actions2 }) {
     const [noteFor, setNoteFor] = useState({});
     const items = projectsState.inboxItems ?? [];
     const linkedTodos = projectsState.linkedTodos ?? [];
     return h(
       Card,
       {
-        title: `${project.name} \xB7 ${t("projectInboxTitle")}`,
+        title: `${project.name} \xB7 ${t2("projectInboxTitle")}`,
         style: { marginTop: 14 },
-        children: projectsState.inboxBusy ? h("div", { style: S.dim }, t("loading")) : items.length === 0 && linkedTodos.length === 0 ? h("div", { style: S.dim }, t("projectInboxEmpty")) : [
+        children: projectsState.inboxBusy ? h("div", { style: S.dim }, t2("loading")) : items.length === 0 && linkedTodos.length === 0 ? h("div", { style: S.dim }, t2("projectInboxEmpty")) : [
           ...items.map(
             (item) => h(
               "div",
@@ -3923,12 +4017,12 @@
                 h(
                   "div",
                   { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-                  h("span", { style: S.pill(item.kind === "bug" ? C.bad : C.brand) }, item.kind === "bug" ? t("projectItemKindBug") : t("projectItemKindReq")),
+                  h("span", { style: S.pill(item.kind === "bug" ? C.bad : C.brand) }, item.kind === "bug" ? t2("projectItemKindBug") : t2("projectItemKindReq")),
                   h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, item.title),
-                  h("span", { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t)),
-                  item.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t("todoSyncedBadge")} ${item.synced_ref}`) : null
+                  h("span", { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t2)),
+                  item.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${item.synced_ref}`) : null
                 ),
-                h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t("todoCreator")}: ${item.creator}`)
+                h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoCreator")}: ${item.creator}`)
               ),
               item.content ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, item.content) : null,
               (item.attachments ?? []).length > 0 ? h(
@@ -3947,14 +4041,14 @@
                   )
                 )
               ) : null,
-              item.resolution_note ? h("div", { style: { fontSize: 12, color: C.okc } }, `${t("projectItemResolution")}\uFF1A${item.resolution_note}`) : null,
+              item.resolution_note ? h("div", { style: { fontSize: 12, color: C.okc } }, `${t2("projectItemResolution")}\uFF1A${item.resolution_note}`) : null,
               item.canManage ? h(
                 "div",
                 { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 } },
                 h("input", {
                   type: "text",
                   className: "sd-input",
-                  placeholder: t("projectItemResolution"),
+                  placeholder: t2("projectItemResolution"),
                   value: noteFor[item.id] ?? item.resolution_note ?? "",
                   onChange: (event) => setNoteFor({ ...noteFor, [item.id]: event.target.value }),
                   style: { ...S.input, flex: "1 1 180px", fontSize: 11.5 }
@@ -3969,7 +4063,7 @@
                       style: { ...S.btn, padding: "3px 8px", fontSize: 11.5 },
                       onClick: () => void actions2.updateProjectItem(item.id, { status: nextSt, resolution_note: noteFor[item.id] ?? item.resolution_note ?? "" })
                     },
-                    itemStatusLabel(nextSt, t)
+                    itemStatusLabel(nextSt, t2)
                   )
                 )
               ) : null
@@ -3996,14 +4090,14 @@
                 h(
                   "div",
                   { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-                  h("span", { style: S.pill(C.dim) }, `${t("tabTodos")} #${td.id}`),
+                  h("span", { style: S.pill(C.dim) }, `${t2("tabTodos")} #${td.id}`),
                   h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, td.title),
-                  h("span", { style: S.pill(td.ready ? C.okc : C.warn) }, td.ready ? t("projectTodoStageReady") : t("projectTodoStageWaiting")),
-                  td.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t("todoSyncedBadge")} ${td.synced_ref}`) : null
+                  h("span", { style: S.pill(td.ready ? C.okc : C.warn) }, td.ready ? t2("projectTodoStageReady") : t2("projectTodoStageWaiting")),
+                  td.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${td.synced_ref}`) : null
                 ),
                 h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${td.assignee} \xB7 ${td.creator}`)
               ),
-              td.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, `${t("todoReplyLabel")}\uFF1A${td.reply_text}`) : null,
+              td.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, `${t2("todoReplyLabel")}\uFF1A${td.reply_text}`) : null,
               (td.attachments ?? []).length > 0 ? h(
                 "div",
                 { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
@@ -4026,13 +4120,13 @@
       }
     );
   }
-  function AdminProjectsManage({ projectsState, t, actions: actions2 }) {
+  function AdminProjectsManage({ projectsState, t: t2, actions: actions2 }) {
     const orgs = projectsState.orgs ?? [];
     const rows = projectsState.rows ?? [];
     const orgForm = projectsState.orgForm ?? { id: "", name: "" };
     const form = projectsState.form ?? { id: "", org_id: "", name: "", aliases: "", description: "", url: "", status: "active" };
     return sectionEl(
-      t("orgsAndProjects"),
+      t2("orgsAndProjects"),
       h(
         Card,
         {
@@ -4040,7 +4134,7 @@
             h(
               "div",
               { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 10 } },
-              h(Field, { label: t("orgName"), value: orgForm.name, onChange: (v) => actions2.setOrgForm({ name: v }) }),
+              h(Field, { label: t2("orgName"), value: orgForm.name, onChange: (v) => actions2.setOrgForm({ name: v }) }),
               h(
                 "button",
                 {
@@ -4050,7 +4144,7 @@
                   disabled: !String(orgForm.name ?? "").trim(),
                   onClick: () => void actions2.saveOrg()
                 },
-                orgForm.id ? t("save") : t("addOrg")
+                orgForm.id ? t2("save") : t2("addOrg")
               )
             ),
             h(
@@ -4059,7 +4153,7 @@
               h(
                 "label",
                 { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
-                h("span", { style: S.label }, t("orgName")),
+                h("span", { style: S.label }, t2("orgName")),
                 h(
                   "select",
                   {
@@ -4071,9 +4165,9 @@
                   orgs.map((o) => h("option", { key: o.id, value: String(o.id) }, o.name))
                 )
               ),
-              h(Field, { label: t("projectName"), value: form.name, onChange: (v) => actions2.setProjectForm({ name: v }) }),
-              h(Field, { label: t("projectUrl"), value: form.url ?? "", onChange: (v) => actions2.setProjectForm({ url: v }) }),
-              h(Field, { label: t("projectAliases"), value: form.aliases ?? "", onChange: (v) => actions2.setProjectForm({ aliases: v }) }),
+              h(Field, { label: t2("projectName"), value: form.name, onChange: (v) => actions2.setProjectForm({ name: v }) }),
+              h(Field, { label: t2("projectUrl"), value: form.url ?? "", onChange: (v) => actions2.setProjectForm({ url: v }) }),
+              h(Field, { label: t2("projectAliases"), value: form.aliases ?? "", onChange: (v) => actions2.setProjectForm({ aliases: v }) }),
               h(
                 "button",
                 {
@@ -4083,7 +4177,7 @@
                   disabled: !String(form.name ?? "").trim(),
                   onClick: () => void actions2.saveProject()
                 },
-                form.id ? t("save") : t("addProject")
+                form.id ? t2("save") : t2("addProject")
               ),
               form.id ? h(
                 "button",
@@ -4093,7 +4187,7 @@
                   style: S.btn,
                   onClick: () => actions2.setProjectForm({ id: "", name: "", aliases: "", description: "", url: "", status: "active" })
                 },
-                t("cancel")
+                t2("cancel")
               ) : null
             ),
             rows.length > 0 ? h(
@@ -4112,16 +4206,16 @@
                     h("span", { style: { fontWeight: 600 } }, p.name),
                     h("span", { style: S.pill(C.dim) }, p.org_name),
                     p.url ? h("span", { style: S.mono }, p.url) : null,
-                    p.status === "archived" ? h("span", { style: S.pill(C.warn) }, t("archived")) : null
+                    p.status === "archived" ? h("span", { style: S.pill(C.warn) }, t2("archived")) : null
                   ),
                   h(
                     "div",
                     { style: { display: "flex", gap: 6 } },
-                    h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.editProject(p) }, t("todoEdit")),
+                    h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.editProject(p) }, t2("todoEdit")),
                     h(
                       "button",
                       { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(p) },
-                      p.status === "archived" ? t("activate") : t("archive")
+                      p.status === "archived" ? t2("activate") : t2("archive")
                     )
                   )
                 )
@@ -4133,7 +4227,7 @@
     );
   }
   function ProjectsBody({ ctx }) {
-    const { t, viewer, actions: actions2 } = ctx;
+    const { t: t2, viewer, actions: actions2 } = ctx;
     const projectsState = useSlice("projects");
     const todosState = useSlice("todos");
     const [composer, setComposer] = useState(null);
@@ -4147,14 +4241,14 @@
       composer ? h(ProjectComposer, {
         project: composer.project,
         kind: composer.kind,
-        t,
+        t: t2,
         submitting: Boolean(projectsState.submitting),
         onClose: () => setComposer(null),
         actions: actions2
       }) : null,
       sectionEl(
-        t("projectsTitle"),
-        list.length === 0 ? h("div", { style: S.dim }, t("projectsEmpty")) : h(
+        t2("projectsTitle"),
+        list.length === 0 ? h("div", { style: S.dim }, t2("projectsEmpty")) : h(
           CardGrid,
           null,
           list.map(
@@ -4166,9 +4260,9 @@
               children: h(
                 "div",
                 { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 } },
-                h("span", { style: S.pill((proj.pendingRequirements ?? 0) > 0 ? C.brand : C.dim) }, `${t("projectPendingReqs")} ${proj.pendingRequirements ?? 0}`),
-                h("span", { style: S.pill((proj.pendingBugs ?? 0) > 0 ? C.bad : C.dim) }, `${t("projectPendingBugs")} ${proj.pendingBugs ?? 0}`),
-                h("span", { style: S.pill(C.dim) }, `${t("projectLinkedTodos")} ${proj.linkedTodoCount ?? 0}`)
+                h("span", { style: S.pill((proj.pendingRequirements ?? 0) > 0 ? C.brand : C.dim) }, `${t2("projectPendingReqs")} ${proj.pendingRequirements ?? 0}`),
+                h("span", { style: S.pill((proj.pendingBugs ?? 0) > 0 ? C.bad : C.dim) }, `${t2("projectPendingBugs")} ${proj.pendingBugs ?? 0}`),
+                h("span", { style: S.pill(C.dim) }, `${t2("projectLinkedTodos")} ${proj.linkedTodoCount ?? 0}`)
               ),
               footer: [
                 proj.url ? h(
@@ -4181,7 +4275,7 @@
                     className: "sd-btn",
                     style: { ...S.btn, textDecoration: "none" }
                   },
-                  t("projectOpenSite")
+                  t2("projectOpenSite")
                 ) : null,
                 h(
                   "button",
@@ -4192,7 +4286,7 @@
                     style: S.btn,
                     onClick: () => setComposer({ project: proj, kind: "requirement" })
                   },
-                  t("projectSubmitReq")
+                  t2("projectSubmitReq")
                 ),
                 h(
                   "button",
@@ -4203,7 +4297,7 @@
                     style: S.btn,
                     onClick: () => setComposer({ project: proj, kind: "bug" })
                   },
-                  t("projectSubmitBug")
+                  t2("projectSubmitBug")
                 ),
                 h(
                   "button",
@@ -4214,21 +4308,21 @@
                     style: selected?.id === proj.id ? S.primary : S.btn,
                     onClick: () => void actions2.loadProjectInbox(proj.id)
                   },
-                  t("projectViewInbox")
+                  t2("projectViewInbox")
                 )
               ]
             })
           )
         )
       ),
-      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t, actions: actions2 }) : null,
-      isAdmin ? h(AdminProjectsManage, { projectsState, t, actions: actions2 }) : null
+      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t: t2, actions: actions2 }) : null,
+      isAdmin ? h(AdminProjectsManage, { projectsState, t: t2, actions: actions2 }) : null
     );
   }
   var PROJECTS = {
     id: "projects",
     needs: "tab.projects",
-    label: (t) => t("tabProjects"),
+    label: (t2) => t2("tabProjects"),
     enter: (ctx) => {
       void ctx.actions.loadProjects();
       if (!ctx.viewer.member && ctx.viewer.admin) void ctx.actions.loadAdminProjects();
@@ -4238,7 +4332,7 @@
 
   // src/client/tabs/services.js
   function ServicesBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
+    const { t: t2, actions: actions2 } = ctx;
     const services = useSlice("services");
     const models = useSlice("models");
     const deploy = useSlice("deploy");
@@ -4249,30 +4343,30 @@
       "div",
       null,
       section(
-        t("addSmallRecipe"),
-        h("div", { style: { ...S.dim, marginBottom: 8 } }, t("addRecipeHint")),
-        h(Field, { label: t("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+        t2("addSmallRecipe"),
+        h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("addRecipeHint")),
+        h(Field, { label: t2("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
         h(
           "div",
           { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
           h(
             "button",
             { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan("small"), disabled: deploy.planBusy || !deploy.url.trim() },
-            deploy.planBusy ? t("deployChecking") : t("check")
+            deploy.planBusy ? t2("deployChecking") : t2("check")
           ),
           h(
             "button",
             { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy("small"), disabled: deploy.jobBusy || !deploy.url.trim() },
-            deploy.jobBusy ? t("deployRunning") : t("deploy")
+            deploy.jobBusy ? t2("deployRunning") : t2("deploy")
           )
         ),
         deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
       ),
       small.length > 0 ? section(
-        t("models"),
+        t2("models"),
         h(ModelRows, {
           models: small,
-          t,
+          t: t2,
           switchAsk: models.switchAsk,
           setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
           busy: models.switchJob?.state === "running" || models.updateJob?.state === "running" || models.delJob?.state === "running",
@@ -4285,9 +4379,9 @@
         })
       ) : null,
       section(
-        t("tabServices"),
-        h("div", { style: { ...S.dim, marginBottom: 10 } }, t("servicesHint")),
-        services.error ? h("div", { style: S.err }, `${t("error")}: ${services.error}`) : null,
+        t2("tabServices"),
+        h("div", { style: { ...S.dim, marginBottom: 10 } }, t2("servicesHint")),
+        services.error ? h("div", { style: S.err }, `${t2("error")}: ${services.error}`) : null,
         // A service action answers with what it did and what it deliberately kept
         // (a volume, a token). The old code stored a string and rendered fields of
         // it, so the line read "undefined: done"; the note is an object now.
@@ -4297,10 +4391,10 @@
           `${services.note.action}: ${services.note.detail ?? "done"}`,
           services.note.kept?.length ? ` \xB7 kept: ${services.note.kept.join(" \xB7 ")}` : ""
         ) : null,
-        services.rows.length === 0 ? h("div", { style: S.dim }, t("servicesEmpty")) : h(
+        services.rows.length === 0 ? h("div", { style: S.dim }, t2("servicesEmpty")) : h(
           "table",
           { style: S.table },
-          h("thead", null, h("tr", null, [t("model"), t("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h("thead", null, h("tr", null, [t2("model"), t2("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
           h(
             "tbody",
             null,
@@ -4319,7 +4413,7 @@
                 h(
                   "td",
                   { style: { ...S.td, whiteSpace: "nowrap" } },
-                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t("runningState") : t("stopped")),
+                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t2("runningState") : t2("stopped")),
                   h(
                     "button",
                     {
@@ -4328,12 +4422,12 @@
                       disabled: services.busy != null,
                       onClick: () => void actions2.serviceAct(service, service.running ? "stop" : "start")
                     },
-                    service.running ? t("stop") : t("start")
+                    service.running ? t2("stop") : t2("start")
                   ),
                   h(
                     "button",
                     { type: "button", className: "sd-btn", style: S.btn, disabled: services.busy != null, onClick: () => void actions2.serviceAct(service, "delete") },
-                    t("remove")
+                    t2("remove")
                   )
                 )
               )
@@ -4346,16 +4440,16 @@
   var SERVICES = {
     id: "services",
     needs: "tab.services",
-    label: (t) => t("tabServices"),
+    label: (t2) => t2("tabServices"),
     enter: (ctx) => ctx.actions.loadServices(),
     render: (ctx) => h(ServicesBody, { ctx })
   };
 
   // src/client/tabs/todos.js
   var priorityTone = (priority) => priority === "high" ? C.bad : priority === "low" ? C.tertiary : C.dim;
-  var priorityText = (priority, t) => priority === "high" ? t("todoPriorityHigh") : priority === "low" ? t("todoPriorityLow") : t("todoPriorityNormal");
+  var priorityText = (priority, t2) => priority === "high" ? t2("todoPriorityHigh") : priority === "low" ? t2("todoPriorityLow") : t2("todoPriorityNormal");
   var statusTone = (status) => status === "done" ? C.okc : status === "in_progress" ? C.brand : C.dim;
-  var statusText = (status, t) => status === "done" ? t("todoStatusDone") : status === "in_progress" ? t("todoStatusInProgress") : t("todoStatusOpen");
+  var statusText = (status, t2) => status === "done" ? t2("todoStatusDone") : status === "in_progress" ? t2("todoStatusInProgress") : t2("todoStatusOpen");
   var formatStamp = (sec) => {
     if (!sec) return "";
     try {
@@ -4401,7 +4495,7 @@
       label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
     }));
   }
-  function AttachmentList({ attachments, canDeleteAtt, saving, t, actions: actions2 }) {
+  function AttachmentList({ attachments, canDeleteAtt, saving, t: t2, actions: actions2 }) {
     const list = Array.isArray(attachments) ? attachments : [];
     if (list.length === 0) return null;
     return h(
@@ -4444,13 +4538,13 @@
               onClick: () => void actions2.deleteTodoAttachment(att.id),
               style: { ...S.btn, padding: "1px 6px", fontSize: 10.5 }
             },
-            t("todoRemoveAttachment")
+            t2("todoRemoveAttachment")
           ) : null
         )
       )
     );
   }
-  function IncomingTransfersBanner({ transfers, t, saving, actions: actions2 }) {
+  function IncomingTransfersBanner({ transfers, t: t2, saving, actions: actions2 }) {
     const list = Array.isArray(transfers) ? transfers : [];
     const [rejectId, setRejectId] = useState(null);
     const [rejectNote, setRejectNote] = useState("");
@@ -4458,7 +4552,7 @@
     return h(
       Card,
       {
-        title: `${t("todoTransferIncomingTitle")} (${list.length})`,
+        title: `${t2("todoTransferIncomingTitle")} (${list.length})`,
         style: { marginBottom: 12, borderColor: C.warn },
         children: list.map(
           (item) => h(
@@ -4497,7 +4591,7 @@
                     disabled: saving,
                     onClick: () => void actions2.acceptTodoTransfer(item.id)
                   },
-                  t("todoTransferAccept")
+                  t2("todoTransferAccept")
                 ),
                 h(
                   "button",
@@ -4517,19 +4611,19 @@
                       }
                     }
                   },
-                  t("todoTransferReject")
+                  t2("todoTransferReject")
                 )
               )
             ),
-            item.transfer_note ? h("div", { style: { fontSize: 12, color: C.dim } }, `${t("todoTransferNote")}: ${item.transfer_note}`) : null,
-            (item.attachments ?? []).length > 0 ? h(AttachmentList, { attachments: item.attachments, canDeleteAtt: () => false, saving, t, actions: actions2 }) : null,
+            item.transfer_note ? h("div", { style: { fontSize: 12, color: C.dim } }, `${t2("todoTransferNote")}: ${item.transfer_note}`) : null,
+            (item.attachments ?? []).length > 0 ? h(AttachmentList, { attachments: item.attachments, canDeleteAtt: () => false, saving, t: t2, actions: actions2 }) : null,
             rejectId === item.id ? h(
               "div",
               { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
               h("input", {
                 type: "text",
                 className: "sd-input",
-                placeholder: t("todoTransferRejectNote"),
+                placeholder: t2("todoTransferRejectNote"),
                 value: rejectNote,
                 onChange: (event) => setRejectNote(event.target.value),
                 style: { ...S.input, flex: "1 1 200px", fontSize: 12 }
@@ -4547,7 +4641,7 @@
                     setRejectNote("");
                   }
                 },
-                t("todoTransferReject")
+                t2("todoTransferReject")
               ),
               h(
                 "button",
@@ -4560,7 +4654,7 @@
                     setRejectNote("");
                   }
                 },
-                t("cancel")
+                t2("cancel")
               )
             ) : null
           )
@@ -4568,7 +4662,7 @@
       }
     );
   }
-  function TodoDraftsPreview({ t, todos, projects, actions: actions2 }) {
+  function TodoDraftsPreview({ t: t2, todos, projects, actions: actions2 }) {
     const drafts = todos.drafts ?? [];
     if (drafts.length === 0) return null;
     const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
@@ -4580,7 +4674,7 @@
     return h(
       Card,
       {
-        title: `${t("todoDraftsTitle")} (${drafts.length})`,
+        title: `${t2("todoDraftsTitle")} (${drafts.length})`,
         style: { marginBottom: 12 },
         children: drafts.map((draft, idx) => {
           const members = memberOptions(todos, draft.project_id && draft.project_id !== "none" ? draft.project_id : "");
@@ -4606,7 +4700,7 @@
               h("input", {
                 type: "text",
                 className: "sd-input",
-                placeholder: t("todoTitle"),
+                placeholder: t2("todoTitle"),
                 value: draft.title ?? "",
                 onChange: (event) => actions2.updateTodoDraft(idx, { title: event.target.value }),
                 style: { ...S.input, flex: "1 1 220px", minWidth: 160, fontWeight: 600 }
@@ -4620,7 +4714,7 @@
                   disabled: Boolean(todos.publishingDrafts),
                   onClick: () => actions2.removeTodoDraft(idx)
                 },
-                t("todoDraftRemove")
+                t2("todoDraftRemove")
               )
             ),
             h(
@@ -4630,44 +4724,44 @@
                 "select",
                 {
                   className: "sd-input",
-                  "aria-label": t("todoProject"),
+                  "aria-label": t2("todoProject"),
                   value: draft.project_id ?? "",
                   onChange: (event) => actions2.updateTodoDraft(idx, { project_id: event.target.value }),
                   style: { ...S.input, width: "auto", minWidth: 160, ...projectUndecided ? { borderColor: C.warn } : null }
                 },
-                h("option", { value: "" }, t("todoDraftSelectProject")),
-                h("option", { value: "none" }, t("todoProjectUnlinkedOffice")),
+                h("option", { value: "" }, t2("todoDraftSelectProject")),
+                h("option", { value: "none" }, t2("todoProjectUnlinkedOffice")),
                 activeProjects.map((p) => h("option", { key: p.id, value: String(p.id) }, p.name))
               ) : null,
               h(
                 "select",
                 {
                   className: "sd-input",
-                  "aria-label": t("todoAssignee"),
+                  "aria-label": t2("todoAssignee"),
                   value: draft.assignee ?? "",
                   onChange: (event) => actions2.updateTodoDraft(idx, { assignee: event.target.value }),
                   style: { ...S.input, width: "auto", minWidth: 130, ...!draft.assignee ? { borderColor: C.bad } : null }
                 },
-                h("option", { value: "" }, t("todoDraftSelectAssignee")),
+                h("option", { value: "" }, t2("todoDraftSelectAssignee")),
                 members.map((m) => h("option", { key: m.username, value: m.username }, m.label))
               ),
               h(
                 "select",
                 {
                   className: "sd-input",
-                  "aria-label": t("todoPriority"),
+                  "aria-label": t2("todoPriority"),
                   value: draft.priority ?? "normal",
                   onChange: (event) => actions2.updateTodoDraft(idx, { priority: event.target.value }),
                   style: { ...S.input, width: "auto", minWidth: 90 }
                 },
-                h("option", { value: "high" }, t("todoPriorityHigh")),
-                h("option", { value: "normal" }, t("todoPriorityNormal")),
-                h("option", { value: "low" }, t("todoPriorityLow"))
+                h("option", { value: "high" }, t2("todoPriorityHigh")),
+                h("option", { value: "normal" }, t2("todoPriorityNormal")),
+                h("option", { value: "low" }, t2("todoPriorityLow"))
               ),
               h("input", {
                 type: "date",
                 className: "sd-input",
-                "aria-label": t("todoDueDate"),
+                "aria-label": t2("todoDueDate"),
                 value: draft.due_date ?? "",
                 onChange: (event) => actions2.updateTodoDraft(idx, { due_date: event.target.value }),
                 style: { ...S.input, width: "auto", minWidth: 135 }
@@ -4676,12 +4770,12 @@
             h("input", {
               type: "text",
               className: "sd-input",
-              placeholder: t("todoDescription"),
+              placeholder: t2("todoDescription"),
               value: draft.description ?? "",
               onChange: (event) => actions2.updateTodoDraft(idx, { description: event.target.value }),
               style: { ...S.input, fontSize: 12 }
             }),
-            projectUndecided ? h("div", { style: { fontSize: 11.5, color: C.warn } }, `\u26A0 ${t("todoDraftProjectRequired")}`) : null,
+            projectUndecided ? h("div", { style: { fontSize: 11.5, color: C.warn } }, `\u26A0 ${t2("todoDraftProjectRequired")}`) : null,
             (draft.issues ?? []).map((msg, i) => h("div", { key: i, style: { fontSize: 11.5, color: C.warn } }, `\u26A0 ${msg}`)),
             draft.error ? h("div", { style: S.err }, draft.error) : null
           );
@@ -4697,7 +4791,7 @@
               disabled: !allReady || Boolean(todos.publishingDrafts),
               onClick: () => void actions2.publishTodoDrafts()
             },
-            todos.publishingDrafts ? t("todoDraftPublishing") : `${t("todoDraftPublish")} (${drafts.length})`
+            todos.publishingDrafts ? t2("todoDraftPublishing") : `${t2("todoDraftPublish")} (${drafts.length})`
           ),
           h(
             "button",
@@ -4709,13 +4803,13 @@
               disabled: Boolean(todos.publishingDrafts),
               onClick: () => actions2.clearTodoDrafts()
             },
-            t("todoDraftClear")
+            t2("todoDraftClear")
           )
         ]
       }
     );
   }
-  function TodoNlBar({ t, todos, actions: actions2 }) {
+  function TodoNlBar({ t: t2, todos, actions: actions2 }) {
     const canParse = Boolean(String(todos.nlText ?? "").trim()) && !todos.nlBusy;
     return h(
       Card,
@@ -4728,7 +4822,7 @@
             h("textarea", {
               rows: 2,
               className: "sd-input",
-              placeholder: t("todoNlPlaceholder"),
+              placeholder: t2("todoNlPlaceholder"),
               value: todos.nlText ?? "",
               onChange: (event) => actions2.setTodoNlText(event.target.value),
               onKeyDown: (event) => {
@@ -4751,7 +4845,7 @@
                   disabled: !canParse,
                   onClick: () => void actions2.parseTodoNl()
                 },
-                todos.nlBusy ? t("todoNlParsing") : t("todoNlParse")
+                todos.nlBusy ? t2("todoNlParsing") : t2("todoNlParse")
               ),
               h(
                 "button",
@@ -4761,7 +4855,7 @@
                   style: S.btn,
                   onClick: () => todos.composerOpen ? actions2.closeTodoComposer() : actions2.openTodoComposer(null)
                 },
-                t("todoManualToggle")
+                t2("todoManualToggle")
               )
             )
           ),
@@ -4777,14 +4871,14 @@
                 style: { ...S.btn, padding: "2px 8px", fontSize: 11.5 },
                 onClick: () => actions2.openTodoComposer(null)
               },
-              t("todoSwitchManual")
+              t2("todoSwitchManual")
             )
           ) : null
         ]
       }
     );
   }
-  function TodoComposer({ t, todos, projects, actions: actions2 }) {
+  function TodoComposer({ t: t2, todos, projects, actions: actions2 }) {
     const form = todos.form;
     const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
     const members = memberOptions(todos, form.project_id);
@@ -4792,11 +4886,11 @@
     return h(
       Card,
       {
-        title: form.id ? t("todoEdit") : t("todoNew"),
+        title: form.id ? t2("todoEdit") : t2("todoNew"),
         style: { marginBottom: 12 },
         children: [
           h(Field, {
-            label: t("todoTitle"),
+            label: t2("todoTitle"),
             value: form.title,
             onChange: (value) => actions2.setTodoForm({ title: value })
           }),
@@ -4806,7 +4900,7 @@
             activeProjects.length > 0 ? h(
               "label",
               { style: { ...S.field, flex: "1 1 160px", minWidth: 140, marginBottom: 8 } },
-              h("span", { style: S.label }, t("todoProject")),
+              h("span", { style: S.label }, t2("todoProject")),
               h(
                 "select",
                 {
@@ -4815,7 +4909,7 @@
                   value: form.project_id ?? "",
                   onChange: (event) => actions2.setTodoForm({ project_id: event.target.value })
                 },
-                h("option", { value: "" }, t("todoProjectNone")),
+                h("option", { value: "" }, t2("todoProjectNone")),
                 activeProjects.map(
                   (p) => h("option", { key: p.id, value: String(p.id) }, p.org_name ? `${p.name}\uFF08${p.org_name}\uFF09` : p.name)
                 )
@@ -4824,8 +4918,8 @@
             h(
               "label",
               { style: { ...S.field, flex: "1 1 150px", minWidth: 140, marginBottom: 8 } },
-              h("span", { style: S.label }, t("todoAssignee")),
-              members.length === 0 ? h("div", { style: S.dim }, t("todoNoMembers")) : h(
+              h("span", { style: S.label }, t2("todoAssignee")),
+              members.length === 0 ? h("div", { style: S.dim }, t2("todoNoMembers")) : h(
                 "select",
                 {
                   className: "sd-input",
@@ -4839,7 +4933,7 @@
             h(
               "label",
               { style: { ...S.field, flex: "0 1 130px", minWidth: 110, marginBottom: 8 } },
-              h("span", { style: S.label }, t("todoPriority")),
+              h("span", { style: S.label }, t2("todoPriority")),
               h(
                 "select",
                 {
@@ -4848,15 +4942,15 @@
                   value: form.priority ?? "normal",
                   onChange: (event) => actions2.setTodoForm({ priority: event.target.value })
                 },
-                h("option", { value: "high" }, t("todoPriorityHigh")),
-                h("option", { value: "normal" }, t("todoPriorityNormal")),
-                h("option", { value: "low" }, t("todoPriorityLow"))
+                h("option", { value: "high" }, t2("todoPriorityHigh")),
+                h("option", { value: "normal" }, t2("todoPriorityNormal")),
+                h("option", { value: "low" }, t2("todoPriorityLow"))
               )
             ),
             h(
               "label",
               { style: { ...S.field, flex: "0 1 160px", minWidth: 140, marginBottom: 8 } },
-              h("span", { style: S.label }, t("todoDueDate")),
+              h("span", { style: S.label }, t2("todoDueDate")),
               h("input", {
                 type: "date",
                 className: "sd-input",
@@ -4869,7 +4963,7 @@
           h(
             "label",
             { style: { ...S.field, maxWidth: "100%", marginBottom: 6 } },
-            h("span", { style: S.label }, t("todoDescription")),
+            h("span", { style: S.label }, t2("todoDescription")),
             h("textarea", {
               rows: 3,
               className: "sd-input",
@@ -4890,7 +4984,7 @@
               disabled: !canSubmit,
               onClick: () => void actions2.saveTodo()
             },
-            form.id ? t("todoSave") : t("todoCreate")
+            form.id ? t2("todoSave") : t2("todoCreate")
           ),
           h(
             "button",
@@ -4901,13 +4995,13 @@
               style: S.btn,
               onClick: () => actions2.closeTodoComposer()
             },
-            t("cancel")
+            t2("cancel")
           )
         ]
       }
     );
   }
-  function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
+  function TodoRow({ todo, me, t: t2, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
     const [replyOpen, setReplyOpen] = useState(false);
     const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? "");
     const [transferOpen, setTransferOpen] = useState(false);
@@ -4987,26 +5081,26 @@
               todo.title
             ),
             todo.project_name ? h("span", { style: S.pill(C.brand), title: todo.org_name ? `${todo.org_name} \xB7 ${todo.project_name}` : todo.project_name }, todo.project_name) : null,
-            h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
-            h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
-            todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null,
-            todo.transfer_to ? h("span", { style: S.pill(C.warn) }, `${t("todoTransferPending")} ${todo.transfer_to}`) : null,
+            h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t2)),
+            h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t2)),
+            todo.overdue ? h("span", { style: S.pill(C.bad) }, t2("todoOverdue")) : null,
+            todo.transfer_to ? h("span", { style: S.pill(C.warn) }, `${t2("todoTransferPending")} ${todo.transfer_to}`) : null,
             !todo.transfer_to && todo.transfer_rejected_by ? h(
               "span",
               { style: S.pill(C.dim) },
-              `${todo.transfer_rejected_by} ${t("todoTransferRejectedBy")}${todo.transfer_reject_note ? `\uFF1A${todo.transfer_reject_note}` : ""}`
+              `${todo.transfer_rejected_by} ${t2("todoTransferRejectedBy")}${todo.transfer_reject_note ? `\uFF1A${todo.transfer_reject_note}` : ""}`
             ) : null,
-            todo.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t("todoSyncedBadge")} ${todo.synced_ref}`) : null
+            todo.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${todo.synced_ref}`) : null
           ),
           h(
             "div",
             { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontSize: 11.5, color: C.dim } },
-            h("span", null, `${t("todoAssignee")}: ${todo.assignee}`),
-            h("span", null, `${t("todoCreator")}: ${todo.creator}`),
+            h("span", null, `${t2("todoAssignee")}: ${todo.assignee}`),
+            h("span", null, `${t2("todoCreator")}: ${todo.creator}`),
             todo.due_date ? h(
               "span",
               { className: "sd-num", style: { color: todo.overdue ? C.bad : C.dim, fontWeight: todo.overdue ? 600 : 400 } },
-              `${t("todoDueDate").replace(/（.*?）|\(.*?\)/g, "").trim()}: ${todo.due_date}`
+              `${t2("todoDueDate").replace(/（.*?）|\(.*?\)/g, "").trim()}: ${todo.due_date}`
             ) : null
           )
         ),
@@ -5022,7 +5116,7 @@
               disabled: saving,
               onClick: openReplyBox
             },
-            done || hasOwnReply ? t("todoReplyEdit") : t("todoReplyAction")
+            done || hasOwnReply ? t2("todoReplyEdit") : t2("todoReplyAction")
           ) : null,
           todo.canTransfer && transferCandidates.length > 0 ? h(
             "button",
@@ -5033,7 +5127,7 @@
               disabled: saving,
               onClick: openTransferBox
             },
-            t("todoTransferAction")
+            t2("todoTransferAction")
           ) : null,
           todo.canCancelTransfer ? h(
             "button",
@@ -5044,7 +5138,7 @@
               disabled: saving,
               onClick: () => void actions2.cancelTodoTransfer(todo.id)
             },
-            t("todoTransferCancel")
+            t2("todoTransferCancel")
           ) : null,
           todo.canReopen ? h(
             "button",
@@ -5055,7 +5149,7 @@
               disabled: saving,
               onClick: () => void actions2.updateTodoStatus(todo.id, "open")
             },
-            t("todoReopen")
+            t2("todoReopen")
           ) : null,
           todo.canEdit ? h(
             "button",
@@ -5066,7 +5160,7 @@
               disabled: saving,
               onClick: () => actions2.openTodoComposer(todo)
             },
-            t("todoEdit")
+            t2("todoEdit")
           ) : null,
           todo.canDelete ? h(
             "button",
@@ -5077,7 +5171,7 @@
               disabled: saving,
               onClick: onAskDelete
             },
-            askDelete ? t("todoDeleteConfirm") : t("todoDelete")
+            askDelete ? t2("todoDeleteConfirm") : t2("todoDelete")
           ) : null
         )
       ),
@@ -5100,7 +5194,7 @@
           "select",
           {
             className: "sd-input",
-            "aria-label": t("todoTransferTarget"),
+            "aria-label": t2("todoTransferTarget"),
             value: transferTo,
             onChange: (event) => setTransferTo(event.target.value),
             style: { ...S.input, width: "auto", minWidth: 140 }
@@ -5110,7 +5204,7 @@
         h("input", {
           type: "text",
           className: "sd-input",
-          placeholder: t("todoTransferNote"),
+          placeholder: t2("todoTransferNote"),
           value: transferNote,
           onChange: (event) => setTransferNote(event.target.value),
           style: { ...S.input, flex: "1 1 180px", fontSize: 12 }
@@ -5124,7 +5218,7 @@
             disabled: saving || !transferTo,
             onClick: () => void submitTransfer()
           },
-          t("todoTransferSend")
+          t2("todoTransferSend")
         ),
         h(
           "button",
@@ -5134,7 +5228,7 @@
             style: S.btn,
             onClick: () => setTransferOpen(false)
           },
-          t("cancel")
+          t2("cancel")
         )
       ) : null,
       replyOpen ? h(
@@ -5154,7 +5248,7 @@
         h("textarea", {
           rows: 4,
           className: "sd-input",
-          placeholder: t("todoReplyPlaceholder"),
+          placeholder: t2("todoReplyPlaceholder"),
           value: replyDraft,
           onChange: (event) => setReplyDraft(event.target.value),
           style: { ...S.input, resize: "vertical", lineHeight: 1.5 }
@@ -5168,7 +5262,7 @@
               className: "sd-btn",
               style: { ...S.btn, cursor: saving ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 4 }
             },
-            saving ? t("todoUploading") : `\u{1F4CE} ${t("todoUploadAttachment")}`,
+            saving ? t2("todoUploading") : `\u{1F4CE} ${t2("todoUploadAttachment")}`,
             h("input", {
               type: "file",
               multiple: true,
@@ -5183,10 +5277,10 @@
               }
             })
           ),
-          h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t("todoAttachments")} (${attachments.length}/10 \xB7 \u226420MB)`)
+          h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoAttachments")} (${attachments.length}/10 \xB7 \u226420MB)`)
         ),
-        h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions: actions2 }),
-        !done && !canCompleteNow ? h("div", { style: { fontSize: 11.5, color: C.warn } }, t("todoReplyRequireHint")) : null,
+        h(AttachmentList, { attachments, canDeleteAtt, saving, t: t2, actions: actions2 }),
+        !done && !canCompleteNow ? h("div", { style: { fontSize: 11.5, color: C.warn } }, t2("todoReplyRequireHint")) : null,
         h(
           "div",
           { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
@@ -5199,7 +5293,7 @@
               disabled: saving || !canCompleteNow,
               onClick: () => void submitReply("complete")
             },
-            t("todoReplyComplete")
+            t2("todoReplyComplete")
           ) : null,
           h(
             "button",
@@ -5210,7 +5304,7 @@
               disabled: saving,
               onClick: () => void submitReply("continue")
             },
-            done ? t("todoSave") : t("todoReplyContinue")
+            done ? t2("todoSave") : t2("todoReplyContinue")
           ),
           h(
             "button",
@@ -5220,7 +5314,7 @@
               style: S.btn,
               onClick: () => setReplyOpen(false)
             },
-            t("cancel")
+            t2("cancel")
           )
         )
       ) : null,
@@ -5254,28 +5348,28 @@
             "div",
             { style: { fontSize: 11.5, fontWeight: 600, color: C.dim } },
             [
-              t("todoReplyLabel"),
+              t2("todoReplyLabel"),
               todo.replied_by ? todo.replied_by : null,
               todo.replied_at ? formatStamp(todo.replied_at) : null
             ].filter(Boolean).join(" \xB7 ")
           ),
-          todo.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t("todoSummaryLabel")}\uFF1A${todo.reply_summary}`) : null,
+          todo.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t2("todoSummaryLabel")}\uFF1A${todo.reply_summary}`) : null,
           todo.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.reply_text) : null,
-          !replyOpen && attachments.length > 0 ? h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions: actions2 }) : null
+          !replyOpen && attachments.length > 0 ? h(AttachmentList, { attachments, canDeleteAtt, saving, t: t2, actions: actions2 }) : null
         ) : null,
         expanded ? h(
           "div",
           { style: { fontSize: 11, color: C.tertiary } },
           [
             todo.created_at ? `${formatStamp(todo.created_at)}` : null,
-            todo.completed_at ? `${t("todoStatusDone")}: ${formatStamp(todo.completed_at)}` : null
+            todo.completed_at ? `${t2("todoStatusDone")}: ${formatStamp(todo.completed_at)}` : null
           ].filter(Boolean).join(" \xB7 ")
         ) : null
       ) : null
     );
   }
   function TodosBody({ ctx }) {
-    const { t, viewer, actions: actions2 } = ctx;
+    const { t: t2, viewer, actions: actions2 } = ctx;
     const todos = useSlice("todos");
     const [expandedId, setExpandedId] = useState(null);
     const [askDeleteId, setAskDeleteId] = useState(null);
@@ -5289,23 +5383,23 @@
     const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
     const totalOpen = todos.summary?.totalOpenCount;
     const scopes = [
-      { id: "mine", label: myMineBadge > 0 ? `${t("todoScopeMine")} (${myMineBadge})` : t("todoScopeMine") },
-      { id: "created", label: createdOpen > 0 ? `${t("todoScopeCreated")} (${createdOpen})` : t("todoScopeCreated") },
-      ...canViewAll ? [{ id: "all", label: totalOpen != null && totalOpen > 0 ? `${t("todoScopeAll")} (${totalOpen})` : t("todoScopeAll") }] : []
+      { id: "mine", label: myMineBadge > 0 ? `${t2("todoScopeMine")} (${myMineBadge})` : t2("todoScopeMine") },
+      { id: "created", label: createdOpen > 0 ? `${t2("todoScopeCreated")} (${createdOpen})` : t2("todoScopeCreated") },
+      ...canViewAll ? [{ id: "all", label: totalOpen != null && totalOpen > 0 ? `${t2("todoScopeAll")} (${totalOpen})` : t2("todoScopeAll") }] : []
     ];
     const statuses = [
-      { id: "open", label: t("todoFilterOpen") },
-      { id: "done", label: t("todoFilterDone") },
-      { id: "all", label: t("todoFilterAll") }
+      { id: "open", label: t2("todoFilterOpen") },
+      { id: "done", label: t2("todoFilterDone") },
+      { id: "all", label: t2("todoFilterAll") }
     ];
     return h(
       "div",
       null,
-      h("div", { style: { ...S.dim, fontSize: 12, marginBottom: 8 } }, t("todoAiHint")),
-      h(TodoNlBar, { t, todos, actions: actions2 }),
-      h(TodoDraftsPreview, { t, todos, projects: projList, actions: actions2 }),
-      todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions: actions2 }) : null,
-      activeScope === "mine" && todos.status !== "done" ? h(IncomingTransfersBanner, { transfers: todos.incomingTransfers, t, saving: Boolean(todos.saving), actions: actions2 }) : null,
+      h("div", { style: { ...S.dim, fontSize: 12, marginBottom: 8 } }, t2("todoAiHint")),
+      h(TodoNlBar, { t: t2, todos, actions: actions2 }),
+      h(TodoDraftsPreview, { t: t2, todos, projects: projList, actions: actions2 }),
+      todos.composerOpen ? h(TodoComposer, { t: t2, todos, projects: projList, actions: actions2 }) : null,
+      activeScope === "mine" && todos.status !== "done" ? h(IncomingTransfersBanner, { transfers: todos.incomingTransfers, t: t2, saving: Boolean(todos.saving), actions: actions2 }) : null,
       h(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
@@ -5333,13 +5427,13 @@
             "select",
             {
               className: "sd-input",
-              "aria-label": t("todoProject"),
+              "aria-label": t2("todoProject"),
               value: todos.projectFilter ?? "",
               onChange: (event) => actions2.setTodoFilter({ projectFilter: event.target.value }),
               style: { ...S.btn, width: "auto", padding: "4px 8px", fontSize: 12 }
             },
-            h("option", { value: "" }, t("todoProjectAll")),
-            h("option", { value: "none" }, t("todoProjectNone")),
+            h("option", { value: "" }, t2("todoProjectAll")),
+            h("option", { value: "none" }, t2("todoProjectNone")),
             projList.map((p) => h("option", { key: p.id, value: String(p.id) }, p.name))
           ) : null,
           statuses.map(
@@ -5358,8 +5452,8 @@
         )
       ),
       todos.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: todos.note.tone === "ok" ? C.okc : C.bad } }, todos.note.text) : null,
-      todos.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, `${t("error")}: ${todos.error}`) : null,
-      todos.busy && todos.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : todos.rows.length === 0 ? h("div", { style: { ...S.dim, padding: "18px 4px" } }, t("todoEmpty")) : h(
+      todos.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, `${t2("error")}: ${todos.error}`) : null,
+      todos.busy && todos.rows.length === 0 ? h("div", { style: S.dim }, t2("loading")) : todos.rows.length === 0 ? h("div", { style: { ...S.dim, padding: "18px 4px" } }, t2("todoEmpty")) : h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: 8 } },
         todos.rows.map(
@@ -5367,7 +5461,7 @@
             key: todo.id,
             todo,
             me,
-            t,
+            t: t2,
             members: memberOptions(todos, todo.project_id != null ? String(todo.project_id) : ""),
             saving: Boolean(todos.saving),
             expanded: expandedId === todo.id,
@@ -5390,7 +5484,7 @@
   var TODOS = {
     id: "todos",
     needs: "tab.todos",
-    label: (t) => t("tabTodos"),
+    label: (t2) => t2("tabTodos"),
     enter: (ctx) => {
       const canViewAll = permits(ctx.viewer, "todos.view_all") && !ctx.viewer.member;
       const currentScope = ctx.store.get("todos").scope;
@@ -5403,24 +5497,24 @@
 
   // src/client/tabs/users.js
   var noteLine2 = (note, style) => note ? h("div", { style: { ...style ?? {}, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
-  var capLabel = (t, cap) => ({
-    "tab.overview": t("capTabOverview"),
-    "tab.todos": t("capTabTodos"),
-    "tab.projects": t("capTabProjects"),
-    "tab.agents": t("capTabAgents"),
-    "card.sites": t("capCardSites"),
-    "action.agents.write": t("capWriteAgents"),
-    "view.overview.metrics": t("capMetrics"),
-    "todos.view_all": t("capTodosViewAll")
+  var capLabel = (t2, cap) => ({
+    "tab.overview": t2("capTabOverview"),
+    "tab.todos": t2("capTabTodos"),
+    "tab.projects": t2("capTabProjects"),
+    "tab.agents": t2("capTabAgents"),
+    "card.sites": t2("capCardSites"),
+    "action.agents.write": t2("capWriteAgents"),
+    "view.overview.metrics": t2("capMetrics"),
+    "todos.view_all": t2("capTodosViewAll")
   })[cap] ?? cap;
   var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.6, cursor: "pointer" };
-  function SessionsSection({ t, accounts, actions: actions2 }) {
+  function SessionsSection({ t: t2, accounts, actions: actions2 }) {
     return sectionEl(
-      t("signedInDevices"),
-      (accounts.sessions ?? []).length === 0 ? h("div", { style: S.dim }, t("noSessions")) : h(
+      t2("signedInDevices"),
+      (accounts.sessions ?? []).length === 0 ? h("div", { style: S.dim }, t2("noSessions")) : h(
         "table",
         { style: S.table },
-        h("thead", null, h("tr", null, [t("account"), t("deviceName"), t("expires"), t("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+        h("thead", null, h("tr", null, [t2("account"), t2("deviceName"), t2("expires"), t2("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
         h(
           "tbody",
           null,
@@ -5438,7 +5532,7 @@
                 h(
                   "button",
                   { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.accountAct("sessions", { action: "revoke", username: row.account }) },
-                  t("kickOff")
+                  t2("kickOff")
                 )
               )
             )
@@ -5447,19 +5541,19 @@
       )
     );
   }
-  function GroupsSection({ t, groups, actions: actions2 }) {
+  function GroupsSection({ t: t2, groups, actions: actions2 }) {
     const form = groups.form ?? { id: "", name: "", caps: [] };
     const rows = groups.rows ?? [];
     return sectionEl(
-      t("groups"),
-      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("groupsHint")),
-      rows.length === 0 ? h("div", { style: S.dim }, t("noGroups")) : h(
+      t2("groups"),
+      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t2("groupsHint")),
+      rows.length === 0 ? h("div", { style: S.dim }, t2("noGroups")) : h(
         "table",
         { style: S.table },
         h(
           "thead",
           null,
-          h("tr", null, [t("groupName"), t("groupCaps"), t("groupMembers"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+          h("tr", null, [t2("groupName"), t2("groupCaps"), t2("groupMembers"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
         ),
         h(
           "tbody",
@@ -5477,17 +5571,17 @@
               h(
                 "td",
                 { style: S.td },
-                (group.caps ?? []).length === 0 ? h("span", { style: S.dim }, "\u2014") : (group.caps ?? []).map((cap) => h("span", { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t, cap)))
+                (group.caps ?? []).length === 0 ? h("span", { style: S.dim }, "\u2014") : (group.caps ?? []).map((cap) => h("span", { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t2, cap)))
               ),
               h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (group.members ?? []).join("\u3001") || "\u2014")),
               h(
                 "td",
                 { style: { ...S.td, whiteSpace: "nowrap" } },
-                h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editGroup(group) }, t("siteEdit")),
+                h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editGroup(group) }, t2("siteEdit")),
                 h(
                   "button",
                   { type: "button", className: "sd-btn", style: S.btn, disabled: group.id === "member", onClick: () => void actions2.deleteGroup(group.id) },
-                  t("groupDelete")
+                  t2("groupDelete")
                 )
               )
             )
@@ -5497,8 +5591,8 @@
       h(
         "div",
         { style: { marginTop: 10 } },
-        h(Field, { label: t("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
-        h("div", { style: { ...S.label, marginBottom: 4 } }, t("groupCaps")),
+        h(Field, { label: t2("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
+        h("div", { style: { ...S.label, marginBottom: 4 } }, t2("groupCaps")),
         h(
           "div",
           { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
@@ -5506,22 +5600,22 @@
             (cap) => h(
               "button",
               { key: cap, type: "button", style: chipStyle((form.caps ?? []).includes(cap)), onClick: () => actions2.toggleGroupCap(cap) },
-              capLabel(t, cap)
+              capLabel(t2, cap)
             )
           )
         ),
         h(
           "div",
           { style: { display: "flex", gap: 8 } },
-          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.saveGroup() }, form.id ? t("groupSave") : t("groupAdd")),
-          form.id ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.setGroupForm({ id: "", name: "", caps: [] }) }, t("cancel")) : null
+          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.saveGroup() }, form.id ? t2("groupSave") : t2("groupAdd")),
+          form.id ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.setGroupForm({ id: "", name: "", caps: [] }) }, t2("cancel")) : null
         )
       ),
       noteLine2(groups.note, { marginTop: 6 })
     );
   }
   function UsersBody({ ctx }) {
-    const { t, actions: actions2, viewer } = ctx;
+    const { t: t2, actions: actions2, viewer } = ctx;
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
     const groups = useSlice("groups");
@@ -5535,8 +5629,8 @@
       "div",
       null,
       sectionEl(
-        t("pendingList"),
-        pending.length === 0 ? h("div", { style: S.dim }, t("noPending")) : h(
+        t2("pendingList"),
+        pending.length === 0 ? h("div", { style: S.dim }, t2("noPending")) : h(
           "div",
           null,
           pending.map(
@@ -5549,26 +5643,26 @@
               h(
                 "button",
                 { type: "button", className: "sd-btn sd-btn-primary", style: { ...S.primary, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username }) },
-                t("approve")
+                t2("approve")
               ),
               h(
                 "button",
                 { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username }) },
-                t("reject")
+                t2("reject")
               )
             )
           )
         )
       ),
       sectionEl(
-        t("accounts"),
+        t2("accounts"),
         h(
           "table",
           { style: S.table },
           h(
             "thead",
             null,
-            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("authorizedProjects"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+            h("tr", null, [t2("username"), t2("accountNote"), t2("role"), t2("groups"), t2("authorizedProjects"), t2("status"), t2("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
           ),
           h(
             "tbody",
@@ -5590,7 +5684,7 @@
                       type: "text",
                       className: "sd-input",
                       value: noteEdit.value,
-                      placeholder: t("accountNotePlaceholder"),
+                      placeholder: t2("accountNotePlaceholder"),
                       onChange: (event) => setNoteEdit({ username: row.username, value: event.target.value }),
                       style: { ...S.input, padding: "2px 6px", fontSize: 11.5, minWidth: 110, width: 140 }
                     }),
@@ -5606,12 +5700,12 @@
                           await actions2.accountAct("accounts", { action: "set-note", username: row.username, note: nextNote });
                         }
                       },
-                      t("accountNoteSave")
+                      t2("accountNoteSave")
                     ),
                     h(
                       "button",
                       { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 6px", fontSize: 11 }, onClick: () => setNoteEdit(null) },
-                      t("cancel")
+                      t2("cancel")
                     )
                   ) : h(
                     "div",
@@ -5620,7 +5714,7 @@
                     h(
                       "button",
                       { type: "button", className: "sd-btn", style: { ...S.btn, padding: "1px 6px", fontSize: 11 }, onClick: () => setNoteEdit({ username: row.username, value: row.note ?? "" }) },
-                      t("siteEdit")
+                      t2("siteEdit")
                     )
                   )
                 ),
@@ -5675,7 +5769,7 @@
                       type: "text",
                       className: "sd-input",
                       value: pwReset.password,
-                      placeholder: t("resetPasswordPlaceholder"),
+                      placeholder: t2("resetPasswordPlaceholder"),
                       onChange: (event) => setPwReset({ username: row.username, password: event.target.value }),
                       style: { ...S.input, padding: "2px 6px", fontSize: 11.5, width: 130 }
                     }),
@@ -5692,9 +5786,9 @@
                           await actions2.accountAct("accounts", { action: "reset-password", username: row.username, password });
                         }
                       },
-                      t("resetPasswordSave")
+                      t2("resetPasswordSave")
                     ),
-                    h("button", { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 6px", fontSize: 11 }, onClick: () => setPwReset(null) }, t("cancel"))
+                    h("button", { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 6px", fontSize: 11 }, onClick: () => setPwReset(null) }, t2("cancel"))
                   ) : h(
                     "div",
                     { style: { display: "flex", gap: 6, alignItems: "center" } },
@@ -5706,17 +5800,17 @@
                         style: S.btn,
                         onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
                       },
-                      row.status === "active" ? t("disable") : t("enable")
+                      row.status === "active" ? t2("disable") : t2("enable")
                     ),
                     h(
                       "button",
                       { type: "button", className: "sd-btn", style: S.btn, onClick: () => setPwReset({ username: row.username, password: "" }) },
-                      t("resetPassword")
+                      t2("resetPassword")
                     ),
                     h(
                       "button",
                       { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.accountAct("accounts", { action: "delete", username: row.username }) },
-                      t("deleteAccount")
+                      t2("deleteAccount")
                     )
                   )
                 )
@@ -5726,20 +5820,20 @@
         ),
         noteLine2(accounts.note, { marginTop: 6 })
       ),
-      h(GroupsSection, { t, groups, actions: actions2 }),
-      h(SessionsSection, { t, accounts, actions: actions2 }),
+      h(GroupsSection, { t: t2, groups, actions: actions2 }),
+      h(SessionsSection, { t: t2, accounts, actions: actions2 }),
       sectionEl(
-        t("createAdmin"),
-        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("createAdminHint")),
+        t2("createAdmin"),
+        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t2("createAdminHint")),
         h(
           "div",
           { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
-          h(Field, { label: t("username"), value: accounts.form.username, onChange: (value) => actions2.setAdminForm({ username: value }) }),
+          h(Field, { label: t2("username"), value: accounts.form.username, onChange: (value) => actions2.setAdminForm({ username: value }) }),
           h(PasswordField, {
-            label: t("password"),
+            label: t2("password"),
             value: accounts.form.password,
             onChange: (value) => actions2.setAdminForm({ password: value }),
-            t,
+            t: t2,
             styles: S
           }),
           h(
@@ -5753,14 +5847,14 @@
                 actions2.setAdminForm({ username: "", password: "" });
               }
             },
-            t("createAdmin")
+            t2("createAdmin")
           )
         ),
         noteLine2(accounts.note, { marginTop: 6 })
       ),
       sectionEl(
-        t("feedbackList"),
-        (feedback.list ?? []).length === 0 ? h("div", { style: S.dim }, t("noFeedback")) : h(
+        t2("feedbackList"),
+        (feedback.list ?? []).length === 0 ? h("div", { style: S.dim }, t2("noFeedback")) : h(
           "div",
           null,
           feedback.list.map(
@@ -5778,7 +5872,7 @@
   var USERS = {
     id: "users",
     needs: "tab.users",
-    label: (t) => t("tabUsers"),
+    label: (t2) => t2("tabUsers"),
     enter: (ctx) => {
       if (!ctx.viewer?.admin || ctx.viewer?.member) return;
       void ctx.actions.loadAccounts();
@@ -5834,21 +5928,21 @@
       return false;
     }
   }
-  function notifyNewTodos(added, t, onOpenTodos) {
+  function notifyNewTodos(added, t2, onOpenTodos) {
     if (!Array.isArray(added) || added.length === 0) return false;
     const first = added[0];
-    const title = added.length === 1 ? `${t("sidebarNewTodoTitle")}\uFF1A${first.title}` : `${t("sidebarNewTodoTitle")}\uFF08${added.length}\uFF09`;
+    const title = added.length === 1 ? `${t2("sidebarNewTodoTitle")}\uFF1A${first.title}` : `${t2("sidebarNewTodoTitle")}\uFF08${added.length}\uFF09`;
     const body = [
       first.title,
-      first.creator ? `${t("todoCreator")}: ${first.creator}` : null,
+      first.creator ? `${t2("todoCreator")}: ${first.creator}` : null,
       added.length > 1 ? `\u2026 +${added.length - 1}` : null
     ].filter(Boolean).join(" \xB7 ");
     return fireDesktopNote(title, body, onOpenTodos);
   }
-  function notifyIncomingTransfers(transfers, t, onOpenTodos) {
+  function notifyIncomingTransfers(transfers, t2, onOpenTodos) {
     if (!Array.isArray(transfers) || transfers.length === 0) return false;
     const first = transfers[0];
-    const title = transfers.length === 1 ? `${t("sidebarTransferTodoTitle")}\uFF1A${first.title}` : `${t("sidebarTransferTodoTitle")}\uFF08${transfers.length}\uFF09`;
+    const title = transfers.length === 1 ? `${t2("sidebarTransferTodoTitle")}\uFF1A${first.title}` : `${t2("sidebarTransferTodoTitle")}\uFF08${transfers.length}\uFF09`;
     const body = [
       first.transfer_by ? `${first.transfer_by}` : null,
       first.transfer_note || first.title,
@@ -5856,10 +5950,10 @@
     ].filter(Boolean).join(" \xB7 ");
     return fireDesktopNote(title, body, onOpenTodos);
   }
-  function notifyCreatorCompletedTodos(completed, t, onOpenTodos) {
+  function notifyCreatorCompletedTodos(completed, t2, onOpenTodos) {
     if (!Array.isArray(completed) || completed.length === 0) return false;
     const first = completed[0];
-    const title = completed.length === 1 ? `${t("sidebarCompletedTodoTitle")}\uFF1A${first.title}` : `${t("sidebarCompletedTodoTitle")}\uFF08${completed.length}\uFF09`;
+    const title = completed.length === 1 ? `${t2("sidebarCompletedTodoTitle")}\uFF1A${first.title}` : `${t2("sidebarCompletedTodoTitle")}\uFF08${completed.length}\uFF09`;
     const body = [
       first.assignee ? `${first.assignee}` : null,
       first.reply_summary || first.reply_text_preview || first.title,
@@ -5869,7 +5963,7 @@
   }
 
   // src/client/panel.js
-  function AccountChip({ auth, t, onOpen }) {
+  function AccountChip({ auth, t: t2, onOpen }) {
     const signedIn = Boolean(auth?.ok);
     const name = signedIn ? String(auth.session.username) : "";
     return h(
@@ -5878,16 +5972,16 @@
         type: "button",
         className: "sd-btn",
         onClick: onOpen,
-        title: signedIn ? `${name}\uFF08${auth.session.role ?? ""}\uFF09` : t("signInHint"),
-        "aria-label": signedIn ? `${t("account")}\uFF1A${name}` : t("signIn"),
+        title: signedIn ? `${name}\uFF08${auth.session.role ?? ""}\uFF09` : t2("signInHint"),
+        "aria-label": signedIn ? `${t2("account")}\uFF1A${name}` : t2("signIn"),
         style: { ...S.btn, display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 8px", fontSize: 11, maxWidth: 130 }
       },
       h("span", { "aria-hidden": true, style: { fontSize: 12 } }, signedIn ? "\u{1F464}" : "\u{1F511}"),
-      h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, signedIn ? name.slice(0, 10) : t("signIn"))
+      h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, signedIn ? name.slice(0, 10) : t2("signIn"))
     );
   }
   function SparkButton(props) {
-    const t = props?.t ?? ((key) => key);
+    const t2 = props?.t ?? ((key) => key);
     const wide = props?.wide !== false;
     const [needsUpdate, setNeedsUpdate] = useState(null);
     const todosSlice = useSlice("todos");
@@ -5936,11 +6030,11 @@
             seenTransferIdsRef.current = nextTransferIds;
             seenDoneCreatedIdsRef.current = nextDoneCreatedIds;
             if (newTransfers.length > 0) {
-              notifyIncomingTransfers(newTransfers, t, () => openPanel("todos"));
+              notifyIncomingTransfers(newTransfers, t2, () => openPanel("todos"));
             } else if (added.length > 0) {
-              notifyNewTodos(added, t, () => openPanel("todos"));
+              notifyNewTodos(added, t2, () => openPanel("todos"));
             } else if (newDone.length > 0) {
-              notifyCreatorCompletedTodos(newDone, t, () => openPanel("todos"));
+              notifyCreatorCompletedTodos(newDone, t2, () => openPanel("todos"));
             }
             store.set("todos", {
               summary: {
@@ -5993,17 +6087,17 @@
     const overdueTodos = Number(summary.myOverdueCount ?? 0);
     const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
     const todoBadgeText = openTodos > 99 ? "99+" : String(openTodos);
-    const updateLabel = needsUpdate ? needsUpdate.pending ? t("badgeRestart") : `${t("badgeUpdate")} ${needsUpdate.to ?? ""}`.trim() : null;
-    const tooltipParts = [t("title")];
+    const updateLabel = needsUpdate ? needsUpdate.pending ? t2("badgeRestart") : `${t2("badgeUpdate")} ${needsUpdate.to ?? ""}`.trim() : null;
+    const tooltipParts = [t2("title")];
     if (openTodos > 0) {
       tooltipParts.push(
-        `${openTodos} ${t("todoBadgeHint")}${overdueTodos > 0 ? `\uFF08${t("todoOverdue")} ${overdueTodos}\uFF09` : ""}`
+        `${openTodos} ${t2("todoBadgeHint")}${overdueTodos > 0 ? `\uFF08${t2("todoOverdue")} ${overdueTodos}\uFF09` : ""}`
       );
       if (topOpen[0]?.title) tooltipParts.push(topOpen[0].title);
     }
     if (updateLabel) {
       tooltipParts.push(
-        needsUpdate.pending ? `${updateLabel}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : updateLabel
+        needsUpdate.pending ? `${updateLabel}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t2)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : updateLabel
       );
     }
     const titleText = tooltipParts.join(" \u2014 ");
@@ -6108,7 +6202,7 @@
           }
         },
         h("span", { "aria-hidden": true, style: { fontSize: 13, flex: "none" } }, "\u26A1"),
-        h("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t("open")),
+        h("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t2("open")),
         needsUpdate ? h(
           "span",
           {
@@ -6128,7 +6222,7 @@
           "span",
           {
             className: "sd-num",
-            title: `${openTodos} ${t("todoBadgeHint")}${overdueTodos > 0 ? ` \xB7 ${t("todoOverdue")} ${overdueTodos}` : ""}`,
+            title: `${openTodos} ${t2("todoBadgeHint")}${overdueTodos > 0 ? ` \xB7 ${t2("todoOverdue")} ${overdueTodos}` : ""}`,
             style: {
               minWidth: 18,
               height: 18,
@@ -6153,8 +6247,8 @@
           type: "button",
           className: "sd-btn",
           onClick: () => openPanel("todos"),
-          title: t("sidebarOpenTodos"),
-          "aria-label": t("sidebarOpenTodos"),
+          title: t2("sidebarOpenTodos"),
+          "aria-label": t2("sidebarOpenTodos"),
           style: {
             width: "100%",
             boxSizing: "border-box",
@@ -6230,12 +6324,12 @@
         className: "sd-btn",
         onClick: () => openPanel("projects"),
         style: { width: "100%", boxSizing: "border-box", border: "none", borderTop: `1px solid ${C.line}`, background: "transparent", color: C.dim, font: "inherit", fontSize: 11, padding: "5px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }
-      }, h("span", null, t("sidebarPendingInbox")), h("span", { className: "sd-num", style: S.pill(C.warn) }, String(adminPendingInbox))) : null
+      }, h("span", null, t2("sidebarPendingInbox")), h("span", { className: "sd-num", style: S.pill(C.warn) }, String(adminPendingInbox))) : null
     );
   }
   function SparkPage(props) {
-    const t = props?.t ?? ((key) => key);
-    setTranslator(t);
+    const t2 = props?.t ?? ((key) => key);
+    setTranslator(t2);
     const open = useIsOpen();
     const ui = useSlice("ui");
     const gateway = useSlice("gateway").data;
@@ -6262,7 +6356,7 @@
     const tab = ui.tab;
     const setTab = (id) => actions.openTab(id);
     const host = status.row?.host?.alias ?? ui.hostChoice ?? void 0;
-    const ctx = { t, store, actions, viewer, host };
+    const ctx = { t: t2, store, actions, viewer, host };
     const pluginInfo = plugin.info;
     const load = actions.loadStatus;
     const loadHistory = actions.loadBenchHistory;
@@ -6331,21 +6425,21 @@
       return () => window.clearInterval(timer);
     }, [deploy.job]);
     if (!open) return null;
-    const noteText = (note) => note ? note.key ? t(note.key) : note.text : null;
+    const noteText = (note) => note ? note.key ? t2(note.key) : note.text : null;
     const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
     const restartNeeded = Boolean(pluginInfo?.pendingRestart);
     const locked = upgradeNeeded || restartNeeded;
     const authGate = h(
       "div",
       { style: { maxWidth: 460, padding: "12px 4px" } },
-      h("div", { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, auth.mode === "login" ? t("signIn") : t("signUp")),
-      h("div", { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t("updateChannel")}\uFF1A${auth.session?.config ?? gw?.baseURL ?? "ai.cangjiyuncang.cn/spark-dash-gateway"}`),
-      h(Field, { label: t("username"), value: auth.form.username, onChange: (value) => actions.setAuthForm({ username: value }) }),
+      h("div", { style: { fontSize: 17, fontWeight: 600, marginBottom: 8 } }, auth.mode === "login" ? t2("signIn") : t2("signUp")),
+      h("div", { style: { ...S.dim, marginBottom: 12, fontSize: 12 } }, `${t2("updateChannel")}\uFF1A${auth.session?.config ?? gw?.baseURL ?? "ai.cangjiyuncang.cn/spark-dash-gateway"}`),
+      h(Field, { label: t2("username"), value: auth.form.username, onChange: (value) => actions.setAuthForm({ username: value }) }),
       h(PasswordField, {
-        label: t("password"),
+        label: t2("password"),
         value: auth.form.password,
         onChange: (value) => actions.setAuthForm({ password: value }),
-        t,
+        t: t2,
         styles: S
       }),
       auth.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, auth.error) : null,
@@ -6353,7 +6447,7 @@
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" } },
-        h("button", { type: "button", style: S.primary, disabled: auth.busy, onClick: () => void actions.submitAuth() }, auth.busy ? t("loading") : auth.mode === "login" ? t("signIn") : t("signUp")),
+        h("button", { type: "button", style: S.primary, disabled: auth.busy, onClick: () => void actions.submitAuth() }, auth.busy ? t2("loading") : auth.mode === "login" ? t2("signIn") : t2("signUp")),
         h(
           "button",
           {
@@ -6364,7 +6458,7 @@
               store.set("auth", { error: null });
             }
           },
-          auth.mode === "login" ? t("signUp") : t("signIn")
+          auth.mode === "login" ? t2("signUp") : t2("signIn")
         )
       )
     );
@@ -6374,16 +6468,16 @@
       h(
         "div",
         { style: { fontSize: 18, fontWeight: 600, marginBottom: 8, color: upgradeNeeded ? C.bad : C.warn } },
-        upgradeNeeded ? `${t("mustUpgrade")} v${pluginInfo.latest}` : `${t("upgradeInstalled")}`
+        upgradeNeeded ? `${t2("mustUpgrade")} v${pluginInfo.latest}` : `${t2("upgradeInstalled")}`
       ),
       h(
         "div",
         { style: { ...S.dim, marginBottom: 10 } },
-        upgradeNeeded ? `${t("mustUpgradeHint")}\uFF08${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF1B\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09` : `${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF08\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09`
+        upgradeNeeded ? `${t2("mustUpgradeHint")}\uFF08${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF1B\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09` : `${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF08\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09`
       ),
       kvRows([
-        [t("pluginVersion"), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` \u2192 v${pluginInfo.latest}` : ""}`],
-        [t("updateChannel"), "ai.cangjiyuncang.cn/spark-dash-dist"]
+        [t2("pluginVersion"), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` \u2192 v${pluginInfo.latest}` : ""}`],
+        [t2("updateChannel"), "ai.cangjiyuncang.cn/spark-dash-dist"]
       ]),
       pluginInfo?.notes ? h(
         "div",
@@ -6402,9 +6496,9 @@
             disabled: plugin.busy,
             onClick: () => void actions.applyPluginUpdate()
           },
-          plugin.busy ? t("updating") : t("upgradeNow")
-        ) : h("div", { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u89E3\u9501`),
-        pluginInfo?.backup ? h("button", { type: "button", style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t("rollbackTo")} v${pluginInfo.backup}`) : null
+          plugin.busy ? t2("updating") : t2("upgradeNow")
+        ) : h("div", { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u89E3\u9501`),
+        pluginInfo?.backup ? h("button", { type: "button", style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t2("rollbackTo")} v${pluginInfo.backup}`) : null
       ),
       plugin.note ? h("div", { style: { marginTop: 10, color: plugin.note.tone === "ok" ? C.okc : C.bad } }, noteText(plugin.note)) : null
     );
@@ -6417,17 +6511,17 @@
       h(
         "div",
         { style: { ...S.card, width: 420, maxWidth: "90vw", display: "flex", flexDirection: "column", gap: 10 } },
-        h("div", { style: { fontWeight: 600 } }, t("restartTitle")),
-        h("div", { style: { ...S.dim, fontSize: 12, lineHeight: 1.5 } }, ui.restartRunning > 0 ? `${ui.restartRunning} ${t("restartRunning")}` : t("restartWarn")),
+        h("div", { style: { fontWeight: 600 } }, t2("restartTitle")),
+        h("div", { style: { ...S.dim, fontSize: 12, lineHeight: 1.5 } }, ui.restartRunning > 0 ? `${ui.restartRunning} ${t2("restartRunning")}` : t2("restartWarn")),
         ui.restartNote ? h("div", { style: { fontSize: 11, color: ui.restartNote.tone === "ok" ? C.okc : C.bad } }, noteText(ui.restartNote)) : null,
         h(
           "div",
           { style: { display: "flex", gap: 8, justifyContent: "flex-end" } },
-          h("button", { type: "button", style: S.btn, onClick: () => store.set("ui", { restartOpen: false }) }, t("cancel")),
+          h("button", { type: "button", style: S.btn, onClick: () => store.set("ui", { restartOpen: false }) }, t2("cancel")),
           h(
             "button",
             { type: "button", style: { ...S.primary, background: C.bad }, onClick: () => void actions.restartApp(ui.restartRunning > 0) },
-            ui.restartRunning > 0 ? t("restartConfirm") : t("restartApp")
+            ui.restartRunning > 0 ? t2("restartConfirm") : t2("restartApp")
           )
         )
       )
@@ -6448,19 +6542,19 @@
       h(
         "div",
         { style: { ...S.card, width: 420, maxWidth: "90vw", display: "flex", flexDirection: "column", gap: 8 } },
-        h("div", { style: { fontWeight: 600 } }, t("feedbackTitle")),
+        h("div", { style: { fontWeight: 600 } }, t2("feedbackTitle")),
         h("textarea", {
           value: feedback.text,
           onChange: (event) => store.set("feedback", { text: event.target.value }),
-          placeholder: t("feedbackPlaceholder"),
+          placeholder: t2("feedbackPlaceholder"),
           rows: 5,
           style: { ...S.input, width: "100%", resize: "vertical" }
         }),
-        h("div", { style: { ...S.dim, fontSize: 11 } }, t("feedbackHint")),
+        h("div", { style: { ...S.dim, fontSize: 11 } }, t2("feedbackHint")),
         h(
           "div",
           { style: { display: "flex", gap: 8, justifyContent: "flex-end" } },
-          h("button", { type: "button", style: S.btn, onClick: () => store.set("feedback", { open: false }) }, t("cancel")),
+          h("button", { type: "button", style: S.btn, onClick: () => store.set("feedback", { open: false }) }, t2("cancel")),
           h(
             "button",
             {
@@ -6473,7 +6567,7 @@
                 await actions.sendFeedback(text || "manual report");
               }
             },
-            t("feedbackSubmit")
+            t2("feedbackSubmit")
           )
         )
       )
@@ -6488,14 +6582,14 @@
       } },
       h(
         "div",
-        { style: S.card, role: "dialog", "aria-modal": true, "aria-label": t("title") },
+        { style: S.card, role: "dialog", "aria-modal": true, "aria-label": t2("title") },
         restartDialog,
         feedbackDialog,
         h(
           "div",
           { style: S.head },
-          h("h2", { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t("title")} \xB7 ${BUNDLE}`),
-          previewMember ? h("span", { style: S.pill(C.warn) }, t("previewBadge")) : null,
+          h("h2", { style: { margin: 0, fontSize: 15, fontWeight: 600 } }, `${t2("title")} \xB7 ${BUNDLE}`),
+          previewMember ? h("span", { style: S.pill(C.warn) }, t2("previewBadge")) : null,
           status.row?.host?.alias ? h(
             "select",
             {
@@ -6512,7 +6606,7 @@
           h("span", { style: { flex: 1 } }),
           // The account lives in this panel's own status bar, not the DSH shell:
           // it is this panel's session, and it must not clutter the harness UI.
-          AccountChip({ auth: auth.session, t, onOpen: () => setTab("accounts") }),
+          AccountChip({ auth: auth.session, t: t2, onOpen: () => setTab("accounts") }),
           // Owner only: flip the page to the member view and back, for checking a
           // colleague's screen (or developing one) without a second account.
           gw?.mode !== "member" ? h(
@@ -6521,10 +6615,10 @@
               type: "button",
               className: "sd-btn",
               style: { ...S.btn, ...previewMember ? { borderColor: C.warn, color: C.warn, fontWeight: 600 } : null },
-              title: t("previewHint"),
+              title: t2("previewHint"),
               onClick: () => actions.setPreview(previewMember ? null : "member")
             },
-            previewMember ? t("previewExit") : t("previewEnter")
+            previewMember ? t2("previewExit") : t2("previewEnter")
           ) : null,
           // The upgrade action sits with refresh: it is a top-level action, not a
           // detail of one tab, and a red button there is the most visible place.
@@ -6537,10 +6631,10 @@
               style: { ...S.primary, background: C.bad },
               disabled: plugin.busy,
               onClick: () => void actions.applyPluginUpdate(),
-              title: `${t("updateAvailable")} v${pluginInfo.latest}`
+              title: `${t2("updateAvailable")} v${pluginInfo.latest}`
             },
-            plugin.busy ? t("updating") : `${t("upgradeNow")} v${pluginInfo.latest}`
-          ) : pluginInfo?.pendingRestart ? h("span", { style: { color: C.warn, fontSize: 12 } }, `${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00`) : null,
+            plugin.busy ? t2("updating") : `${t2("upgradeNow")} v${pluginInfo.latest}`
+          ) : pluginInfo?.pendingRestart ? h("span", { style: { color: C.warn, fontSize: 12 } }, `${quitHint(t2)}\u540E\u91CD\u65B0\u6253\u5F00`) : null,
           h(
             "button",
             {
@@ -6549,7 +6643,7 @@
               style: S.btn,
               onClick: () => void checkPlugin(),
               disabled: plugin.busy,
-              title: t("checkUpdate")
+              title: t2("checkUpdate")
             },
             "\u27F3"
           ),
@@ -6560,16 +6654,16 @@
               className: "sd-btn",
               style: S.btn,
               disabled: feedback.busy,
-              title: t("feedbackHint"),
+              title: t2("feedbackHint"),
               onClick: () => store.set("feedback", { open: true })
             },
-            t("feedback")
+            t2("feedback")
           ),
           h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => {
             void load();
             void loadHistory();
-          }, disabled: status.busy }, t("refresh")),
-          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => setOpen(false) }, t("close"))
+          }, disabled: status.busy }, t2("refresh")),
+          h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => setOpen(false) }, t2("close"))
         ),
         feedback.note ? h("div", { style: { padding: "4px 12px", fontSize: 11, color: feedback.note.tone === "ok" ? C.okc : C.bad } }, noteText(feedback.note)) : null,
         locked ? null : h(
@@ -6589,7 +6683,7 @@
                 style: { ...S.tab(tab === id), display: "inline-flex", alignItems: "center", gap: 5 },
                 onClick: () => setTab(id)
               },
-              ALL_TABS[id].label(t),
+              ALL_TABS[id].label(t2),
               badgeCount > 0 ? h("span", { className: "sd-num", style: { ...S.pill(overdueTodos > 0 ? C.bad : id === "projects" ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: "15px", padding: "0 5px" } }, badgeCount > 99 ? "99+" : String(badgeCount)) : null
             );
           })
@@ -6609,10 +6703,10 @@
                 fontSize: 12
               }
             },
-            fill(t("hostStale"), { host: status.row.version, page: BUNDLE })
+            fill(t2("hostStale"), { host: status.row.version, page: BUNDLE })
           ) : null,
-          status.error ? h("div", { style: { ...S.err, marginBottom: 12 } }, `${t("error")}: ${status.error}`) : null,
-          status.busy && !status.row ? h("div", { style: S.dim }, t("loading")) : body
+          status.error ? h("div", { style: { ...S.err, marginBottom: 12 } }, `${t2("error")}: ${status.error}`) : null,
+          status.busy && !status.row ? h("div", { style: S.dim }, t2("loading")) : body
         )
       )
     );
@@ -6631,19 +6725,19 @@
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
           ctx.effect(() => ctx.locale.register("sparkDash", "zh", DICT.zh));
-          const t = ctx.locale.bind("sparkDash");
+          const t2 = ctx.locale.bind("sparkDash");
           ctx.slots.inject(
             "sidebar.footer.action",
             () => ctx.slots.register(
               { name: "sidebar.footer.action", id: "spark-dash-open", order: 30 },
-              (props) => h(SparkButton, { ...props, t })
+              (props) => h(SparkButton, { ...props, t: t2 })
             )
           );
           ctx.slots.inject(
             "shell.overlay",
             () => ctx.slots.register(
               { name: "shell.overlay", id: "spark-dash-panel", order: 40 },
-              (props) => h(PanelBoundary, { t }, h(SparkPage, { ...props, t }))
+              (props) => h(PanelBoundary, { t: t2 }, h(SparkPage, { ...props, t: t2 }))
             )
           );
           ctx.slots.inject(
