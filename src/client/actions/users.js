@@ -10,7 +10,7 @@ export const usersActions = {
       const res = await api('/spark-dash/api/users/overview');
       if (res?.ok) {
         store.set('accounts', { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
-        store.set('groups', { rows: res.groups ?? [], catalog: res.capabilities ?? [] });
+        store.set('caps', { catalog: res.capabilities ?? [] });
         store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
         store.set('feedback', { list: res.feedback ?? [] });
         return res;
@@ -20,7 +20,7 @@ export const usersActions = {
     }
     await Promise.all([
       actions.loadAccounts(),
-      actions.loadGroups(),
+      actions.loadCapsCatalog(),
       actions.loadAdminProjects(),
       actions.loadFeedback(),
     ]);
@@ -53,84 +53,47 @@ export const usersActions = {
   },
 
   /**
-   * Capability groups (REQ-003). The gateway stores them and decides with them;
-   * this panel only edits the list and shows who is in what.
+   * Capabilities are per account since 0.49.0 (no groups). The gateway decides
+   * with them; the panel only shows and edits the checkboxes.
    */
-  async loadGroups() {
+  async loadCapsCatalog() {
     try {
-      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'list' } });
-      if (res.ok) store.set('groups', { rows: res.groups ?? [], catalog: res.catalog ?? [] });
-      else store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      const res = await post('/spark-dash/api/admin', { op: 'caps', args: { action: 'list' } });
+      if (res.ok) store.set('caps', { catalog: res.catalog ?? [] });
+      else store.set('caps', { note: { tone: 'bad', text: res.error ?? 'failed' } });
     } catch (e) {
-      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+      store.set('caps', { note: { tone: 'bad', text: message(e) } });
     }
   },
 
-  setGroupForm(patch) {
-    store.set('groups', { form: { ...store.get('groups').form, ...patch } });
-  },
-
-  toggleGroupCap(cap) {
-    const form = store.get('groups').form;
-    const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
-    store.set('groups', { form: { ...form, caps } });
-  },
-
-  editGroup(group) {
-    store.set('groups', { form: { id: group.id, name: group.name, caps: [...(group.caps ?? [])] }, note: null });
-  },
-
-  async saveGroup() {
-    const form = store.get('groups').form;
-    store.set('groups', { note: null });
+  /** Replace one account's capability set (the checkbox list's Save button). */
+  async setMemberCaps(username, caps) {
     try {
-      const res = await post('/spark-dash/api/admin', {
-        op: 'groups',
-        args: { action: 'save', id: form.id, name: form.name, caps: form.caps },
-      });
-      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
-      else store.set('groups', { rows: res.groups ?? [], form: { id: '', name: '', caps: [] } });
-    } catch (e) {
-      store.set('groups', { note: { tone: 'bad', text: message(e) } });
-    }
-  },
-
-  async deleteGroup(id) {
-    store.set('groups', { note: null });
-    try {
-      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'delete', id } });
-      if (!res.ok) store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
-      else store.set('groups', { rows: res.groups ?? [] });
-      await actions.loadAccounts();
-    } catch (e) {
-      store.set('groups', { note: { tone: 'bad', text: message(e) } });
-    }
-  },
-
-  /** Clicking one chip on an account toggles that group: no dialog, no form. */
-  async toggleMemberGroup(username, groupId) {
-    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
-    const current = Array.isArray(row?.groups) ? row.groups : [];
-    const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
-    try {
-      const res = await post('/spark-dash/api/admin', { op: 'groups', args: { action: 'assign', username, groups: next } });
-      if (!res.ok) {
-        store.set('groups', { note: { tone: 'bad', text: res.error ?? 'failed' } });
-        return;
+      const res = await post('/spark-dash/api/admin', { op: 'caps', args: { action: 'assign', username, caps } });
+      if (!res?.ok) {
+        store.set('caps', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return { ok: false, error: res?.error ?? 'failed' };
       }
-      store.set('groups', { rows: res.groups ?? [] });
-      // The accounts table shows each row's groups, so it has to be re-read.
       await actions.loadAccounts();
+      return { ok: true };
     } catch (e) {
-      store.set('groups', { note: { tone: 'bad', text: message(e) } });
+      store.set('caps', { note: { tone: 'bad', text: message(e) } });
+      return { ok: false, error: message(e) };
     }
   },
 
-  async toggleMemberProject(username, projectId) {
+  /** Clicking one capability chip removes/grant it immediately. */
+  async toggleMemberCap(username, cap) {
     const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
-    const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
-    const pid = Number(projectId);
-    const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+    if (row?.role === 'admin') return { ok: true, admin: true };
+    const current = Array.isArray(row?.capabilities) ? row.capabilities : [];
+    const next = current.includes(cap) ? current.filter((entry) => entry !== cap) : [...current, cap];
+    return actions.setMemberCaps(username, next);
+  },
+
+  /** Replace one account's authorized projects (the checkbox list's Save button). */
+  async setMemberProjects(username, projectIds) {
+    const next = [...new Set((projectIds ?? []).map(Number).filter((id) => Number.isFinite(id)))];
     try {
       const res = await post('/spark-dash/api/admin', {
         op: 'projects',
@@ -143,55 +106,20 @@ export const usersActions = {
       store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
       await actions.loadAccounts();
       void actions.loadProjects();
-      return { ok: true, added: !current.includes(pid) };
+      return { ok: true };
     } catch (e) {
       store.set('projects', { note: { tone: 'bad', text: message(e) } });
       return { ok: false, error: message(e) };
     }
   },
 
-  /** REQ-028: idempotent grant (for drag-drop onto project bucket & batch add). */
-  async grantMemberProject(username, projectId) {
+  /** Clicking a project chip's × revokes that one project. */
+  async toggleMemberProject(username, projectId) {
     const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
     const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
     const pid = Number(projectId);
-    if (current.includes(pid)) return { ok: true, already: true };
-    return actions.toggleMemberProject(username, pid);
-  },
-
-  /** REQ-028: idempotent grant (for drag-drop onto group bucket & batch add). */
-  async grantMemberGroup(username, groupId) {
-    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
-    if (row?.role === 'admin') return { ok: true, already: true, admin: true };
-    const current = Array.isArray(row?.groups) ? row.groups : [];
-    if (current.includes(groupId)) return { ok: true, already: true };
-    await actions.toggleMemberGroup(username, groupId);
-    return { ok: true, already: false };
-  },
-
-  /** REQ-028: batch point-and-click add multiple members to a project or group. */
-  async batchGrantBucket(kind, targetId, usernames = []) {
-    for (const username of usernames) {
-      if (kind === 'project') await actions.grantMemberProject(username, targetId);
-      else if (kind === 'group') await actions.grantMemberGroup(username, targetId);
-    }
-  },
-
-  /** REQ-028: toggle a capability directly on an existing group card and save immediately. */
-  async toggleExistingGroupCap(group, cap) {
-    const current = Array.isArray(group?.caps) ? group.caps : [];
-    const caps = current.includes(cap) ? current.filter((c) => c !== cap) : [...current, cap];
-    store.set('groups', { note: null });
-    try {
-      const res = await post('/spark-dash/api/admin', {
-        op: 'groups',
-        args: { action: 'save', id: group.id, name: group.name, caps },
-      });
-      if (!res?.ok) store.set('groups', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
-      else store.set('groups', { rows: res.groups ?? [] });
-    } catch (e) {
-      store.set('groups', { note: { tone: 'bad', text: message(e) } });
-    }
+    const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+    return actions.setMemberProjects(username, next);
   },
 
   async loadFeedback() {

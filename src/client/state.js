@@ -97,8 +97,8 @@ export const initialState = {
     pwForm: { current: '', next: '' },
     pwNote: null,
   },
-  /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
-  groups: { rows: [], catalog: [], form: { id: '', name: '', caps: [] }, note: null },
+  /** Capability vocabulary for the per-account permission picker (0.49.0: no groups). */
+  caps: { catalog: [], note: null },
   /** Organizations, projects, inbox items & admin management (REQ-017, REQ-023). */
   projects: {
     orgs: [],

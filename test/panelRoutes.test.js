@@ -108,8 +108,8 @@ test("the routes that must exist for the new requirements are all there", async 
   const { routes, home } = await registered();
   try {
     const paths = routes.map((route) => route.path);
-    // REQ-005 site list; REQ-003 groups travel through the admin op, so the admin
-    // route and the auth route (which now carries capabilities) must both exist.
+    // REQ-005 site list; per-account capabilities travel through the admin op, so
+    // the admin route and the auth route (which now carries them) must both exist.
     for (const route of [
       "/spark-dash/api/overview",
       "/spark-dash/api/users/overview",
@@ -187,7 +187,7 @@ test("REQ-011: /api/overview prunes dashboard for member & isolates partial fail
         version: "0.46.0",
         gatewayConfig: () => ({ mode: "member", admin: false, baseURL: "https://gw.test" }),
         sessionInfo: () => ({ username: "alice", role: "member", expiresAt: 9999999999, capabilities: ["tab.overview"] }),
-        whoami: async () => ({ capabilities: ["tab.overview", "tab.todos"], groups: ["member"] }),
+        whoami: async () => ({ capabilities: ["tab.overview", "tab.todos"] }),
         readOp: async (op) => {
           if (op === "dashboard") {
             dashboardCalls += 1;
@@ -200,7 +200,7 @@ test("REQ-011: /api/overview prunes dashboard for member & isolates partial fail
           if (op === "feedback") throw new Error("feedback unavailable");
           if (op === "accounts") return { ok: true, accounts: [{ username: "alice", role: "member", status: "active" }] };
           if (op === "sessions") return { ok: true, sessions: [] };
-          if (op === "groups") return { ok: true, groups: [{ id: "member", name: "成员", caps: [] }], capabilities: ["tab.overview"] };
+          if (op === "caps") return { ok: true, accounts: [{ username: "alice", capabilities: ["tab.overview"] }], catalog: ["tab.overview"] };
           if (op === "projects") return { ok: true, orgs: [{ id: 1, name: "默认组织" }], projects: [{ id: 1, name: "松鼠合肥" }] };
           return { ok: true };
         },
@@ -242,7 +242,7 @@ test("REQ-011: /api/overview prunes dashboard for member & isolates partial fail
           if (op === "feedback") throw new Error("feedback unavailable");
           if (op === "accounts") return { ok: true, accounts: [{ username: "alice", role: "member", status: "active" }] };
           if (op === "sessions") return { ok: true, sessions: [{ account: "alice", deviceId: "d1" }] };
-          if (op === "groups") return { ok: true, groups: [{ id: "member", name: "成员", caps: [] }], capabilities: ["tab.overview"] };
+          if (op === "caps") return { ok: true, accounts: [{ username: "alice", capabilities: ["tab.overview"] }], catalog: ["tab.overview"] };
           if (op === "projects") return { ok: true, orgs: [{ id: 1, name: "默认组织" }], projects: [{ id: 1, name: "松鼠合肥" }] };
           return { ok: true };
         },

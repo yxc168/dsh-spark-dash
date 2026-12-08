@@ -5,7 +5,7 @@ Hot-backup tool for ~/.spark-dash-gateway/ (REQ-026).
 Guarantees:
 1. Uses SQLite online backup API (`sqlite3.Connection.backup`), NEVER raw file
    copy of a WAL database, and verifies `PRAGMA integrity_check == 'ok'`.
-2. Packs `todos.db` snapshot, JSON state files (`users.json`, `groups.json`,
+2. Packs `todos.db` snapshot, JSON state files (`users.json`,
    `mcp_tokens.json`, `sites.json`, `usage.json`, `notify.json`), `audit.log`,
    and `attachments/` into a `0600` tarball (`spark-dash-backup-YYYYMMDD-HHMMSS.tar.gz`),
    excluding temporary files and TLS private keys.
@@ -52,7 +52,6 @@ BACKUP_PREFIX = "spark-dash-backup-"
 BACKUP_SUFFIX = ".tar.gz"
 STATE_FILES = (
     "users.json",
-    "groups.json",
     "mcp_tokens.json",
     "sites.json",
     "usage.json",

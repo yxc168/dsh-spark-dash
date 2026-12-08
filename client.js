@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.48.4" : "0.0.0-dev";
+  var BUNDLE = true ? "0.49.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -146,15 +146,6 @@
       siteSave: "Save card",
       siteEdit: "Edit",
       deleteSite: "Delete",
-      groups: "Groups",
-      groupsHint: "A group is a tab + card permission set. Click a group name on an account to add or remove it; admin sees everything.",
-      groupName: "Group name",
-      groupCaps: "Capabilities",
-      groupMembers: "Members",
-      groupAdd: "Add group",
-      groupSave: "Save group",
-      groupDelete: "Delete group",
-      noGroups: "No group yet.",
       capTabOverview: "Overview",
       capTabTodos: "Todos (tab)",
       capTabProjects: "Projects (tab)",
@@ -163,22 +154,21 @@
       resetPasswordPlaceholder: "New password (\u22658 chars)",
       resetPasswordSave: "Save password",
       usersSecPeople: "People & Access",
-      usersSecGroups: "Permission Groups",
+      usersColUser: "Account",
+      usersColRole: "Role",
+      usersColProjects: "Project access",
+      usersColCaps: "Permissions",
+      usersColUsage: "Tokens",
+      usersColActions: "Actions",
+      usersShowDisabled: "Show disabled",
+      usersAdminAll: "All (admin)",
+      usersPickerHint: "Checked = allowed; unchecking revokes it",
+      usersPickerProjects: "Project access",
+      usersPickerCaps: "Function permissions",
       usersSecSystem: "Devices & System",
-      usersAllMembers: "All members",
-      usersDisabledMembers: "Disabled",
-      usersProjectBuckets: "Projects (drop to authorize)",
-      usersGroupBuckets: "Groups (drop to assign)",
       usersSearchPlaceholder: "Search by username or role note\u2026",
-      usersDropToAdd: "Drop to add to",
-      usersAlreadyInBucket: "already in",
-      usersAddedToBucket: "added to",
-      usersBatchAdd: "+ Add members",
-      usersBatchConfirm: "Add selected",
       usersMoreActions: "More",
       usersDeleteConfirm: "Confirm delete?",
-      usersDragHint: "Drag any member card onto a project or group on the left, or use + to pick.",
-      usersNewGroup: "+ New group",
       usersNoMatches: "No matching members.",
       usersAddChip: "+ Add",
       sendToAi: "Send to AI",
@@ -624,15 +614,6 @@
       siteSave: "\u4FDD\u5B58\u5361\u7247",
       siteEdit: "\u7F16\u8F91",
       deleteSite: "\u5220\u9664",
-      groups: "\u5206\u7EC4",
-      groupsHint: "\u5206\u7EC4\u5C31\u662F\u300Ctab + \u5361\u7247\u300D\u6743\u9650\u96C6\u3002\u70B9\u8D26\u53F7\u540E\u9762\u7684\u7EC4\u540D\u5373\u53EF\u52A0\u5165\u6216\u79FB\u51FA\uFF1B\u7BA1\u7406\u5458\u6C38\u8FDC\u62E5\u6709\u5168\u90E8\u6743\u9650\u3002",
-      groupName: "\u5206\u7EC4\u540D\u79F0",
-      groupCaps: "\u80FD\u529B",
-      groupMembers: "\u6210\u5458",
-      groupAdd: "\u6DFB\u52A0\u5206\u7EC4",
-      groupSave: "\u4FDD\u5B58\u5206\u7EC4",
-      groupDelete: "\u5220\u9664\u5206\u7EC4",
-      noGroups: "\u8FD8\u6CA1\u6709\u5206\u7EC4\u3002",
       capTabOverview: "\u6982\u89C8",
       capTabTodos: "\u5F85\u529E\uFF08tab\uFF09",
       capTabProjects: "\u9879\u76EE\uFF08tab\uFF09",
@@ -641,22 +622,21 @@
       resetPasswordPlaceholder: "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C11 8 \u4F4D\uFF09",
       resetPasswordSave: "\u4FDD\u5B58\u65B0\u5BC6\u7801",
       usersSecPeople: "\u4EBA\u5458\u4E0E\u6388\u6743",
-      usersSecGroups: "\u6743\u9650\u5206\u7EC4",
+      usersColUser: "\u6210\u5458",
+      usersColRole: "\u89D2\u8272",
+      usersColProjects: "\u9879\u76EE\u6743\u9650",
+      usersColCaps: "\u529F\u80FD\u6743\u9650",
+      usersColUsage: "\u7528\u91CF",
+      usersColActions: "\u64CD\u4F5C",
+      usersShowDisabled: "\u663E\u793A\u5DF2\u505C\u7528",
+      usersAdminAll: "\u5168\u90E8\uFF08\u7BA1\u7406\u5458\uFF09",
+      usersPickerHint: "\u52FE\u9009\u5373\u6388\u6743\uFF0C\u53D6\u6D88\u52FE\u9009\u5373\u6536\u56DE",
+      usersPickerProjects: "\u9879\u76EE\u6743\u9650",
+      usersPickerCaps: "\u529F\u80FD\u6743\u9650",
       usersSecSystem: "\u8BBE\u5907\u4E0E\u7CFB\u7EDF",
-      usersAllMembers: "\u5168\u90E8\u6210\u5458",
-      usersDisabledMembers: "\u5DF2\u505C\u7528",
-      usersProjectBuckets: "\u9879\u76EE\u7BEE\u5B50\uFF08\u62D6\u5165\u5373\u6388\u6743\uFF09",
-      usersGroupBuckets: "\u6743\u9650\u7EC4\uFF08\u62D6\u5165\u5373\u52A0\u5165\uFF09",
       usersSearchPlaceholder: "\u6309\u7528\u6237\u540D\u6216\u5C97\u4F4D\u5907\u6CE8\u641C\u7D22\u2026",
-      usersDropToAdd: "\u677E\u624B\u52A0\u5165",
-      usersAlreadyInBucket: "\u5DF2\u5728",
-      usersAddedToBucket: "\u5DF2\u52A0\u5165",
-      usersBatchAdd: "+ \u70B9\u9009\u6DFB\u52A0\u6210\u5458",
-      usersBatchConfirm: "\u786E\u8BA4\u52A0\u5165",
       usersMoreActions: "\u66F4\u591A",
       usersDeleteConfirm: "\u786E\u8BA4\u5220\u9664\uFF1F",
-      usersDragHint: "\u62D6\u52A8\u53F3\u4FA7\u6210\u5458\u5361\u7247\u5230\u5DE6\u4FA7\u9879\u76EE\u6216\u5206\u7EC4\u5373\u53EF\u6388\u6743\uFF0C\u4E5F\u53EF\u70B9\u9009 + \u76F4\u63A5\u6DFB\u52A0\u3002",
-      usersNewGroup: "+ \u65B0\u5EFA\u5206\u7EC4",
       usersNoMatches: "\u6CA1\u6709\u5339\u914D\u7684\u6210\u5458\u3002",
       usersAddChip: "+ \u6DFB\u52A0",
       sendToAi: "\u4EA4\u7ED9 AI",
@@ -1728,8 +1708,8 @@
       pwForm: { current: "", next: "" },
       pwNote: null
     },
-    /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
-    groups: { rows: [], catalog: [], form: { id: "", name: "", caps: [] }, note: null },
+    /** Capability vocabulary for the per-account permission picker (0.49.0: no groups). */
+    caps: { catalog: [], note: null },
     /** Organizations, projects, inbox items & admin management (REQ-017, REQ-023). */
     projects: {
       orgs: [],
@@ -3104,7 +3084,7 @@
         const res = await api("/spark-dash/api/users/overview");
         if (res?.ok) {
           store.set("accounts", { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
-          store.set("groups", { rows: res.groups ?? [], catalog: res.capabilities ?? [] });
+          store.set("caps", { catalog: res.capabilities ?? [] });
           store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
           store.set("feedback", { list: res.feedback ?? [] });
           return res;
@@ -3113,7 +3093,7 @@
       }
       await Promise.all([
         actions.loadAccounts(),
-        actions.loadGroups(),
+        actions.loadCapsCatalog(),
         actions.loadAdminProjects(),
         actions.loadFeedback()
       ]);
@@ -3142,76 +3122,44 @@
       }
     },
     /**
-     * Capability groups (REQ-003). The gateway stores them and decides with them;
-     * this panel only edits the list and shows who is in what.
+     * Capabilities are per account since 0.49.0 (no groups). The gateway decides
+     * with them; the panel only shows and edits the checkboxes.
      */
-    async loadGroups() {
+    async loadCapsCatalog() {
       try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "list" } });
-        if (res.ok) store.set("groups", { rows: res.groups ?? [], catalog: res.catalog ?? [] });
-        else store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
+        const res = await post("/spark-dash/api/admin", { op: "caps", args: { action: "list" } });
+        if (res.ok) store.set("caps", { catalog: res.catalog ?? [] });
+        else store.set("caps", { note: { tone: "bad", text: res.error ?? "failed" } });
       } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
+        store.set("caps", { note: { tone: "bad", text: message(e) } });
       }
     },
-    setGroupForm(patch) {
-      store.set("groups", { form: { ...store.get("groups").form, ...patch } });
-    },
-    toggleGroupCap(cap) {
-      const form = store.get("groups").form;
-      const caps = form.caps.includes(cap) ? form.caps.filter((entry) => entry !== cap) : [...form.caps, cap];
-      store.set("groups", { form: { ...form, caps } });
-    },
-    editGroup(group) {
-      store.set("groups", { form: { id: group.id, name: group.name, caps: [...group.caps ?? []] }, note: null });
-    },
-    async saveGroup() {
-      const form = store.get("groups").form;
-      store.set("groups", { note: null });
+    /** Replace one account's capability set (the checkbox list's Save button). */
+    async setMemberCaps(username, caps) {
       try {
-        const res = await post("/spark-dash/api/admin", {
-          op: "groups",
-          args: { action: "save", id: form.id, name: form.name, caps: form.caps }
-        });
-        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-        else store.set("groups", { rows: res.groups ?? [], form: { id: "", name: "", caps: [] } });
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async deleteGroup(id) {
-      store.set("groups", { note: null });
-      try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "delete", id } });
-        if (!res.ok) store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-        else store.set("groups", { rows: res.groups ?? [] });
-        await actions.loadAccounts();
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
-    },
-    /** Clicking one chip on an account toggles that group: no dialog, no form. */
-    async toggleMemberGroup(username, groupId) {
-      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
-      const current = Array.isArray(row?.groups) ? row.groups : [];
-      const next = current.includes(groupId) ? current.filter((entry) => entry !== groupId) : [...current, groupId];
-      try {
-        const res = await post("/spark-dash/api/admin", { op: "groups", args: { action: "assign", username, groups: next } });
-        if (!res.ok) {
-          store.set("groups", { note: { tone: "bad", text: res.error ?? "failed" } });
-          return;
+        const res = await post("/spark-dash/api/admin", { op: "caps", args: { action: "assign", username, caps } });
+        if (!res?.ok) {
+          store.set("caps", { note: { tone: "bad", text: res?.error ?? "failed" } });
+          return { ok: false, error: res?.error ?? "failed" };
         }
-        store.set("groups", { rows: res.groups ?? [] });
         await actions.loadAccounts();
+        return { ok: true };
       } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
+        store.set("caps", { note: { tone: "bad", text: message(e) } });
+        return { ok: false, error: message(e) };
       }
     },
-    async toggleMemberProject(username, projectId) {
+    /** Clicking one capability chip removes/grant it immediately. */
+    async toggleMemberCap(username, cap) {
       const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
-      const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
-      const pid = Number(projectId);
-      const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+      if (row?.role === "admin") return { ok: true, admin: true };
+      const current = Array.isArray(row?.capabilities) ? row.capabilities : [];
+      const next = current.includes(cap) ? current.filter((entry) => entry !== cap) : [...current, cap];
+      return actions.setMemberCaps(username, next);
+    },
+    /** Replace one account's authorized projects (the checkbox list's Save button). */
+    async setMemberProjects(username, projectIds) {
+      const next = [...new Set((projectIds ?? []).map(Number).filter((id) => Number.isFinite(id)))];
       try {
         const res = await post("/spark-dash/api/admin", {
           op: "projects",
@@ -3224,51 +3172,19 @@
         store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
         await actions.loadAccounts();
         void actions.loadProjects();
-        return { ok: true, added: !current.includes(pid) };
+        return { ok: true };
       } catch (e) {
         store.set("projects", { note: { tone: "bad", text: message(e) } });
         return { ok: false, error: message(e) };
       }
     },
-    /** REQ-028: idempotent grant (for drag-drop onto project bucket & batch add). */
-    async grantMemberProject(username, projectId) {
+    /** Clicking a project chip's × revokes that one project. */
+    async toggleMemberProject(username, projectId) {
       const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
       const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
       const pid = Number(projectId);
-      if (current.includes(pid)) return { ok: true, already: true };
-      return actions.toggleMemberProject(username, pid);
-    },
-    /** REQ-028: idempotent grant (for drag-drop onto group bucket & batch add). */
-    async grantMemberGroup(username, groupId) {
-      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
-      if (row?.role === "admin") return { ok: true, already: true, admin: true };
-      const current = Array.isArray(row?.groups) ? row.groups : [];
-      if (current.includes(groupId)) return { ok: true, already: true };
-      await actions.toggleMemberGroup(username, groupId);
-      return { ok: true, already: false };
-    },
-    /** REQ-028: batch point-and-click add multiple members to a project or group. */
-    async batchGrantBucket(kind, targetId, usernames = []) {
-      for (const username of usernames) {
-        if (kind === "project") await actions.grantMemberProject(username, targetId);
-        else if (kind === "group") await actions.grantMemberGroup(username, targetId);
-      }
-    },
-    /** REQ-028: toggle a capability directly on an existing group card and save immediately. */
-    async toggleExistingGroupCap(group, cap) {
-      const current = Array.isArray(group?.caps) ? group.caps : [];
-      const caps = current.includes(cap) ? current.filter((c) => c !== cap) : [...current, cap];
-      store.set("groups", { note: null });
-      try {
-        const res = await post("/spark-dash/api/admin", {
-          op: "groups",
-          args: { action: "save", id: group.id, name: group.name, caps }
-        });
-        if (!res?.ok) store.set("groups", { note: { tone: "bad", text: res?.error ?? "failed" } });
-        else store.set("groups", { rows: res.groups ?? [] });
-      } catch (e) {
-        store.set("groups", { note: { tone: "bad", text: message(e) } });
-      }
+      const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+      return actions.setMemberProjects(username, next);
     },
     async loadFeedback() {
       try {
@@ -6013,15 +5929,25 @@ ${item.content}`);
     "view.overview.metrics": t2("capMetrics"),
     "todos.view_all": t2("capTodosViewAll")
   })[cap] ?? cap;
-  var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.65, cursor: "pointer" };
+  var CAP_CATALOG = [
+    "tab.overview",
+    "tab.todos",
+    "tab.projects",
+    "tab.agents",
+    "card.sites",
+    "action.agents.write",
+    "view.overview.metrics",
+    "todos.view_all"
+  ];
   function filterUsersList(rows, { filter, search }) {
     const q = String(search || "").trim().toLowerCase();
     return (rows ?? []).filter((row) => {
       if (row.status === "pending") return false;
+      if (filter?.kind === "active" && row.status !== "active") return false;
       if (filter?.kind === "disabled" && row.status !== "disabled") return false;
       if (filter?.kind === "project" && !(row.projects ?? []).map(Number).includes(Number(filter.id))) return false;
-      if (filter?.kind === "group") {
-        if (row.role === "admin" || !(row.groups ?? []).includes(filter.id)) return false;
+      if (filter?.kind === "cap") {
+        if (row.role === "admin" || !(row.capabilities ?? []).includes(filter.id)) return false;
       }
       if (q) {
         const hay = `${row.username ?? ""} ${row.note ?? ""}`.toLowerCase();
@@ -6029,26 +5955,6 @@ ${item.content}`);
       }
       return true;
     });
-  }
-  async function applyBucketDrop({ username, bucketKind, bucketId, bucketName, actions: actions2, t: t2 }) {
-    if (!username) return null;
-    if (bucketKind === "project") {
-      const res = await actions2.grantMemberProject(username, bucketId);
-      if (!res?.ok) return { tone: "bad", text: res?.error || "failed" };
-      return {
-        tone: "ok",
-        text: res.already ? `${username} ${t2("usersAlreadyInBucket")} ${bucketName}` : `${username} ${t2("usersAddedToBucket")} ${bucketName}`
-      };
-    }
-    if (bucketKind === "group") {
-      const res = await actions2.grantMemberGroup(username, bucketId);
-      if (!res?.ok) return { tone: "bad", text: res?.error || "failed" };
-      return {
-        tone: "ok",
-        text: res.already ? `${username} ${t2("usersAlreadyInBucket")} ${bucketName}` : `${username} ${t2("usersAddedToBucket")} ${bucketName}`
-      };
-    }
-    return null;
   }
   function PendingBanner({ t: t2, pending, actions: actions2 }) {
     if (!pending.length) return null;
@@ -6101,53 +6007,82 @@ ${item.content}`);
       )
     );
   }
-  function BucketItem({ active, over, label, sub, count, dropLabel, onClick, onDragOver, onDragLeave, onDrop }) {
-    return h(
+  var chipEl = (key, label, tone, aria, onRemove) => h(
+    "span",
+    { key, style: { ...S.pill(tone), display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11 } },
+    h("span", null, label),
+    h(
       "button",
       {
         type: "button",
-        className: "sd-btn",
-        onClick,
-        onDragOver,
-        onDragLeave,
-        onDrop,
+        "aria-label": aria,
+        onClick: onRemove,
+        style: { border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0, fontSize: 11, lineHeight: 1 }
+      },
+      "\xD7"
+    )
+  );
+  function PermissionPicker({ title, options, selected, onToggle, onSave, onCancel, t: t2 }) {
+    return h(
+      "div",
+      {
         style: {
-          width: "100%",
-          textAlign: "left",
+          marginTop: 6,
+          padding: "8px 10px",
+          borderRadius: 8,
+          border: `1px solid ${C.brand}`,
+          background: C.layer2,
           display: "flex",
           flexDirection: "column",
-          gap: 2,
-          padding: "7px 10px",
-          borderRadius: 8,
-          border: `1px ${over ? "dashed" : "solid"} ${over || active ? C.brand : C.line}`,
-          background: over ? C.hover : active ? C.layer2 : "transparent",
-          color: C.text,
-          cursor: "pointer"
+          gap: 6,
+          minWidth: 176
         }
       },
+      h("div", { style: { fontSize: 11.5, fontWeight: 600 } }, title),
+      h("div", { style: { ...S.dim, fontSize: 11 } }, t2("usersPickerHint")),
+      options.length === 0 ? h("div", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersNoMatches")) : h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", gap: 3, maxHeight: 168, overflowY: "auto" } },
+        options.map(
+          (opt) => h(
+            "label",
+            { key: opt.id, style: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" } },
+            h("input", { type: "checkbox", checked: selected.includes(String(opt.id)), onChange: () => onToggle(opt.id) }),
+            h("span", null, opt.label),
+            opt.sub ? h("span", { style: { ...S.dim, fontSize: 11 } }, opt.sub) : null
+          )
+        )
+      ),
       h(
         "div",
-        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, width: "100%" } },
-        h("span", { style: { fontSize: 12.5, fontWeight: active || over ? 600 : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, label),
-        h("span", { className: "sd-num", style: { ...S.pill(active || over ? C.brand : C.dim), fontSize: 10.5 } }, String(count))
-      ),
-      over && dropLabel ? h("div", { style: { fontSize: 11, color: C.brand, fontWeight: 500 } }, `${dropLabel} ${label}`) : sub ? h("div", { style: { fontSize: 11, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, sub) : null
+        { style: { display: "flex", gap: 6, marginTop: 2 } },
+        h(
+          "button",
+          { type: "button", className: "sd-btn sd-btn-primary", style: { ...S.primary, padding: "2px 10px", fontSize: 11.5 }, onClick: onSave },
+          t2("accountNoteSave")
+        ),
+        h(
+          "button",
+          { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 10px", fontSize: 11.5 }, onClick: onCancel },
+          t2("cancel")
+        )
+      )
     );
   }
-  function MemberCard({ row, t: t2, activeProjects, groupRows, actions: actions2, onDragStartUser, onDragEndUser }) {
+  function UserRow({ row, t: t2, activeProjects, capCatalog, actions: actions2 }) {
     const [editingNote, setEditingNote] = useState(false);
     const [noteVal, setNoteVal] = useState(row.note ?? "");
-    const [addingChip, setAddingChip] = useState(false);
+    const [pickerKind, setPickerKind] = useState("");
+    const [draft, setDraft] = useState([]);
     const [moreOpen, setMoreOpen] = useState(false);
     const [pwOpen, setPwOpen] = useState(false);
     const [pwVal, setPwVal] = useState("");
     const [confirmDel, setConfirmDel] = useState(false);
+    const isAdmin = row.role === "admin";
     const userProjIds = (row.projects ?? []).map(Number);
-    const userProjects = activeProjects.filter((p) => userProjIds.includes(Number(p.id)));
-    const unassignedProjects = activeProjects.filter((p) => !userProjIds.includes(Number(p.id)));
-    const userGroupIds = row.groups ?? [];
-    const userGroups = groupRows.filter((g) => userGroupIds.includes(g.id));
-    const unassignedGroups = groupRows.filter((g) => !userGroupIds.includes(g.id));
+    const myProjects = activeProjects.filter((p) => userProjIds.includes(Number(p.id)));
+    const myCaps = Array.isArray(row.capabilities) ? row.capabilities.filter((cap) => cap !== "*") : [];
+    const missingCaps = capCatalog.filter((cap) => !myCaps.includes(cap));
     const totalTok = (row.usage?.prompt ?? 0) + (row.usage?.completion ?? 0);
     const initial = String(row.username || "?").slice(0, 1).toUpperCase();
     const commitNote = async () => {
@@ -6156,610 +6091,295 @@ ${item.content}`);
         await actions2.accountAct("accounts", { action: "set-note", username: row.username, note: noteVal });
       }
     };
-    return h(
-      "div",
+    const openPicker = (kind) => {
+      const currentIds = kind === "project" ? userProjIds : kind === "caps" ? myCaps : [];
+      setDraft(currentIds.map(String));
+      setPickerKind(kind);
+      setMoreOpen(false);
+    };
+    const toggleDraft = (id) => {
+      const next = String(id);
+      setDraft((prev) => prev.includes(next) ? prev.filter((entry) => entry !== next) : [...prev, next]);
+    };
+    const savePicker = async () => {
+      const kind = pickerKind;
+      setPickerKind("");
+      if (kind === "project") await actions2.setMemberProjects(row.username, draft.map(Number));
+      else if (kind === "caps") await actions2.setMemberCaps(row.username, draft);
+    };
+    const addButton = (kind, label) => h(
+      "button",
       {
-        className: "sd-card",
-        draggable: true,
-        onDragStart: (event) => {
-          try {
-            event.dataTransfer?.setData("text/plain", row.username);
-            if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
-          } catch {
-          }
-          onDragStartUser(row.username);
-        },
-        onDragEnd: () => onDragEndUser(),
-        style: {
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          padding: "10px 12px",
-          borderRadius: 10,
-          border: `1px solid ${C.line}`,
-          background: C.bg,
-          cursor: "grab"
-        }
+        type: "button",
+        className: "sd-btn",
+        "aria-label": `pick-${kind}-${row.username}`,
+        onClick: () => pickerKind === kind ? setPickerKind("") : openPicker(kind),
+        style: { ...S.btn, padding: "1px 6px", fontSize: 11, borderRadius: 999 }
       },
-      // Header
+      label
+    );
+    return h(
+      "tr",
+      { style: { background: row.status === "disabled" ? C.layer2 : void 0 } },
+      // Who
       h(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 8 } },
-        h("span", { title: t2("usersDragHint"), style: { color: C.tertiary, fontSize: 12, userSelect: "none" } }, "\u22EE\u22EE"),
-        h(
-          "span",
-          {
-            style: {
-              width: 24,
-              height: 24,
-              borderRadius: "50%",
-              background: row.role === "admin" ? C.brand : C.layer2,
-              color: row.role === "admin" ? "#fff" : C.text,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 11.5,
-              fontWeight: 600,
-              flexShrink: 0
-            }
-          },
-          initial
-        ),
-        h("span", { style: { ...S.mono, fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, row.username),
-        h("span", { style: S.pill(row.role === "admin" ? C.brand : C.dim) }, row.role),
-        h("span", {
-          title: row.status,
-          style: {
-            marginLeft: "auto",
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            background: row.status === "active" ? C.okc : C.dim,
-            flexShrink: 0
-          }
-        })
-      ),
-      // Sub-row: inline click-to-edit role/alias note + compact token figure
-      h(
-        "div",
-        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5 } },
-        editingNote ? h("input", {
-          type: "text",
-          className: "sd-input",
-          value: noteVal,
-          placeholder: t2("accountNotePlaceholder"),
-          autoFocus: true,
-          onChange: (e) => setNoteVal(e.target.value),
-          onBlur: () => void commitNote(),
-          onKeyDown: (e) => {
-            if (e.key === "Enter") void commitNote();
-            if (e.key === "Escape") {
-              setNoteVal(row.note ?? "");
-              setEditingNote(false);
-            }
-          },
-          style: { ...S.input, padding: "2px 6px", fontSize: 11.5, flex: 1, minWidth: 0 }
-        }) : h(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              setNoteVal(row.note ?? "");
-              setEditingNote(true);
-            },
-            title: t2("accountNote"),
-            style: {
-              border: "none",
-              background: "transparent",
-              padding: 0,
-              color: row.note ? C.text : C.dim,
-              fontSize: 11.5,
-              cursor: "pointer",
-              textAlign: "left",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap"
-            }
-          },
-          row.note || `+ ${t2("accountNote")}`
-        ),
-        h("span", { className: "sd-num", style: { ...S.dim, fontSize: 11, flexShrink: 0 } }, `${bigNumber(totalTok)} tok`)
-      ),
-      // Tag area: authorized projects & groups with direct × removal + inline + picker
-      h(
-        "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" } },
-        userProjects.map(
-          (project) => h(
-            "span",
-            {
-              key: `p-${project.id}`,
-              style: { ...S.pill(C.brand), display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11 }
-            },
-            h("span", null, project.name),
-            h(
-              "button",
-              {
-                type: "button",
-                "aria-label": `remove-${project.name}`,
-                onClick: () => void actions2.toggleMemberProject(row.username, project.id),
-                style: { border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0, fontSize: 11, lineHeight: 1 }
-              },
-              "\xD7"
-            )
-          )
-        ),
-        row.role !== "admin" ? userGroups.map(
-          (group) => h(
-            "span",
-            {
-              key: `g-${group.id}`,
-              style: { ...S.pill(C.dim), display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11 }
-            },
-            h("span", null, group.name),
-            h(
-              "button",
-              {
-                type: "button",
-                "aria-label": `remove-${group.name}`,
-                onClick: () => void actions2.toggleMemberGroup(row.username, group.id),
-                style: { border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0, fontSize: 11, lineHeight: 1 }
-              },
-              "\xD7"
-            )
-          )
-        ) : null,
-        unassignedProjects.length > 0 || row.role !== "admin" && unassignedGroups.length > 0 ? h(
-          "button",
-          {
-            type: "button",
-            className: "sd-btn",
-            onClick: () => setAddingChip(!addingChip),
-            style: { ...S.btn, padding: "1px 6px", fontSize: 11, borderRadius: 999 }
-          },
-          t2("usersAddChip")
-        ) : null
-      ),
-      // Inline + point-and-click chip picker
-      addingChip ? h(
-        "div",
-        { style: { padding: "6px 8px", borderRadius: 8, background: C.layer2, display: "flex", flexWrap: "wrap", gap: 4 } },
-        unassignedProjects.map(
-          (project) => h(
-            "button",
-            {
-              key: `add-p-${project.id}`,
-              type: "button",
-              style: { ...S.pill(C.brand), opacity: 0.85, cursor: "pointer", fontSize: 11 },
-              onClick: async () => {
-                await actions2.grantMemberProject(row.username, project.id);
-                setAddingChip(false);
-              }
-            },
-            `+ ${project.name}`
-          )
-        ),
-        row.role !== "admin" ? unassignedGroups.map(
-          (group) => h(
-            "button",
-            {
-              key: `add-g-${group.id}`,
-              type: "button",
-              style: { ...S.pill(C.dim), cursor: "pointer", fontSize: 11 },
-              onClick: async () => {
-                await actions2.grantMemberGroup(row.username, group.id);
-                setAddingChip(false);
-              }
-            },
-            `+ ${group.name}`
-          )
-        ) : null
-      ) : null,
-      // Footer: low-frequency / destructive actions tucked under "More"
-      row.role !== "admin" ? h(
-        "div",
-        { style: { marginTop: "auto", paddingTop: 4, borderTop: `1px solid ${C.line}`, display: "flex", flexDirection: "column", gap: 6 } },
+        "td",
+        { style: { ...S.td, minWidth: 170 } },
         h(
           "div",
-          { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
-          h("span", { style: { ...S.dim, fontSize: 11 } }, row.status),
+          { style: { display: "flex", alignItems: "center", gap: 8 } },
           h(
-            "button",
-            { type: "button", className: "sd-btn", style: { ...S.btn, padding: "1px 8px", fontSize: 11 }, onClick: () => {
-              setMoreOpen(!moreOpen);
-              setConfirmDel(false);
-              setPwOpen(false);
-            } },
-            moreOpen ? t2("cancel") : `${t2("usersMoreActions")} \u25BE`
-          )
-        ),
-        moreOpen ? h(
-          "div",
-          { style: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" } },
-          h(
-            "button",
+            "span",
             {
-              type: "button",
-              className: "sd-btn",
-              style: { ...S.btn, padding: "2px 8px", fontSize: 11 },
-              onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
-            },
-            row.status === "active" ? t2("disable") : t2("enable")
-          ),
-          h(
-            "button",
-            { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setPwOpen(!pwOpen) },
-            t2("resetPassword")
-          ),
-          confirmDel ? h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn",
-              style: { ...S.danger, padding: "2px 8px", fontSize: 11 },
-              onClick: () => {
-                setConfirmDel(false);
-                void actions2.accountAct("accounts", { action: "delete", username: row.username });
+              style: {
+                width: 24,
+                height: 24,
+                borderRadius: "50%",
+                background: isAdmin ? C.brand : C.layer2,
+                color: isAdmin ? "#fff" : C.text,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 11.5,
+                fontWeight: 600,
+                flexShrink: 0
               }
             },
-            t2("usersDeleteConfirm")
-          ) : h(
-            "button",
-            { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setConfirmDel(true) },
-            t2("deleteAccount")
-          )
-        ) : null,
-        pwOpen ? h(
+            initial
+          ),
+          h("span", { style: { ...S.mono, fontWeight: 600, fontSize: 13 } }, row.username),
+          row.status !== "active" ? h("span", { style: S.pill(C.dim) }, row.status) : null
+        ),
+        h(
           "div",
-          { style: { display: "flex", gap: 4, alignItems: "center" } },
-          h("input", {
+          { style: { marginTop: 3, fontSize: 11.5 } },
+          editingNote ? h("input", {
             type: "text",
             className: "sd-input",
-            value: pwVal,
-            placeholder: t2("resetPasswordPlaceholder"),
-            onChange: (e) => setPwVal(e.target.value),
-            style: { ...S.input, padding: "2px 6px", fontSize: 11, flex: 1, minWidth: 0 }
-          }),
-          h(
+            value: noteVal,
+            placeholder: t2("accountNotePlaceholder"),
+            autoFocus: true,
+            onChange: (e) => setNoteVal(e.target.value),
+            onBlur: () => void commitNote(),
+            onKeyDown: (e) => {
+              if (e.key === "Enter") void commitNote();
+              if (e.key === "Escape") {
+                setNoteVal(row.note ?? "");
+                setEditingNote(false);
+              }
+            },
+            style: { ...S.input, padding: "2px 6px", fontSize: 11.5, width: "100%" }
+          }) : h(
             "button",
             {
               type: "button",
-              className: "sd-btn sd-btn-primary",
-              style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
-              disabled: pwVal.length < 8,
-              onClick: async () => {
-                const nextPw = pwVal;
-                setPwVal("");
-                setPwOpen(false);
-                await actions2.accountAct("accounts", { action: "reset-password", username: row.username, password: nextPw });
+              title: t2("accountNote"),
+              onClick: () => {
+                setNoteVal(row.note ?? "");
+                setEditingNote(true);
+              },
+              style: {
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                color: row.note ? C.text : C.dim,
+                fontSize: 11.5,
+                cursor: "pointer",
+                textAlign: "left"
               }
             },
-            t2("resetPasswordSave")
+            row.note || `+ ${t2("accountNote")}`
           )
-        ) : null
-      ) : null
-    );
-  }
-  function PeopleWorkbench({ t: t2, accounts, groups, projects, actions: actions2 }) {
-    const [filter, setFilter] = useState({ kind: "all", id: null });
-    const [search, setSearch] = useState("");
-    const [draggingUser, setDraggingUser] = useState("");
-    const [overKey, setOverKey] = useState("");
-    const [dropToast, setDropToast] = useState(null);
-    const [batchOpen, setBatchOpen] = useState(false);
-    const [batchSelected, setBatchSelected] = useState([]);
-    const rows = accounts.rows ?? [];
-    const pending = rows.filter((r) => r.status === "pending");
-    const nonPending = rows.filter((r) => r.status !== "pending");
-    const disabledCount = nonPending.filter((r) => r.status === "disabled").length;
-    const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
-    const groupRows = groups.rows ?? [];
-    const visibleMembers = filterUsersList(rows, { filter, search });
-    const currentProject = filter.kind === "project" ? activeProjects.find((p) => Number(p.id) === Number(filter.id)) : null;
-    const currentGroup = filter.kind === "group" ? groupRows.find((g) => g.id === filter.id) : null;
-    const batchCandidates = currentProject ? nonPending.filter((r) => !(r.projects ?? []).map(Number).includes(Number(currentProject.id))) : currentGroup ? nonPending.filter((r) => r.role !== "admin" && !(r.groups ?? []).includes(currentGroup.id)) : [];
-    const handleDropOn = (bucketKind, bucketId, bucketName) => async (event) => {
-      event.preventDefault?.();
-      setOverKey("");
-      const fromTransfer = event.dataTransfer?.getData?.("text/plain") || "";
-      const username = fromTransfer || draggingUser;
-      setDraggingUser("");
-      const toast = await applyBucketDrop({ username, bucketKind, bucketId, bucketName, actions: actions2, t: t2 });
-      if (toast) setDropToast(toast);
-    };
-    return h(
-      "div",
-      null,
-      h(PendingBanner, { t: t2, pending, actions: actions2 }),
-      h(
-        "div",
-        { style: { display: "flex", gap: 14, alignItems: "flex-start" } },
-        // Left rail: quick filters + project drop buckets + group drop buckets
-        h(
-          "div",
-          { style: { width: 224, flexShrink: 0, display: "flex", flexDirection: "column", gap: 12 } },
-          h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", gap: 4 } },
-            h(BucketItem, {
-              active: filter.kind === "all",
-              label: t2("usersAllMembers"),
-              count: nonPending.length,
-              onClick: () => {
-                setFilter({ kind: "all", id: null });
-                setBatchOpen(false);
-              }
-            }),
-            h(BucketItem, {
-              active: filter.kind === "disabled",
-              label: t2("usersDisabledMembers"),
-              count: disabledCount,
-              onClick: () => {
-                setFilter({ kind: "disabled", id: null });
-                setBatchOpen(false);
-              }
-            })
-          ),
-          h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", gap: 5 } },
-            h("div", { style: { fontSize: 11, fontWeight: 600, color: C.dim, paddingLeft: 2 } }, t2("usersProjectBuckets")),
-            activeProjects.length === 0 ? h("div", { style: { ...S.dim, fontSize: 11.5, paddingLeft: 2 } }, t2("noProjects")) : activeProjects.map((project) => {
-              const key = `p:${project.id}`;
-              const count = nonPending.filter((r) => (r.projects ?? []).map(Number).includes(Number(project.id))).length;
-              return h(BucketItem, {
-                key,
-                active: filter.kind === "project" && Number(filter.id) === Number(project.id),
-                over: overKey === key,
-                label: project.name,
-                sub: project.org_name || "",
-                count,
-                dropLabel: t2("usersDropToAdd"),
-                onClick: () => {
-                  setFilter({ kind: "project", id: project.id });
-                  setBatchOpen(false);
-                  setBatchSelected([]);
-                },
-                onDragOver: (e) => {
-                  e.preventDefault?.();
-                  if (overKey !== key) setOverKey(key);
-                },
-                onDragLeave: () => {
-                  if (overKey === key) setOverKey("");
-                },
-                onDrop: handleDropOn("project", project.id, project.name)
-              });
-            })
-          ),
-          h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", gap: 5 } },
-            h("div", { style: { fontSize: 11, fontWeight: 600, color: C.dim, paddingLeft: 2 } }, t2("usersGroupBuckets")),
-            groupRows.map((group) => {
-              const key = `g:${group.id}`;
-              const count = nonPending.filter((r) => r.role !== "admin" && (r.groups ?? []).includes(group.id)).length;
-              return h(BucketItem, {
-                key,
-                active: filter.kind === "group" && filter.id === group.id,
-                over: overKey === key,
-                label: group.name,
-                count,
-                dropLabel: t2("usersDropToAdd"),
-                onClick: () => {
-                  setFilter({ kind: "group", id: group.id });
-                  setBatchOpen(false);
-                  setBatchSelected([]);
-                },
-                onDragOver: (e) => {
-                  e.preventDefault?.();
-                  if (overKey !== key) setOverKey(key);
-                },
-                onDragLeave: () => {
-                  if (overKey === key) setOverKey("");
-                },
-                onDrop: handleDropOn("group", group.id, group.name)
-              });
-            })
-          )
-        ),
-        // Right main area: search + batch point-and-click add + draggable member card grid
-        h(
-          "div",
-          { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 } },
-          h(
-            "div",
-            { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-            h("input", {
-              type: "text",
-              className: "sd-input",
-              value: search,
-              placeholder: t2("usersSearchPlaceholder"),
-              onChange: (e) => setSearch(e.target.value),
-              style: { ...S.input, flex: 1, minWidth: 160, padding: "5px 10px", fontSize: 12.5 }
-            }),
-            currentProject || currentGroup ? h(
-              "button",
-              {
-                type: "button",
-                className: "sd-btn sd-btn-primary",
-                style: S.primary,
-                onClick: () => {
-                  setBatchOpen(!batchOpen);
-                  setBatchSelected([]);
-                }
-              },
-              t2("usersBatchAdd")
-            ) : null
-          ),
-          batchOpen && (currentProject || currentGroup) ? h(
-            "div",
-            { style: { padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.brand}`, background: C.layer2, display: "flex", flexDirection: "column", gap: 8 } },
-            h("div", { style: { fontSize: 12, fontWeight: 600 } }, `${t2("usersBatchAdd")} \u2192 ${currentProject ? currentProject.name : currentGroup.name}`),
-            batchCandidates.length === 0 ? h("div", { style: S.dim }, t2("usersNoMatches")) : h(
-              "div",
-              { style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-              batchCandidates.map((cand) => {
-                const picked = batchSelected.includes(cand.username);
-                return h(
-                  "button",
-                  {
-                    key: cand.username,
-                    type: "button",
-                    style: chipStyle(picked),
-                    onClick: () => setBatchSelected(picked ? batchSelected.filter((u) => u !== cand.username) : [...batchSelected, cand.username])
-                  },
-                  `${picked ? "\u2713 " : ""}${cand.username}${cand.note ? ` (${cand.note})` : ""}`
-                );
-              })
-            ),
-            h(
-              "div",
-              { style: { display: "flex", gap: 8 } },
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn sd-btn-primary",
-                  style: S.primary,
-                  disabled: batchSelected.length === 0,
-                  onClick: async () => {
-                    await actions2.batchGrantBucket(currentProject ? "project" : "group", currentProject ? currentProject.id : currentGroup.id, batchSelected);
-                    setBatchSelected([]);
-                    setBatchOpen(false);
-                  }
-                },
-                `${t2("usersBatchConfirm")} (${batchSelected.length})`
-              ),
-              h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => setBatchOpen(false) }, t2("cancel"))
-            )
-          ) : null,
-          h("div", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersDragHint")),
-          noteLine2(dropToast),
-          noteLine2(accounts.note),
-          visibleMembers.length === 0 ? h("div", { style: { ...S.dim, padding: "20px 0" } }, t2("usersNoMatches")) : h(
-            "div",
-            { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 } },
-            visibleMembers.map(
-              (row) => h(MemberCard, {
-                key: row.username,
-                row,
-                t: t2,
-                activeProjects,
-                groupRows,
-                actions: actions2,
-                onDragStartUser: setDraggingUser,
-                onDragEndUser: () => {
-                  setDraggingUser("");
-                  setOverKey("");
-                }
-              })
-            )
-          )
-        )
-      )
-    );
-  }
-  function GroupsMatrix({ t: t2, groups, actions: actions2 }) {
-    const [creating, setCreating] = useState(false);
-    const form = groups.form ?? { id: "", name: "", caps: [] };
-    const rows = groups.rows ?? [];
-    const catalog = groups.catalog ?? [];
-    return h(
-      "div",
-      { style: { display: "flex", flexDirection: "column", gap: 12 } },
-      h(
-        "div",
-        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } },
-        h("div", { style: { ...S.dim, fontSize: 12 } }, t2("groupsHint")),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "sd-btn sd-btn-primary",
-            style: S.primary,
-            onClick: () => {
-              setCreating(!creating);
-              actions2.setGroupForm({ id: "", name: "", caps: [] });
-            }
-          },
-          creating ? t2("cancel") : t2("usersNewGroup")
         )
       ),
-      creating ? h(
-        Card,
-        {
-          title: t2("groupAdd"),
-          children: [
-            h(Field, { label: t2("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
-            h(
-              "div",
-              { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 } },
-              catalog.map(
-                (cap) => h(
-                  "button",
-                  { key: cap, type: "button", style: chipStyle((form.caps ?? []).includes(cap)), onClick: () => actions2.toggleGroupCap(cap) },
-                  capLabel(t2, cap)
-                )
-              )
-            )
-          ],
-          footer: h(
+      // Role
+      h("td", { style: S.td }, h("span", { style: S.pill(isAdmin ? C.brand : C.dim) }, row.role)),
+      // Project access: chips + checkbox picker
+      h(
+        "td",
+        { style: { ...S.td, minWidth: 200 } },
+        isAdmin ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersAdminAll")) : h(
+          "div",
+          { style: { display: "flex", flexDirection: "column", gap: 4 } },
+          h(
+            "div",
+            { style: { display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" } },
+            myProjects.length === 0 ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, "\u2014") : null,
+            myProjects.map(
+              (project) => chipEl(`p-${project.id}`, project.name, C.brand, `remove-${project.name}`, () => void actions2.toggleMemberProject(row.username, project.id))
+            ),
+            addButton("project", t2("usersAddChip"))
+          ),
+          pickerKind === "project" ? h(PermissionPicker, {
+            title: t2("usersPickerProjects"),
+            options: activeProjects.map((project) => ({ id: project.id, label: project.name, sub: project.org_name || "" })),
+            selected: draft,
+            onToggle: toggleDraft,
+            onSave: () => void savePicker(),
+            onCancel: () => setPickerKind(""),
+            t: t2
+          }) : null
+        )
+      ),
+      // Function permissions: this account's own capability set, no groups involved
+      h(
+        "td",
+        { style: { ...S.td, minWidth: 200 } },
+        isAdmin ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersAdminAll")) : h(
+          "div",
+          { style: { display: "flex", flexDirection: "column", gap: 4 } },
+          h(
+            "div",
+            { style: { display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" } },
+            myCaps.length === 0 ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, "\u2014") : null,
+            myCaps.map(
+              (cap) => chipEl(`c-${cap}`, capLabel(t2, cap), C.dim, `remove-${cap}`, () => void actions2.toggleMemberCap(row.username, cap))
+            ),
+            addButton("caps", t2("usersAddChip"))
+          ),
+          pickerKind === "caps" ? h(PermissionPicker, {
+            title: t2("usersPickerCaps"),
+            options: capCatalog.map((cap) => ({ id: cap, label: capLabel(t2, cap), sub: "" })),
+            selected: draft,
+            onToggle: toggleDraft,
+            onSave: () => void savePicker(),
+            onCancel: () => setPickerKind(""),
+            t: t2
+          }) : null
+        )
+      ),
+      // Usage
+      h("td", { style: S.td }, h("span", { className: "sd-num", style: { ...S.dim, fontSize: 11 } }, `${bigNumber(totalTok)} tok`)),
+      // Low-frequency / destructive actions
+      h(
+        "td",
+        { style: S.td },
+        isAdmin ? h("span", { style: { ...S.dim, fontSize: 11 } }, "\u2014") : h(
+          "div",
+          { style: { display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" } },
+          h(
             "button",
             {
               type: "button",
-              className: "sd-btn sd-btn-primary",
-              style: S.primary,
-              disabled: !String(form.name ?? "").trim(),
-              onClick: async () => {
-                await actions2.saveGroup();
-                setCreating(false);
+              className: "sd-btn",
+              style: { ...S.btn, padding: "1px 8px", fontSize: 11 },
+              onClick: () => {
+                setMoreOpen(!moreOpen);
+                setConfirmDel(false);
+                setPwOpen(false);
               }
             },
-            t2("groupAdd")
-          )
-        }
-      ) : null,
-      noteLine2(groups.note),
-      rows.length === 0 ? h("div", { style: S.dim }, t2("noGroups")) : h(
-        "div",
-        { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 12 } },
-        rows.map(
-          (group) => h(Card, {
-            key: group.id,
-            title: `${group.name} (${group.id})`,
-            badge: h("span", { style: S.pill(C.dim) }, `${(group.members ?? []).length} ${t2("groupMembers")}`),
-            description: (group.members ?? []).length > 0 ? (group.members ?? []).join("\u3001") : "\u2014",
-            children: [
-              h(
-                "div",
-                { style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-                (catalog.length ? catalog : group.caps ?? []).map((cap) => {
-                  const on = (group.caps ?? []).includes(cap);
-                  return h(
-                    "button",
-                    {
-                      key: cap,
-                      type: "button",
-                      style: chipStyle(on),
-                      onClick: () => void actions2.toggleExistingGroupCap(group, cap)
-                    },
-                    `${on ? "\u2713 " : ""}${capLabel(t2, cap)}`
-                  );
-                })
-              )
-            ],
-            footer: h(
+            moreOpen ? t2("cancel") : `${t2("usersMoreActions")} \u25BE`
+          ),
+          moreOpen ? h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-start" } },
+            h(
               "button",
               {
                 type: "button",
                 className: "sd-btn",
-                style: S.btn,
-                disabled: group.id === "member",
-                onClick: () => void actions2.deleteGroup(group.id)
+                style: { ...S.btn, padding: "2px 8px", fontSize: 11 },
+                onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
               },
-              group.id === "member" ? `\u{1F512} ${t2("groupDelete")}` : t2("groupDelete")
+              row.status === "active" ? t2("disable") : t2("enable")
+            ),
+            h(
+              "button",
+              { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setPwOpen(!pwOpen) },
+              t2("resetPassword")
+            ),
+            confirmDel ? h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: { ...S.danger, padding: "2px 8px", fontSize: 11 },
+                onClick: () => {
+                  setConfirmDel(false);
+                  void actions2.accountAct("accounts", { action: "delete", username: row.username });
+                }
+              },
+              t2("usersDeleteConfirm")
+            ) : h(
+              "button",
+              { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setConfirmDel(true) },
+              t2("deleteAccount")
             )
-          })
+          ) : null,
+          pwOpen ? h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", gap: 4 } },
+            h("input", {
+              type: "text",
+              className: "sd-input",
+              value: pwVal,
+              placeholder: t2("resetPasswordPlaceholder"),
+              onChange: (e) => setPwVal(e.target.value),
+              style: { ...S.input, padding: "2px 6px", fontSize: 11, width: 140 }
+            }),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn sd-btn-primary",
+                style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
+                disabled: pwVal.length < 8,
+                onClick: async () => {
+                  const nextPw = pwVal;
+                  setPwVal("");
+                  setPwOpen(false);
+                  await actions2.accountAct("accounts", { action: "reset-password", username: row.username, password: nextPw });
+                }
+              },
+              t2("resetPasswordSave")
+            )
+          ) : null
+        )
+      )
+    );
+  }
+  function PeopleWorkbench({ t: t2, accounts, projects, caps, actions: actions2 }) {
+    const [search, setSearch] = useState("");
+    const [showDisabled, setShowDisabled] = useState(true);
+    const rows = accounts.rows ?? [];
+    const pending = rows.filter((r) => r.status === "pending");
+    const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
+    const capCatalog = (caps.catalog ?? []).length > 0 ? caps.catalog : CAP_CATALOG;
+    const disabledCount = rows.filter((r) => r.status === "disabled").length;
+    const visibleMembers = filterUsersList(rows, { filter: showDisabled ? { kind: "all" } : { kind: "active" }, search });
+    const headers = [t2("usersColUser"), t2("usersColRole"), t2("usersColProjects"), t2("usersColCaps"), t2("usersColUsage"), t2("usersColActions")];
+    return h(
+      "div",
+      { style: { display: "flex", flexDirection: "column", gap: 10 } },
+      h(PendingBanner, { t: t2, pending, actions: actions2 }),
+      h(
+        "div",
+        { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" } },
+        h("input", {
+          type: "text",
+          className: "sd-input",
+          value: search,
+          placeholder: t2("usersSearchPlaceholder"),
+          onChange: (e) => setSearch(e.target.value),
+          style: { ...S.input, flex: 1, minWidth: 180, padding: "5px 10px", fontSize: 12.5 }
+        }),
+        h(
+          "label",
+          { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.dim, cursor: "pointer" } },
+          h("input", { type: "checkbox", checked: showDisabled, onChange: () => setShowDisabled(!showDisabled) }),
+          `${t2("usersShowDisabled")} (${disabledCount})`
+        )
+      ),
+      noteLine2(accounts.note),
+      visibleMembers.length === 0 ? h("div", { style: { ...S.dim, padding: "20px 0" } }, t2("usersNoMatches")) : h(
+        "table",
+        { style: S.table },
+        h("thead", null, h("tr", null, headers.map((label) => h("th", { key: label, style: S.th }, label)))),
+        h(
+          "tbody",
+          null,
+          visibleMembers.map((row) => h(UserRow, { key: row.username, row, t: t2, activeProjects, capCatalog, actions: actions2 }))
         )
       )
     );
@@ -6848,7 +6468,7 @@ ${item.content}`);
     const { t: t2, actions: actions2, viewer } = ctx;
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
-    const groups = useSlice("groups");
+    const caps = useSlice("caps");
     const projects = useSlice("projects");
     const notify2 = useSlice("notify");
     const [section, setSection] = useState(initialSection);
@@ -6856,7 +6476,6 @@ ${item.content}`);
     const pendingCount = (accounts.rows ?? []).filter((r) => r.status === "pending").length;
     const nav = [
       { id: "people", label: t2("usersSecPeople"), badge: pendingCount },
-      { id: "groups", label: t2("usersSecGroups"), badge: 0 },
       { id: "system", label: t2("usersSecSystem"), badge: 0 }
     ];
     return h(
@@ -6885,7 +6504,7 @@ ${item.content}`);
           )
         )
       ),
-      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, groups, projects, actions: actions2 }) : section === "groups" ? h(GroupsMatrix, { t: t2, groups, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, notify: notify2, actions: actions2 })
+      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, projects, caps, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, notify: notify2, actions: actions2 })
     );
   }
   var USERS = {
@@ -6895,6 +6514,7 @@ ${item.content}`);
     enter: (ctx) => {
       if (!ctx.viewer?.admin || ctx.viewer?.member) return;
       void ctx.actions.loadUsersOverview();
+      void ctx.actions.loadCapsCatalog();
       void ctx.actions.loadNotifyConfig();
     },
     render: (ctx) => h(UsersBody, { ctx })
@@ -7737,7 +7357,7 @@ ${item.content}`);
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, applyBucketDrop, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

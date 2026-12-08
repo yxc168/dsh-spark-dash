@@ -1,6 +1,6 @@
 /**
  * REQ-023 tests: sites.json idempotent migration into projects.url,
- * groups.json one-time migration adding tab.projects, project_items lifecycle
+ * legacy groups.json one-time migration into per-account caps, project_items lifecycle
  * (requirement/bug + resolution_note + synced_ref), project item attachments
  * (upload/download/403/team_attachment_read/disk cleanup), linked todo ready vs
  * awaiting_feedback staging in MCP team_project_inbox, unlinked todos excluded
@@ -41,7 +41,7 @@ spec = importlib.util.spec_from_file_location("gw", ${JSON.stringify(GATEWAY)})
 gw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gw)
 
-# 1. Seed legacy sites.json (real gateway dict wrapper) and legacy groups.json (without tab.projects)
+# 1. Seed legacy sites.json (real gateway dict wrapper) and a legacy groups.json
 gw.STATE.mkdir(parents=True, exist_ok=True)
 gw.SITES.write_text(json.dumps({"sites": [
     {"key": "hf", "name": "三只松鼠 · 合肥", "url": "https://songshu-hf.example.com"},
@@ -50,7 +50,6 @@ gw.SITES.write_text(json.dumps({"sites": [
 gw.GROUPS.write_text(json.dumps({
     "groups": {"member": {"name": "成员", "caps": ["tab.overview", "tab.todos", "tab.agents"]}},
     "accounts": {},
-    "migrations": ["tab.todos"],
 }, ensure_ascii=False), "utf-8")
 
 gw.save_users({
@@ -60,9 +59,10 @@ gw.save_users({
 })
 users = gw.load_users()
 
-# Groups migration automatically adds tab.projects once
-g = gw.load_groups()
-member_has_projects_cap = "tab.projects" in g["groups"]["member"]["caps"]
+# The retired group file is folded into each account's own caps on first read
+migrated = gw.load_users()
+member_caps = migrated["alice"]["caps"]
+legacy_groups_archived = not gw.GROUPS.exists()
 
 # Sites automatically migrated into projects with url (idempotent on second call)
 _, plist1 = gw.admin_projects_dispatch({"action": "list"})
@@ -127,7 +127,8 @@ mcp_dry_undecided = gw._mcp_execute_tool("alice", users["alice"], "team_todo_cre
 mcp_dry_none = gw._mcp_execute_tool("alice", users["alice"], "team_todo_create", {"title": "买打印纸", "assignee": "alice", "project": "none"})
 
 print(json.dumps({
-    "member_has_projects_cap": member_has_projects_cap,
+    "member_caps": member_caps,
+    "legacy_groups_archived": legacy_groups_archived,
     "migrated_count_idempotent": len(plist1["projects"]) == 2 and len(plist2["projects"]) == 2,
     "hf_url": hf["url"],
     "c_req": c_req,
@@ -151,7 +152,8 @@ print(json.dumps({
 }, ensure_ascii=False))
 `);
 
-  assert.equal(res.member_has_projects_cap, true, "legacy member group auto-migrated with tab.projects");
+  assert.deepEqual(res.member_caps, ["tab.agents", "tab.overview", "tab.todos"], "legacy group caps move onto the account");
+  assert.equal(res.legacy_groups_archived, true, "the retired groups.json is archived, not deleted");
   assert.equal(res.migrated_count_idempotent, true, "sites.json migrated once idempotently into projects");
   assert.equal(res.hf_url, "https://songshu-hf.example.com");
   assert.equal(res.c_req, 200);

@@ -59,10 +59,8 @@ for step in json.loads(sys.stdin.read()):
         actor = arg
         user = gw.load_users().get(actor)
         out.append(gw.op_members(actor, user))
-    elif kind == "save_group":
-        out.append(gw.group_upsert(arg))
-    elif kind == "assign_group":
-        out.append(gw.assign_groups(arg[0], arg[1]))
+    elif kind == "set_caps":
+        out.append(gw.set_account_caps(arg[0], arg[1])[1])
     elif kind == "todo":
         actor, body = arg[0], arg[1]
         user = gw.load_users().get(actor)
@@ -167,8 +165,6 @@ test("cross-org isolation restricts projects, members, todos, assignments, and s
 
     // Todos: alias resolution, cross-project denial, admin bypass of creator check but still checks assignee
     const [
-      leadGroup,
-      ,
       t1ByAlias,
       t2ByOwner,
       ownerBadAssignee,
@@ -180,8 +176,6 @@ test("cross-org isolation restricts projects, members, todos, assignments, and s
       ownerAllScope,
       auditRows,
     ] = state.run([
-      ["save_group", { name: "仓配主管", caps: ["tab.overview", "tab.todos", "todos.view_all"] }],
-      ["assign_group", ["bob", []]], // placeholder; assigned in next step? Let's test via separate run
       ["todo", ["alice", { action: "create", title: "核对11月账单", assignee: "bob", project: "合肥仓", priority: "high" }]],
       ["todo", ["owner", { action: "create", title: "抵押物核查", assignee: "carol", project: "典当风控" }]],
       ["todo", ["owner", { action: "create", title: "跨项目指派", assignee: "carol", project: "松鼠合肥" }]],
@@ -208,7 +202,7 @@ test("cross-org isolation restricts projects, members, todos, assignments, and s
 
     // Supervisor with todos.view_all only sees authorized project's todos in scope=all
     const [, supAll, supEditOtherDenied] = state.run([
-      ["assign_group", ["bob", [leadGroup.id]]],
+      ["set_caps", ["bob", ["tab.overview", "tab.todos", "todos.view_all"]]],
       ["todo", ["bob", { action: "list", scope: "all", status: "open" }]],
       ["todo", ["bob", { action: "update", id: 2, status: "done" }]],
     ]);

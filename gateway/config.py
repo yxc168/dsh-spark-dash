@@ -42,6 +42,7 @@ CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.16
 # must be the address the agents can actually reach.
 PUBLIC_CHAT_BASE = os.environ.get("SPARK_DASH_PUBLIC_CHAT_BASE", "https://ai.cangjiyuncang.cn/spark-dash-gateway")
 SITES = STATE / "sites.json"
+# Retired capability-group file: read once by the 0.49.0 migration, then archived.
 GROUPS = STATE / "groups.json"
 TODOS_DB = STATE / "todos.db"
 TODOS_LOCK = threading.Lock()
@@ -78,9 +79,11 @@ INVITE_TTL_HOURS = int(os.environ.get("SPARK_DASH_INVITE_HOURS", "24"))
 LOCK_AFTER_FAILURES = 5
 LOCK_MINUTES = 15
 
-# ── capability groups (REQ-003, REQ-015) ───────────────────────────────────
-# One vocabulary, shared with the panel's own permission table. A group may only
-# hold ids from this tuple, so a typo in a group file cannot widen anything.
+# ── capabilities (REQ-003, REQ-015; per account since 0.49.0) ──────────────
+# One vocabulary, shared with the panel's own permission table. An account may
+# only hold ids from this tuple, so a typo in users.json cannot widen anything.
+# There are no capability groups any more: the roster is small and every account
+# is granted its own set, stored on the account row (`users.json`).
 CAPABILITIES = (
     "tab.overview",
     "tab.todos",
@@ -91,14 +94,12 @@ CAPABILITIES = (
     "view.overview.metrics",
     "todos.view_all",
 )
-MEMBER_CAPS = ("tab.overview", "tab.todos", "tab.projects", "tab.agents", "card.sites", "action.agents.write")
-DEFAULT_GROUPS = {
-    "groups": {"member": {"name": "成员", "caps": sorted(MEMBER_CAPS)}},
-    "accounts": {},
-    "migrations": ["tab.todos", "tab.projects"],
-}
+# What a member gets when nobody has granted anything explicitly. It is the set
+# the old base `member` group held, so an account upgraded from groups keeps the
+# panel it always had.
+DEFAULT_ACCOUNT_CAPS = ("tab.overview", "tab.todos", "tab.projects", "tab.agents", "card.sites", "action.agents.write")
 # The read/collab operations that need more than "signed in". Everything a member
-# can legitimately ask for is covered by the base group; metrics/dashboard are the
+# can legitimately ask for is in the default set; metrics/dashboard are the
 # machine's internals, and todos require `tab.todos`.
 OP_CAPS = {
     "metrics": "view.overview.metrics",

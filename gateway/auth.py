@@ -43,71 +43,62 @@ def verify_password(password: str, salt_hex: str, hash_hex: str) -> bool:
         return False
     return hmac.compare_digest(expected, hash_hex)
 
-def load_groups() -> dict:
-    """Group definitions and who belongs to which group.
-
-    Seeded with one `member` group holding the capabilities every colleague has
-    had since the first release, so upgrading changes nobody's panel. Admin is
-    not represented: the role itself is the full set.
-    """
+def _archive_legacy_groups() -> None:
+    """Keep the retired groups file next to the state, never delete it."""
     if not GROUPS.exists():
-        _write_json(GROUPS, DEFAULT_GROUPS)
-        return json.loads(json.dumps(DEFAULT_GROUPS))
-    data = _read_json(GROUPS, DEFAULT_GROUPS)
-    if not isinstance(data, dict):
-        data = json.loads(json.dumps(DEFAULT_GROUPS))
-    groups = data.get("groups") if isinstance(data.get("groups"), dict) else {}
-    clean = {}
-    for gid, row in groups.items():
-        if not isinstance(row, dict):
+        return
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    try:
+        GROUPS.replace(GROUPS.with_name(f"groups.json.migrated-{stamp}"))
+    except OSError:
+        pass
+
+
+def _migrate_legacy_groups(users: dict) -> dict:
+    """One-time migration: capability groups → per-account `caps`.
+
+    Groups existed so a capability set could be shared between colleagues. The
+    roster is small and every account was managed by hand, so the set now lives
+    on the account itself. Each account keeps exactly the capabilities it had
+    through its groups; the old file is archived, so the migration is reversible.
+    """
+    try:
+        legacy = _read_json(GROUPS, {}) or {}
+    except Exception:
+        legacy = {}
+    groups = legacy.get("groups") if isinstance(legacy.get("groups"), dict) else {}
+    assignments = legacy.get("accounts") if isinstance(legacy.get("accounts"), dict) else {}
+    default_ids = ["member"] if "member" in groups else []
+    migrated = 0
+    for name, row in users.items():
+        if not isinstance(row, dict) or isinstance(row.get("caps"), list):
             continue
-        caps = [cap for cap in (row.get("caps") or []) if cap in CAPABILITIES]
-        clean[str(gid)[:32]] = {"name": str(row.get("name") or gid)[:40], "caps": sorted(set(caps))}
-    accounts = data.get("accounts") if isinstance(data.get("accounts"), dict) else {}
-    members = {str(name)[:32]: [g for g in (gs or []) if g in clean] for name, gs in accounts.items()}
-    migrations = [str(m) for m in (data.get("migrations") or []) if isinstance(m, str)]
-    result = {"groups": clean, "accounts": {name: gs for name, gs in members.items() if gs}, "migrations": migrations}
-    # One-time migration for REQ-015: add `tab.todos` to the existing base `member`
-    # group once so colleagues see the new tab after upgrade, while respecting any
-    # later manual edit by the owner.
-    changed = False
-    if "tab.todos" not in result["migrations"]:
-        if "member" in result["groups"] and "tab.todos" not in result["groups"]["member"]["caps"]:
-            result["groups"]["member"]["caps"] = sorted(set(result["groups"]["member"]["caps"]) | {"tab.todos"})
-        result["migrations"].append("tab.todos")
-        changed = True
-    if "tab.projects" not in result["migrations"]:
-        if "member" in result["groups"] and "tab.projects" not in result["groups"]["member"]["caps"]:
-            result["groups"]["member"]["caps"] = sorted(set(result["groups"]["member"]["caps"]) | {"tab.projects"})
-        result["migrations"].append("tab.projects")
-        changed = True
-    if changed:
-        save_groups(result)
-    return result
-
-
-def save_groups(data: dict) -> None:
-    _write_json(GROUPS, data)
-
-
-def groups_of(name: str) -> list[str]:
-    data = load_groups()
-    ids = data["accounts"].get(name) or (["member"] if "member" in data["groups"] else [])
-    return [gid for gid in ids if gid in data["groups"]]
+        ids = assignments.get(name) or default_ids
+        caps = set()
+        for gid in ids:
+            group = groups.get(gid)
+            if isinstance(group, dict):
+                caps.update(cap for cap in (group.get("caps") or []) if cap in CAPABILITIES)
+        row["caps"] = sorted(caps)
+        migrated += 1
+    if migrated:
+        save_users(users)
+    _archive_legacy_groups()
+    audit({"kind": "admin", "op": "groups-migrated-to-caps", "accounts": migrated})
+    return users
 
 
 def capabilities_for(name: str, user: dict | None = None) -> list[str]:
-    """Admin is everything (`*`); a member gets the union of their groups' caps."""
-    if (user or {}).get("role") == "admin":
+    """Admin is everything (`*`); a member holds exactly the caps on their row."""
+    row = user if isinstance(user, dict) and "role" in user else None
+    if row is None:
+        row = load_users().get(name) or {}
+    if row.get("role") == "admin":
         return ["*"]
-    data = load_groups()
-    ids = data["accounts"].get(name) or (["member"] if "member" in data["groups"] else [])
-    caps = set()
-    for gid in ids:
-        group = data["groups"].get(gid)
-        if group:
-            caps.update(group["caps"])
-    return sorted(caps)
+    caps = row.get("caps")
+    if isinstance(caps, list):
+        return sorted({cap for cap in caps if cap in CAPABILITIES})
+    return sorted(DEFAULT_ACCOUNT_CAPS)
 
 
 def has_capability(name: str, user: dict | None, need: str | None) -> bool:
@@ -117,67 +108,37 @@ def has_capability(name: str, user: dict | None, need: str | None) -> bool:
     return "*" in caps or need in caps
 
 
-def groups_public() -> dict:
-    data = load_groups()
+def caps_public() -> dict:
     users = load_users()
-    default = {"member"} if "member" in data["groups"] else set()
-    rows = []
-    for gid, group in sorted(data["groups"].items()):
-        members = []
-        for name in users:
-            mine = set(data["accounts"].get(name) or []) or default
-            if gid in mine:
-                members.append(name)
-        rows.append({"id": gid, "name": group["name"], "caps": group["caps"], "members": sorted(members)})
-    return {"ok": True, "groups": rows, "catalog": list(CAPABILITIES)}
+    rows = [{"username": name, "capabilities": capabilities_for(name, row)} for name, row in sorted(users.items())]
+    return {"ok": True, "accounts": rows, "catalog": list(CAPABILITIES)}
 
 
-def group_upsert(body: dict) -> dict:
-    name = str(body.get("name") or "").strip()[:40]
-    if not name:
-        return {"ok": False, "error": "a group needs a name"}
-    data = load_groups()
-    gid = str(body.get("id") or "").strip()[:32]
-    if not gid:
-        # A Chinese name has no ASCII slug, so match an existing group by name
-        # (editing it) and otherwise mint a short id.
-        gid = next((key for key, row in data["groups"].items() if row["name"] == name), "") or "g-" + secrets.token_hex(3)
-    caps = [cap for cap in (body.get("caps") or []) if cap in CAPABILITIES]
-    data["groups"][gid] = {"name": name, "caps": sorted(set(caps))}
-    save_groups(data)
-    return {"ok": True, "id": gid, **groups_public()}
-
-
-def group_delete(gid: str) -> dict:
-    if gid == "member":
-        # Accounts with no explicit membership fall back to this group; deleting
-        # it would strip every colleague at once.
-        return {"ok": False, "error": "the base group cannot be deleted"}
-    data = load_groups()
-    data["groups"].pop(gid, None)
-    for name in list(data["accounts"].keys()):
-        kept = [g for g in data["accounts"][name] if g != gid]
-        if kept:
-            data["accounts"][name] = kept
-        else:
-            data["accounts"].pop(name)
-    save_groups(data)
-    return {"ok": True, **groups_public()}
-
-
-def assign_groups(username: str, gids: list[str]) -> dict:
-    data = load_groups()
-    clean = [gid for gid in gids if gid in data["groups"]]
-    if clean:
-        data["accounts"][username] = clean
-    else:
-        data["accounts"].pop(username, None)
-    save_groups(data)
-    return {"ok": True, **groups_public()}
+def set_account_caps(username: str, caps: list[str]) -> tuple[int, dict]:
+    """Grant one account its own capability set (REQ-003 replacement, audited)."""
+    target = str(username or "").strip()
+    users = load_users()
+    row = users.get(target)
+    if not isinstance(row, dict):
+        return 404, {"ok": False, "error": "unknown account"}
+    if row.get("role") == "admin":
+        return 200, {"ok": True, "username": target, "capabilities": ["*"], "note": "管理员始终拥有全部权限"}
+    clean = sorted({cap for cap in (caps or []) if cap in CAPABILITIES})
+    row["caps"] = clean
+    save_users(users)
+    audit({"kind": "admin", "op": "account-caps", "account": target, "caps": clean})
+    return 200, {"ok": True, "username": target, "capabilities": clean}
 
 
 def load_users() -> dict:
-    return _read_json(USERS, {})
+    users = _read_json(USERS, {})
+    if not isinstance(users, dict):
+        return {}
+    # A leftover groups.json means this account file predates per-account caps;
+    # convert it on the first read so every later call sees plain accounts.
+    if GROUPS.exists():
+        users = _migrate_legacy_groups(users)
+    return users
 
 
 def save_users(users: dict) -> None:
@@ -206,7 +167,6 @@ def user_public(name: str, row: dict) -> dict:
         "createdAt": row.get("createdAt"),
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
-        "groups": groups_of(name),
         "projects": sorted(user_project_ids(name)),
         "capabilities": capabilities_for(name, row),
     }

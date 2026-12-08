@@ -30,12 +30,11 @@ for step in json.loads(sys.stdin.read()):
     elif kind == "write_groups":
         gw._write_json(gw.GROUPS, arg)
         out.append({"ok": True})
-    elif kind == "load_groups":
-        out.append(gw.load_groups())
-    elif kind == "save_group":
-        out.append(gw.group_upsert(arg))
-    elif kind == "assign_group":
-        out.append(gw.assign_groups(arg[0], arg[1]))
+    elif kind == "user_caps":
+        users = gw.load_users()
+        out.append({"caps": users.get(arg, {}).get("caps"), "archived": not gw.GROUPS.exists()})
+    elif kind == "set_caps":
+        out.append(gw.set_account_caps(arg[0], arg[1])[1])
     elif kind == "members":
         out.append(gw.active_members())
     elif kind == "todo":
@@ -184,17 +183,15 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
   }
 });
 
-test("todos.view_all supervisor and admin can view all, edit, and delete; group without tab.todos is refused", () => {
+test("todos.view_all supervisor and admin can view all, edit, and delete; an account without tab.todos is refused", () => {
   const state = withState();
   try {
-    const [, leadGroup, , noTodoGroup, , created, leadListAll, leadEdit, ownerDelete, bobDenied] = state.run([
+    const [, , , created, leadListAll, leadEdit, ownerDelete, bobDenied] = state.run([
       ["seed_users", USERS],
-      ["save_group", { name: "主管", caps: ["tab.overview", "tab.todos", "todos.view_all"] }],
-      ["assign_group", ["carol", []]],
-      ["save_group", { name: "受限", caps: ["tab.overview"] }],
-      ["assign_group", ["bob", []]],
+      // Carol is the supervisor; Bob keeps only the overview tab (checked in the second run)
+      ["set_caps", ["carol", ["tab.overview", "tab.todos", "todos.view_all"]]],
+      ["set_caps", ["bob", ["tab.overview"]]],
       ["todo", ["alice", { action: "create", title: "核对运费账单", assignee: "alice" }]],
-      // assign carol to 主管 and bob to 受限 via a second run below
       ["todo", ["owner", { action: "list", scope: "all", status: "open" }]],
       ["todo", ["owner", { action: "update", id: 1, title: "管理员改标题" }]],
       ["todo", ["owner", { action: "delete", id: 1 }]],
@@ -207,9 +204,7 @@ test("todos.view_all supervisor and admin can view all, edit, and delete; group 
     assert.equal(ownerDelete.status, 200);
     assert.equal(bobDenied.status, 200);
 
-    const [, , t2, carolAll, carolEdit, carolDel, bobNoCap] = state.run([
-      ["assign_group", ["carol", [leadGroup.id]]],
-      ["assign_group", ["bob", [noTodoGroup.id]]],
+    const [t2, carolAll, carolEdit, carolDel, bobNoCap] = state.run([
       ["todo", ["alice", { action: "create", title: "主管代管任务", assignee: "alice" }]],
       ["todo", ["carol", { action: "list", scope: "all", status: "open" }]],
       ["todo", ["carol", { action: "update", id: 2, title: "主管已更新" }]],
@@ -272,24 +267,25 @@ test("default sorting places overdue first, then due date asc, priority high>nor
   }
 });
 
-test("validation rejects bad assignee, empty title, bad due_date and one-time group migration respects manual removal", () => {
+test("validation rejects bad input, and a legacy groups.json folds into per-account caps exactly once", () => {
   const state = withState();
   try {
-    const [, badTitle, badAssignee, badDate, , migrated, , afterManualRemove] = state.run([
+    const [, badTitle, badAssignee, badDate, , migrated, , afterEdit] = state.run([
       ["seed_users", USERS],
       ["todo", ["alice", { action: "create", title: "   ", assignee: "bob" }]],
       ["todo", ["alice", { action: "create", title: "测试", assignee: "pending_user" }]],
       ["todo", ["alice", { action: "create", title: "测试", assignee: "bob", due_date: "2026-02-30" }]],
       ["write_groups", { groups: { member: { name: "成员", caps: ["tab.overview", "tab.agents"] } }, accounts: {} }],
-      ["load_groups"],
-      ["save_group", { id: "member", name: "成员", caps: ["tab.overview"] }],
-      ["load_groups"],
+      ["user_caps", "alice"],
+      ["set_caps", ["alice", ["tab.overview"]]],
+      ["user_caps", "alice"],
     ]);
     assert.equal(badTitle.status, 400);
     assert.equal(badAssignee.status, 400);
     assert.equal(badDate.status, 400);
-    assert.ok(migrated.groups.member.caps.includes("tab.todos"), "legacy member group gets tab.todos once");
-    assert.ok(!afterManualRemove.groups.member.caps.includes("tab.todos"), "manual removal is respected afterwards");
+    assert.deepEqual(migrated.caps, ["tab.agents", "tab.overview"], "legacy group caps move onto the account unchanged");
+    assert.equal(migrated.archived, true, "the retired groups.json is archived after migrating");
+    assert.deepEqual(afterEdit.caps, ["tab.overview"], "a later manual edit is not re-migrated");
   } finally {
     state.restore();
   }

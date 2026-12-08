@@ -68,7 +68,9 @@ src/client/
 - 可选：加一个 `/spark-dash/api/overview` 聚合接口，把面板打开时的 5 个请求压成 1 个。
 - 网关保持单文件不动。
 
-## 四、分组权限（REQ-003，0.30.0）
+## 四、能力权限（REQ-003 0.30.0 起；0.49.0 改为按账号，分组已删除）
+
+> ⚠️ 0.49.0 起**没有能力分组**：能力直接存在账号行（`users.json` 的 `caps`），面板「用户管理 → 人员与授权」一行一人勾选。下面这节保留为历史设计记录，`groups.json` 已被一次性折叠成每账号 `caps` 并归档为 `groups.json.migrated-<时间戳>`。
 
 数据模型（网关 `groups.json`，首次读取用 `member` 组播种，升级后同事的界面不变）：
 
@@ -89,6 +91,14 @@ src/client/
 - **服务端同样校验**：`OP_CAPS` 把 `metrics` / `dashboard` 绑到 `view.overview.metrics`、`sites` 绑到 `card.sites`，缺能力直接 403 并写审计；写操作（站点增删改、账号管理、分组管理）仍走管理员校验。
 - 面板：管理员账号页多了「分组」区（新建 / 改能力 / 删组，基础组禁用删除），账号行里的组名是开关，点一下加入或移出。
 - 概览按卡片授权：没有 `action.agents.write` 不显示写入卡片，没有 `card.sites` 不显示网站卡片，没有 `view.overview.metrics` 不显示机器指标。
+
+## 四·补：按账号能力（0.49.0，取代分组）
+
+- `users.json` 的账号行多一个 `caps: [能力 id]`；没有该字段（老数据/新建账号）时回落 `DEFAULT_ACCOUNT_CAPS`（原基础组成员的那 6 个能力），升级不改任何人的界面。
+- `role=admin` 仍是 `["*"]`；`set_account_caps()` 只接受词表内的 id，写审计 `account-caps`。
+- 迁移：`load_users()` 发现 `groups.json` 存在就把每个账号所属组的能力并集写进该账号的 `caps`，然后把文件重命名为 `groups.json.migrated-<时间戳>`（不删，可回滚），审计记 `groups-migrated-to-caps`。
+- 管理接口：`POST /v1/admin/caps`（`{action:"list"}` 返每账号能力 + 词表；`{action:"assign", username, caps}` 落库）；登录/`me` 只返回 `capabilities`，不再有 `groups`。
+- 面板：`用户管理 → 人员与授权` 是一张表（成员 / 角色 / 项目权限 / 功能权限 / 用量 / 操作），项目与功能权限都用「+ 添加」的勾选清单，标签 `×` 即时收回；`权限分组` 分区与拖拽篮子全部删除。
 
 ## 五、更合理的交互（建议）
 
@@ -153,6 +163,13 @@ src/client/
 - 服务端按 `OP_CAPS` 二次校验，缺能力 403；基础组不可删。
 - 面板：`permits()` 认能力表（无表才回落角色）；概览按卡片授权；管理员账号页新增「分组」区与账号行内的组开关。
 - 测试 +10（5 条网关能力/组生命周期、permits 回落、概览按能力裁剪、分组区渲染）；网关已部署。
+
+**0.49.0（REQ-029：用户管理简化 + 按账号能力）**
+
+- 面板：删掉「权限分组」分区、项目/分组拖拽篮子与成员卡片流，改为一行一人的表格；项目权限与功能权限都走「+ 添加」勾选清单，标签 `×` 收回；`显示已停用` 复选框替代左栏筛选。
+- 网关：删除 `groups.json` 数据模型与 `/v1/admin/groups`，能力改存账号行 `caps`；`load_users()` 一次性把旧组映射折叠进账号并归档旧文件；新增 `/v1/admin/caps`；登录/`me` 不再返回 `groups`。
+- 测试：`groups.test.js` → `caps.test.js`（5 条：默认集/admin、缺能力拒绝、词表过滤与 admin 不可收窄、caps_public、旧组迁移一次）；todos/projects/projectInbox/client/backup/panelRoutes 断言同步改写；全量 202/202。
+- 已发 `0.49.0`（tgz `62636559`）、网关已部署 Spark 并实测迁移 4 个账号、本机 desktop profile 已替至 `0.49.0`（留 `.bak-0.48.4`），待重启 DSH 验收界面。
 
 **0.31.0（REQ-007：老板自己的用量也计入）**
 

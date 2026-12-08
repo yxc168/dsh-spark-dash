@@ -46,7 +46,6 @@ conn2.commit()
 
 # Seed state files, attachments, temp file & secret key (must be excluded)
 (state / "users.json").write_text('{"alice":{"role":"member"}}', "utf-8")
-(state / "groups.json").write_text('{"groups":{"member":{"caps":[]}}}', "utf-8")
 (state / "mcp_tokens.json").write_text('{}', "utf-8")
 (state / "audit.log").write_text('{"ok":true}\\n', "utf-8")
 (state / "server.key").write_text("DO_NOT_BUNDLE_PRIVATE_KEY", "utf-8")
@@ -178,7 +177,7 @@ gw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gw)
 required = [
     "STATE", "MCP_SERVER_VERSION", "CAPABILITIES", "OPS",
-    "load_users", "save_users", "load_groups", "admin_projects_dispatch",
+    "load_users", "save_users", "caps_public", "admin_projects_dispatch",
     "todo_dispatch", "todo_summary", "todo_parse_dispatch",
     "project_items_dispatch", "todo_attachments_dispatch",
     "mcp_handle_rpc", "_mcp_execute_tool", "Handler", "main",

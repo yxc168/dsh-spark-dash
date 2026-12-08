@@ -42,14 +42,10 @@ from storage import (
     usage_public,
 )
 from auth import (
-    assign_groups,
     capabilities_for,
+    caps_public,
     chat_base_for,
     chat_token_for,
-    group_delete,
-    group_upsert,
-    groups_of,
-    groups_public,
     has_capability,
     hash_password,
     issue_session,
@@ -60,6 +56,7 @@ from auth import (
     register_failure,
     reset_lock_if_expired,
     save_users,
+    set_account_caps,
     set_account_note,
     user_public,
     verify_password,
@@ -573,7 +570,6 @@ class Handler(BaseHTTPRequestHandler):
                 "username": username,
                 "role": user.get("role", "member"),
                 "capabilities": capabilities_for(username, user),
-                "groups": groups_of(username),
                 **session,
             },
         )
@@ -679,24 +675,15 @@ class Handler(BaseHTTPRequestHandler):
         if op == "notify":
             code, payload = admin_notify_dispatch(body)
             return self._send(code, payload)
-        if op == "groups":
+        if op == "caps":
             action = str(body.get("action") or "list")
-            if action == "save":
-                out = group_upsert(body)
-                audit({"kind": "admin", "op": "group-save", "group": out.get("id"), "result": "ok" if out.get("ok") else "error"})
-                return self._send(200 if out.get("ok") else 400, out)
-            if action == "delete":
-                out = group_delete(str(body.get("id") or ""))
-                audit({"kind": "admin", "op": "group-deleted", "group": str(body.get("id") or ""), "result": "ok"})
-                return self._send(200, out)
             if action == "assign":
                 target = str(body.get("username") or "").strip()
                 if target not in load_users():
                     return self._send(404, {"ok": False, "error": "unknown account"})
-                out = assign_groups(target, body.get("groups") or [])
-                audit({"kind": "admin", "op": "group-assign", "account": target, "groups": out.get("groups") and [g["id"] for g in out["groups"] if target in g["members"]], "result": "ok"})
-                return self._send(200, out)
-            return self._send(200, groups_public())
+                code, out = set_account_caps(target, body.get("caps") or [])
+                return self._send(code, {**out, **caps_public()})
+            return self._send(200, caps_public())
         if op == "sites":
             action = str(body.get("action") or "list")
             if action == "save":
