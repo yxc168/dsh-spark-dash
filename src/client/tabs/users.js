@@ -58,28 +58,6 @@ export function filterUsersList(rows, { filter, search }) {
   });
 }
 
-/** Pure drop handler helper so drag-and-drop authorization is deterministically testable. */
-export async function applyBucketDrop({ username, bucketKind, bucketId, bucketName, actions, t }) {
-  if (!username) return null;
-  if (bucketKind === 'project') {
-    const res = await actions.grantMemberProject(username, bucketId);
-    if (!res?.ok) return { tone: 'bad', text: res?.error || 'failed' };
-    return {
-      tone: 'ok',
-      text: res.already ? `${username} ${t('usersAlreadyInBucket')} ${bucketName}` : `${username} ${t('usersAddedToBucket')} ${bucketName}`,
-    };
-  }
-  if (bucketKind === 'group') {
-    const res = await actions.grantMemberGroup(username, bucketId);
-    if (!res?.ok) return { tone: 'bad', text: res?.error || 'failed' };
-    return {
-      tone: 'ok',
-      text: res.already ? `${username} ${t('usersAlreadyInBucket')} ${bucketName}` : `${username} ${t('usersAddedToBucket')} ${bucketName}`,
-    };
-  }
-  return null;
-}
-
 function PendingBanner({ t, pending, actions }) {
   if (!pending.length) return null;
   return h(
