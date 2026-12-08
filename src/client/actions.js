@@ -290,6 +290,9 @@ export const actions = {
       directory: [],
       projects: [],
       projectFilter: '',
+      nlText: '',
+      nlError: null,
+      drafts: [],
       summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     });
     await actions.loadAuth();
@@ -784,6 +787,112 @@ export const actions = {
 
   closeTodoComposer() {
     store.set('todos', { composerOpen: false, note: null });
+  },
+
+  /** REQ-019: in-panel natural-language one-liner parsing + preview editing + batch publish. */
+  setTodoNlText(nlText) {
+    store.set('todos', { nlText });
+  },
+
+  async parseTodoNl() {
+    const current = store.get('todos');
+    const text = String(current.nlText ?? '').trim();
+    if (!text) return;
+    store.set('todos', { nlBusy: true, nlError: null, note: null });
+    try {
+      const defaultProj = current.projectFilter && current.projectFilter !== 'none' ? current.projectFilter : undefined;
+      const res = await post('/spark-dash/api/todos/parse', {
+        text,
+        ...(defaultProj ? { default_project_id: Number(defaultProj) } : null),
+      });
+      if (!res?.ok) {
+        store.set('todos', { nlBusy: false, nlError: res?.error ?? 'AI parse failed' });
+        return;
+      }
+      const drafts = (res.items ?? []).map((item, idx) => ({
+        _key: `${Date.now()}-${idx}`,
+        title: item.title ?? '',
+        description: item.description ?? '',
+        assignee: item.assignee ?? '',
+        project_id: item.project_id != null ? String(item.project_id) : '',
+        priority: item.priority ?? 'normal',
+        due_date: item.due_date ?? '',
+        issues: Array.isArray(item.issues) ? item.issues : [],
+        error: null,
+      }));
+      store.set('todos', { nlBusy: false, nlError: null, drafts });
+    } catch (e) {
+      store.set('todos', { nlBusy: false, nlError: message(e) });
+    }
+  },
+
+  updateTodoDraft(index, patch) {
+    const current = store.get('todos');
+    const next = (current.drafts ?? []).map((draft, idx) => {
+      if (idx !== index) return draft;
+      const merged = { ...draft, ...patch, error: null };
+      if (Object.prototype.hasOwnProperty.call(patch, 'project_id') && merged.project_id) {
+        const proj = (current.projects ?? []).find((p) => String(p.id) === String(merged.project_id));
+        const allowed = (proj?.members ?? []).map((m) => m.username);
+        if (allowed.length > 0 && !allowed.includes(merged.assignee)) {
+          merged.assignee = allowed[0];
+        }
+      }
+      // Clear stale issue notices once user edits the field
+      merged.issues = [];
+      return merged;
+    });
+    store.set('todos', { drafts: next });
+  },
+
+  removeTodoDraft(index) {
+    const current = store.get('todos');
+    store.set('todos', { drafts: (current.drafts ?? []).filter((_, idx) => idx !== index) });
+  },
+
+  clearTodoDrafts() {
+    store.set('todos', { drafts: [], nlError: null });
+  },
+
+  async publishTodoDrafts() {
+    const { drafts } = store.get('todos');
+    if (!drafts || drafts.length === 0) return;
+    store.set('todos', { publishingDrafts: true, note: null });
+    const remaining = [];
+    let publishedCount = 0;
+    let lastSummary = null;
+    try {
+      for (const draft of drafts) {
+        const res = await post('/spark-dash/api/todos', {
+          action: 'create',
+          title: String(draft.title ?? '').trim(),
+          description: String(draft.description ?? '').trim(),
+          assignee: String(draft.assignee ?? '').trim(),
+          priority: draft.priority || 'normal',
+          due_date: draft.due_date || '',
+          ...(draft.project_id ? { project_id: Number(draft.project_id) } : null),
+        });
+        if (!res?.ok) {
+          remaining.push({ ...draft, error: res?.error ?? 'failed' });
+        } else {
+          publishedCount += 1;
+          if (res.summary) lastSummary = res.summary;
+        }
+      }
+      store.set('todos', {
+        publishingDrafts: false,
+        drafts: remaining,
+        ...(remaining.length === 0 ? { nlText: '' } : null),
+        ...(lastSummary ? { summary: lastSummary } : null),
+        note:
+          remaining.length === 0
+            ? { tone: 'ok', text: `${translate('todoDraftsPublished')} (${publishedCount})` }
+            : { tone: 'bad', text: `${publishedCount} / ${drafts.length}` },
+      });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { publishingDrafts: false, note: { tone: 'bad', text: message(e) } });
+    }
   },
 
   setTodoForm(patch) {

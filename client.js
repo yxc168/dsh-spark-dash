@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.37.0";
+  var BUNDLE = "0.38.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -207,6 +207,18 @@
       todoProject: "Project",
       todoProjectAll: "All projects",
       todoProjectNone: "Unassigned",
+      todoNlPlaceholder: 'Describe one or more tasks in plain language, e.g. "Songshu HF: ask Yanhong to finish Nov billing by tomorrow, high priority"',
+      todoNlParse: "AI Parse",
+      todoNlParsing: "Parsing\u2026",
+      todoManualToggle: "Manual form",
+      todoDraftsTitle: "Preview before publishing",
+      todoDraftPublish: "Confirm & publish",
+      todoDraftPublishing: "Publishing\u2026",
+      todoDraftClear: "Clear",
+      todoDraftRemove: "Remove",
+      todoDraftsPublished: "Published",
+      todoDraftSelectAssignee: "Select assignee\u2026",
+      todoSwitchManual: "Switch to manual form",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -555,6 +567,18 @@
       todoProject: "\u6240\u5C5E\u9879\u76EE",
       todoProjectAll: "\u5168\u90E8\u9879\u76EE",
       todoProjectNone: "\u672A\u5F52\u7C7B",
+      todoNlPlaceholder: "\u4E00\u53E5\u8BDD\u6D3E\u6D3B\uFF08\u652F\u6301\u4E00\u6B21\u6D3E\u591A\u6761\uFF09\uFF0C\u4F8B\u5982\uFF1A\u4E09\u53EA\u677E\u9F20\u5408\u80A5\uFF0C\u8BA9\u8273\u7EA2\u660E\u5929\u524D\u6838\u5B8C 11 \u6708\u8D26\u5355\uFF0C\u9AD8\u4F18",
+      todoNlParse: "AI \u89E3\u6790",
+      todoNlParsing: "\u89E3\u6790\u4E2D\u2026",
+      todoManualToggle: "\u624B\u52A8\u586B\u5199",
+      todoDraftsTitle: "\u89E3\u6790\u9884\u89C8\uFF08\u53EF\u5FAE\u8C03\u540E\u786E\u8BA4\u53D1\u5E03\uFF09",
+      todoDraftPublish: "\u786E\u8BA4\u53D1\u5E03",
+      todoDraftPublishing: "\u53D1\u5E03\u4E2D\u2026",
+      todoDraftClear: "\u6E05\u7A7A",
+      todoDraftRemove: "\u5254\u9664",
+      todoDraftsPublished: "\u5DF2\u53D1\u5E03\u5F85\u529E",
+      todoDraftSelectAssignee: "\u8BF7\u9009\u62E9\u8D1F\u8D23\u4EBA\u2026",
+      todoSwitchManual: "\u5207\u6362\u624B\u52A8\u586B\u5199",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1410,7 +1434,13 @@
       error: null,
       note: null,
       composerOpen: false,
-      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "" }
+      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "" },
+      // REQ-019: in-panel natural-language one-liner dispatch
+      nlText: "",
+      nlBusy: false,
+      nlError: null,
+      drafts: [],
+      publishingDrafts: false
     },
     /** Small services (OCR, gateways) and the notes their actions return. */
     services: { rows: [], busy: null, error: null, note: null },
@@ -1737,6 +1767,9 @@
         directory: [],
         projects: [],
         projectFilter: "",
+        nlText: "",
+        nlError: null,
+        drafts: [],
         summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
       });
       await actions.loadAuth();
@@ -2184,6 +2217,102 @@
     },
     closeTodoComposer() {
       store.set("todos", { composerOpen: false, note: null });
+    },
+    /** REQ-019: in-panel natural-language one-liner parsing + preview editing + batch publish. */
+    setTodoNlText(nlText) {
+      store.set("todos", { nlText });
+    },
+    async parseTodoNl() {
+      const current = store.get("todos");
+      const text = String(current.nlText ?? "").trim();
+      if (!text) return;
+      store.set("todos", { nlBusy: true, nlError: null, note: null });
+      try {
+        const defaultProj = current.projectFilter && current.projectFilter !== "none" ? current.projectFilter : void 0;
+        const res = await post("/spark-dash/api/todos/parse", {
+          text,
+          ...defaultProj ? { default_project_id: Number(defaultProj) } : null
+        });
+        if (!res?.ok) {
+          store.set("todos", { nlBusy: false, nlError: res?.error ?? "AI parse failed" });
+          return;
+        }
+        const drafts = (res.items ?? []).map((item, idx) => ({
+          _key: `${Date.now()}-${idx}`,
+          title: item.title ?? "",
+          description: item.description ?? "",
+          assignee: item.assignee ?? "",
+          project_id: item.project_id != null ? String(item.project_id) : "",
+          priority: item.priority ?? "normal",
+          due_date: item.due_date ?? "",
+          issues: Array.isArray(item.issues) ? item.issues : [],
+          error: null
+        }));
+        store.set("todos", { nlBusy: false, nlError: null, drafts });
+      } catch (e) {
+        store.set("todos", { nlBusy: false, nlError: message(e) });
+      }
+    },
+    updateTodoDraft(index, patch) {
+      const current = store.get("todos");
+      const next = (current.drafts ?? []).map((draft, idx) => {
+        if (idx !== index) return draft;
+        const merged = { ...draft, ...patch, error: null };
+        if (Object.prototype.hasOwnProperty.call(patch, "project_id") && merged.project_id) {
+          const proj = (current.projects ?? []).find((p) => String(p.id) === String(merged.project_id));
+          const allowed = (proj?.members ?? []).map((m) => m.username);
+          if (allowed.length > 0 && !allowed.includes(merged.assignee)) {
+            merged.assignee = allowed[0];
+          }
+        }
+        merged.issues = [];
+        return merged;
+      });
+      store.set("todos", { drafts: next });
+    },
+    removeTodoDraft(index) {
+      const current = store.get("todos");
+      store.set("todos", { drafts: (current.drafts ?? []).filter((_, idx) => idx !== index) });
+    },
+    clearTodoDrafts() {
+      store.set("todos", { drafts: [], nlError: null });
+    },
+    async publishTodoDrafts() {
+      const { drafts } = store.get("todos");
+      if (!drafts || drafts.length === 0) return;
+      store.set("todos", { publishingDrafts: true, note: null });
+      const remaining = [];
+      let publishedCount = 0;
+      let lastSummary = null;
+      try {
+        for (const draft of drafts) {
+          const res = await post("/spark-dash/api/todos", {
+            action: "create",
+            title: String(draft.title ?? "").trim(),
+            description: String(draft.description ?? "").trim(),
+            assignee: String(draft.assignee ?? "").trim(),
+            priority: draft.priority || "normal",
+            due_date: draft.due_date || "",
+            ...draft.project_id ? { project_id: Number(draft.project_id) } : null
+          });
+          if (!res?.ok) {
+            remaining.push({ ...draft, error: res?.error ?? "failed" });
+          } else {
+            publishedCount += 1;
+            if (res.summary) lastSummary = res.summary;
+          }
+        }
+        store.set("todos", {
+          publishingDrafts: false,
+          drafts: remaining,
+          ...remaining.length === 0 ? { nlText: "" } : null,
+          ...lastSummary ? { summary: lastSummary } : null,
+          note: remaining.length === 0 ? { tone: "ok", text: `${translate("todoDraftsPublished")} (${publishedCount})` } : { tone: "bad", text: `${publishedCount} / ${drafts.length}` }
+        });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { publishingDrafts: false, note: { tone: "bad", text: message(e) } });
+      }
     },
     setTodoForm(patch) {
       const current = store.get("todos");
@@ -3755,6 +3884,215 @@
       label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
     }));
   }
+  function TodoDraftsPreview({ t, todos, projects, actions: actions2 }) {
+    const drafts = todos.drafts ?? [];
+    if (drafts.length === 0) return null;
+    const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
+    const allReady = drafts.every((d) => String(d.title ?? "").trim() && String(d.assignee ?? "").trim());
+    return h(
+      Card,
+      {
+        title: `${t("todoDraftsTitle")} (${drafts.length})`,
+        style: { marginBottom: 12 },
+        children: drafts.map((draft, idx) => {
+          const members = memberOptions(todos, draft.project_id);
+          const hasIssue = (draft.issues ?? []).length > 0 || Boolean(draft.error) || !String(draft.title ?? "").trim() || !String(draft.assignee ?? "").trim();
+          return h(
+            "div",
+            {
+              key: draft._key ?? idx,
+              style: {
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: `1px solid ${hasIssue ? C.warn : C.line}`,
+                background: C.layer2,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6
+              }
+            },
+            h(
+              "div",
+              { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+              h("input", {
+                type: "text",
+                className: "sd-input",
+                placeholder: t("todoTitle"),
+                value: draft.title ?? "",
+                onChange: (event) => actions2.updateTodoDraft(idx, { title: event.target.value }),
+                style: { ...S.input, flex: "1 1 220px", minWidth: 160, fontWeight: 600 }
+              }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  disabled: Boolean(todos.publishingDrafts),
+                  onClick: () => actions2.removeTodoDraft(idx)
+                },
+                t("todoDraftRemove")
+              )
+            ),
+            h(
+              "div",
+              { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
+              activeProjects.length > 0 ? h(
+                "select",
+                {
+                  className: "sd-input",
+                  "aria-label": t("todoProject"),
+                  value: draft.project_id ?? "",
+                  onChange: (event) => actions2.updateTodoDraft(idx, { project_id: event.target.value }),
+                  style: { ...S.input, width: "auto", minWidth: 120 }
+                },
+                h("option", { value: "" }, t("todoProjectNone")),
+                activeProjects.map((p) => h("option", { key: p.id, value: String(p.id) }, p.name))
+              ) : null,
+              h(
+                "select",
+                {
+                  className: "sd-input",
+                  "aria-label": t("todoAssignee"),
+                  value: draft.assignee ?? "",
+                  onChange: (event) => actions2.updateTodoDraft(idx, { assignee: event.target.value }),
+                  style: { ...S.input, width: "auto", minWidth: 130, ...!draft.assignee ? { borderColor: C.bad } : null }
+                },
+                h("option", { value: "" }, t("todoDraftSelectAssignee")),
+                members.map((m) => h("option", { key: m.username, value: m.username }, m.label))
+              ),
+              h(
+                "select",
+                {
+                  className: "sd-input",
+                  "aria-label": t("todoPriority"),
+                  value: draft.priority ?? "normal",
+                  onChange: (event) => actions2.updateTodoDraft(idx, { priority: event.target.value }),
+                  style: { ...S.input, width: "auto", minWidth: 90 }
+                },
+                h("option", { value: "high" }, t("todoPriorityHigh")),
+                h("option", { value: "normal" }, t("todoPriorityNormal")),
+                h("option", { value: "low" }, t("todoPriorityLow"))
+              ),
+              h("input", {
+                type: "date",
+                className: "sd-input",
+                "aria-label": t("todoDueDate"),
+                value: draft.due_date ?? "",
+                onChange: (event) => actions2.updateTodoDraft(idx, { due_date: event.target.value }),
+                style: { ...S.input, width: "auto", minWidth: 135 }
+              })
+            ),
+            h("input", {
+              type: "text",
+              className: "sd-input",
+              placeholder: t("todoDescription"),
+              value: draft.description ?? "",
+              onChange: (event) => actions2.updateTodoDraft(idx, { description: event.target.value }),
+              style: { ...S.input, fontSize: 12 }
+            }),
+            (draft.issues ?? []).map((msg, i) => h("div", { key: i, style: { fontSize: 11.5, color: C.warn } }, `\u26A0 ${msg}`)),
+            draft.error ? h("div", { style: S.err }, draft.error) : null
+          );
+        }),
+        footer: [
+          h(
+            "button",
+            {
+              key: "pub",
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              disabled: !allReady || Boolean(todos.publishingDrafts),
+              onClick: () => void actions2.publishTodoDrafts()
+            },
+            todos.publishingDrafts ? t("todoDraftPublishing") : `${t("todoDraftPublish")} (${drafts.length})`
+          ),
+          h(
+            "button",
+            {
+              key: "clr",
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: Boolean(todos.publishingDrafts),
+              onClick: () => actions2.clearTodoDrafts()
+            },
+            t("todoDraftClear")
+          )
+        ]
+      }
+    );
+  }
+  function TodoNlBar({ t, todos, actions: actions2 }) {
+    const canParse = Boolean(String(todos.nlText ?? "").trim()) && !todos.nlBusy;
+    return h(
+      Card,
+      {
+        style: { marginBottom: 12 },
+        children: [
+          h(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" } },
+            h("textarea", {
+              rows: 2,
+              className: "sd-input",
+              placeholder: t("todoNlPlaceholder"),
+              value: todos.nlText ?? "",
+              onChange: (event) => actions2.setTodoNlText(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey || !event.shiftKey)) {
+                  event.preventDefault();
+                  if (canParse) void actions2.parseTodoNl();
+                }
+              },
+              style: { ...S.input, flex: "1 1 320px", minWidth: 220, resize: "vertical", lineHeight: 1.5 }
+            }),
+            h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: 6, flex: "none" } },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn sd-btn-primary",
+                  style: S.primary,
+                  disabled: !canParse,
+                  onClick: () => void actions2.parseTodoNl()
+                },
+                todos.nlBusy ? t("todoNlParsing") : t("todoNlParse")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  onClick: () => todos.composerOpen ? actions2.closeTodoComposer() : actions2.openTodoComposer(null)
+                },
+                t("todoManualToggle")
+              )
+            )
+          ),
+          todos.nlError ? h(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+            h("span", { style: S.err }, todos.nlError),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: { ...S.btn, padding: "2px 8px", fontSize: 11.5 },
+                onClick: () => actions2.openTodoComposer(null)
+              },
+              t("todoSwitchManual")
+            )
+          ) : null
+        ]
+      }
+    );
+  }
   function TodoComposer({ t, todos, projects, actions: actions2 }) {
     const form = todos.form;
     const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
@@ -4057,6 +4395,9 @@
       "div",
       null,
       h("div", { style: { ...S.dim, fontSize: 12, marginBottom: 8 } }, t("todoAiHint")),
+      h(TodoNlBar, { t, todos, actions: actions2 }),
+      h(TodoDraftsPreview, { t, todos, projects: projList, actions: actions2 }),
+      todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions: actions2 }) : null,
       h(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
@@ -4105,22 +4446,11 @@
               },
               item.label
             )
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn sd-btn-primary",
-              style: S.primary,
-              onClick: () => todos.composerOpen ? actions2.closeTodoComposer() : actions2.openTodoComposer(null)
-            },
-            t("todoNew")
           )
         )
       ),
       todos.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: todos.note.tone === "ok" ? C.okc : C.bad } }, todos.note.text) : null,
       todos.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, `${t("error")}: ${todos.error}`) : null,
-      todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions: actions2 }) : null,
       todos.busy && todos.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : todos.rows.length === 0 ? h("div", { style: { ...S.dim, padding: "18px 4px" } }, t("todoEmpty")) : h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: 8 } },

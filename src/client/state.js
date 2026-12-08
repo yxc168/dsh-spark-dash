@@ -50,6 +50,12 @@ export const initialState = {
     note: null,
     composerOpen: false,
     form: { id: null, title: '', description: '', assignee: '', project_id: '', priority: 'normal', due_date: '' },
+    // REQ-019: in-panel natural-language one-liner dispatch
+    nlText: '',
+    nlBusy: false,
+    nlError: null,
+    drafts: [],
+    publishingDrafts: false,
   },
   /** Small services (OCR, gateways) and the notes their actions return. */
   services: { rows: [], busy: null, error: null, note: null },

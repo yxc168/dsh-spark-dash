@@ -65,6 +65,7 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/sites",
       // REQ-015: team todos & active member directory.
       "/spark-dash/api/todos",
+      "/spark-dash/api/todos/parse",
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",
       // REQ-017: authorized projects directory.
@@ -101,6 +102,7 @@ test("the routes that must exist for the new requirements are all there", async 
       "/spark-dash/api/admin",
       "/spark-dash/api/auth",
       "/spark-dash/api/todos",
+      "/spark-dash/api/todos/parse",
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",
       "/spark-dash/api/projects",

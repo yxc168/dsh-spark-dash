@@ -667,6 +667,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.overview.includes("qwen3.8-flash-next"), "the overview shows the served model");
   assert.ok(texts.todos.includes("核对三只松鼠账单"), "the todos tab lists the task");
   assert.ok(texts.todos.includes("三只松鼠合肥"), "the todos tab shows the project badge & filter");
+  assert.ok(texts.todos.includes("todoNlParse") && texts.todos.includes("todoManualToggle"), "the todos tab features the AI one-liner bar and collapsed manual toggle");
   assert.ok(texts.todos.includes("todoAiHint"), "the todos tab shows the AI natural-language hint");
   assert.ok(texts.todos.includes("todoScopeAll"), "admin sees team-all scope");
   assert.ok(texts.todos.includes("todoOverdue"), "overdue task is flagged");
@@ -986,5 +987,17 @@ test("todos tab sits after overview, hides team-all in member view, and drives t
   const trigger = registered.find((entry) => entry.options.id === "spark-dash-open");
   const triggerTree = JSON.stringify(render(trigger.component({ wide: true, t: (key) => key })));
   assert.ok(triggerTree.includes('"3"') && triggerTree.includes("todoBadgeHint"), "sidebar button shows open todo count badge");
+
+  // REQ-019: AI preview drafts render with publish button; manual composer stays collapsed by default
+  store.set("todos", {
+    composerOpen: false,
+    nlText: "让 bob 明天核对库存",
+    drafts: [{ _key: "d1", title: "核对库存", assignee: "bob", project_id: "", priority: "high", due_date: "2026-12-09", description: "", issues: [] }],
+  });
+  const draftsTree = JSON.stringify(
+    render(tabs.ALL_TABS.todos.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
+  );
+  assert.ok(draftsTree.includes("todoDraftsTitle") && draftsTree.includes("todoDraftPublish"), "AI parsed drafts preview and publish button render");
+  assert.ok(!draftsTree.includes("todoCreate"), "manual composer stays collapsed unless opened");
   store.reset();
 });
