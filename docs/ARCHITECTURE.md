@@ -169,7 +169,7 @@ src/client/
 - 面板：删掉「权限分组」分区、项目/分组拖拽篮子与成员卡片流，改为一行一人的表格；项目权限与功能权限都走「+ 添加」勾选清单，标签 `×` 收回；`显示已停用` 复选框替代左栏筛选。
 - 网关：删除 `groups.json` 数据模型与 `/v1/admin/groups`，能力改存账号行 `caps`；`load_users()` 一次性把旧组映射折叠进账号并归档旧文件；新增 `/v1/admin/caps`；登录/`me` 不再返回 `groups`。
 - 测试：`groups.test.js` → `caps.test.js`（5 条：默认集/admin、缺能力拒绝、词表过滤与 admin 不可收窄、caps_public、旧组迁移一次）；todos/projects/projectInbox/client/backup/panelRoutes 断言同步改写；全量 202/202。
-- 已发 `0.49.0`（tgz `f7735107`）、网关已部署 Spark 并实测迁移 4 个账号、本机 desktop profile 已替至 `0.49.0`（留 `.bak-0.48.4`），待重启 DSH 验收界面。
+- 已发 `0.49.0`（tgz `eaedc32b`）、网关已部署 Spark 并实测迁移 4 个账号、本机 desktop profile 已替至 `0.49.0`（留 `.bak-0.48.4`），待重启 DSH 验收界面。
 
 **0.31.0（REQ-007：老板自己的用量也计入）**
 

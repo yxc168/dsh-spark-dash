@@ -1,8 +1,8 @@
 {
   "ok": true,
   "version": "0.49.0",
-  "codeHash": "c9c24d44a020768656435059af50a76f14ebeb05ac6c3373d43b834f8bcb67d3",
-  "at": "2026-12-08T12:35:31.704Z",
+  "codeHash": "b9bc567cc95bbaa43a37faf25ad4b9adaad1fef6348beb47ade2495f15cd3ee6",
+  "at": "2026-12-08T12:36:13.623Z",
   "platform": "darwin",
   "host": "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
   "checks": [

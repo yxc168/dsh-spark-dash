@@ -246,7 +246,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
     // Who
     h(
       'td',
-      { style: { ...S.td, minWidth: 170 } },
+      { style: { ...S.td, minWidth: 150 } },
       h(
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: 8 } },
@@ -321,7 +321,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
     // Project access: chips + checkbox picker
     h(
       'td',
-      { style: { ...S.td, minWidth: 200 } },
+      { style: { ...S.td, minWidth: 170 } },
       isAdmin
         ? h('span', { style: { ...S.dim, fontSize: 11.5 } }, t('usersAdminAll'))
         : h(
@@ -524,13 +524,17 @@ function PeopleWorkbench({ t, accounts, projects, caps, actions }) {
     visibleMembers.length === 0
       ? h('div', { style: { ...S.dim, padding: '20px 0' } }, t('usersNoMatches'))
       : h(
-          'table',
-          { style: S.table },
-          h('thead', null, h('tr', null, headers.map((label) => h('th', { key: label, style: S.th }, label)))),
+          'div',
+          { style: { overflowX: 'auto' } },
           h(
-            'tbody',
-            null,
-            visibleMembers.map((row) => h(UserRow, { key: row.username, row, t, activeProjects, capCatalog, actions }))
+            'table',
+            { style: { ...S.table, minWidth: 640 } },
+            h('thead', null, h('tr', null, headers.map((label) => h('th', { key: label, style: S.th }, label)))),
+            h(
+              'tbody',
+              null,
+              visibleMembers.map((row) => h(UserRow, { key: row.username, row, t, activeProjects, capCatalog, actions }))
+            )
           )
         )
   );

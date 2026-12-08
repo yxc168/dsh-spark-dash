@@ -6124,7 +6124,7 @@ ${item.content}`);
       // Who
       h(
         "td",
-        { style: { ...S.td, minWidth: 170 } },
+        { style: { ...S.td, minWidth: 150 } },
         h(
           "div",
           { style: { display: "flex", alignItems: "center", gap: 8 } },
@@ -6197,7 +6197,7 @@ ${item.content}`);
       // Project access: chips + checkbox picker
       h(
         "td",
-        { style: { ...S.td, minWidth: 200 } },
+        { style: { ...S.td, minWidth: 170 } },
         isAdmin ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersAdminAll")) : h(
           "div",
           { style: { display: "flex", flexDirection: "column", gap: 4 } },
@@ -6373,13 +6373,17 @@ ${item.content}`);
       ),
       noteLine2(accounts.note),
       visibleMembers.length === 0 ? h("div", { style: { ...S.dim, padding: "20px 0" } }, t2("usersNoMatches")) : h(
-        "table",
-        { style: S.table },
-        h("thead", null, h("tr", null, headers.map((label) => h("th", { key: label, style: S.th }, label)))),
+        "div",
+        { style: { overflowX: "auto" } },
         h(
-          "tbody",
-          null,
-          visibleMembers.map((row) => h(UserRow, { key: row.username, row, t: t2, activeProjects, capCatalog, actions: actions2 }))
+          "table",
+          { style: { ...S.table, minWidth: 640 } },
+          h("thead", null, h("tr", null, headers.map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            visibleMembers.map((row) => h(UserRow, { key: row.username, row, t: t2, activeProjects, capCatalog, actions: actions2 }))
+          )
         )
       )
     );
