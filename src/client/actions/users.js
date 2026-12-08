@@ -10,7 +10,7 @@ export const usersActions = {
       const res = await api('/spark-dash/api/users/overview');
       if (res?.ok) {
         store.set('accounts', { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
-        store.set('caps', { catalog: res.capabilities ?? [] });
+        store.set('menus', { catalog: res.menuCatalog ?? [] });
         store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
         store.set('feedback', { list: res.feedback ?? [] });
         return res;
@@ -20,7 +20,7 @@ export const usersActions = {
     }
     await Promise.all([
       actions.loadAccounts(),
-      actions.loadCapsCatalog(),
+      actions.loadMenusCatalog(),
       actions.loadAdminProjects(),
       actions.loadFeedback(),
     ]);
@@ -53,42 +53,42 @@ export const usersActions = {
   },
 
   /**
-   * Capabilities are per account since 0.49.0 (no groups). The gateway decides
-   * with them; the panel only shows and edits the checkboxes.
+   * 0.50.0: a menu is the permission. The gateway decides with the list on each
+   * account; the panel only shows and edits the checkboxes.
    */
-  async loadCapsCatalog() {
+  async loadMenusCatalog() {
     try {
-      const res = await post('/spark-dash/api/admin', { op: 'caps', args: { action: 'list' } });
-      if (res.ok) store.set('caps', { catalog: res.catalog ?? [] });
-      else store.set('caps', { note: { tone: 'bad', text: res.error ?? 'failed' } });
+      const res = await post('/spark-dash/api/admin', { op: 'menus', args: { action: 'list' } });
+      if (res.ok) store.set('menus', { catalog: res.catalog ?? [] });
+      else store.set('menus', { note: { tone: 'bad', text: res.error ?? 'failed' } });
     } catch (e) {
-      store.set('caps', { note: { tone: 'bad', text: message(e) } });
+      store.set('menus', { note: { tone: 'bad', text: message(e) } });
     }
   },
 
-  /** Replace one account's capability set (the checkbox list's Save button). */
-  async setMemberCaps(username, caps) {
+  /** Replace one account's menus (the checkbox list's Save button). */
+  async setMemberMenus(username, menus) {
     try {
-      const res = await post('/spark-dash/api/admin', { op: 'caps', args: { action: 'assign', username, caps } });
+      const res = await post('/spark-dash/api/admin', { op: 'menus', args: { action: 'assign', username, menus } });
       if (!res?.ok) {
-        store.set('caps', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        store.set('menus', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
         return { ok: false, error: res?.error ?? 'failed' };
       }
       await actions.loadAccounts();
       return { ok: true };
     } catch (e) {
-      store.set('caps', { note: { tone: 'bad', text: message(e) } });
+      store.set('menus', { note: { tone: 'bad', text: message(e) } });
       return { ok: false, error: message(e) };
     }
   },
 
-  /** Clicking one capability chip removes/grant it immediately. */
-  async toggleMemberCap(username, cap) {
+  /** Clicking one menu chip removes or grants it immediately. */
+  async toggleMemberMenu(username, menu) {
     const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
     if (row?.role === 'admin') return { ok: true, admin: true };
-    const current = Array.isArray(row?.capabilities) ? row.capabilities : [];
-    const next = current.includes(cap) ? current.filter((entry) => entry !== cap) : [...current, cap];
-    return actions.setMemberCaps(username, next);
+    const current = Array.isArray(row?.menus) ? row.menus : [];
+    const next = current.includes(menu) ? current.filter((entry) => entry !== menu) : [...current, menu];
+    return actions.setMemberMenus(username, next);
   },
 
   /** Replace one account's authorized projects (the checkbox list's Save button). */

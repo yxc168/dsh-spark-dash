@@ -4,7 +4,7 @@
  * bugs, and project-linked todos split into ready vs awaiting-feedback), and
  * admin org/project maintenance.
  */
-import { h, useState } from '../core.js';
+import { h, useEffect, useState } from '../core.js';
 import { C, Card, CardGrid, Field, S, sectionEl } from '../ui.js';
 import { CommentsThread, FeishuWebhookCard } from '../commentsUi.js';
 import { buildProjectItemAiPrompt, handOffToAi } from '../handoff.js';
@@ -410,16 +410,26 @@ function AdminProjectsManage({ projectsState, t, actions }) {
   );
 }
 
-function ProjectsBody({ ctx }) {
+function ProjectsBody({ ctx, projectId = null }) {
   const { t, viewer, actions } = ctx;
   const projectsState = useSlice('projects');
   const todosState = useSlice('todos');
   const notifyState = useSlice('notify');
   const [composer, setComposer] = useState(null); // { project, kind }
 
-  const list = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== 'archived');
-  const selected = list.find((p) => p.id === projectsState.selectedId) ?? null;
+  const all = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== 'archived');
+  // A project menu renders exactly one project; the old list view is admin-only
+  // governance now (it stays inside the admin management card below).
+  const list = projectId == null ? all : all.filter((p) => Number(p.id) === Number(projectId));
+  const selected = projectId != null
+    ? list[0] ?? null
+    : list.find((p) => p.id === projectsState.selectedId) ?? null;
   const isAdmin = !viewer.member && Boolean(viewer.admin);
+
+  // Opening a project menu should show its review queue without another click.
+  useEffect(() => {
+    if (projectId != null) void actions.loadProjectInbox(Number(projectId));
+  }, [projectId]);
 
   return h(
     'div',
@@ -525,6 +535,11 @@ function ProjectsBody({ ctx }) {
       : null,
     isAdmin ? h(AdminProjectsManage, { projectsState, t, actions }) : null
   );
+}
+
+/** The body behind a per-project rail entry (`project:<id>`). */
+export function projectBody(ctx, projectId) {
+  return h(ProjectsBody, { ctx, projectId });
 }
 
 export const PROJECTS = {

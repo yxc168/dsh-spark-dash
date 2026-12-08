@@ -263,3 +263,63 @@ test("REQ-011: /api/overview prunes dashboard for member & isolates partial fail
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+/**
+ * 0.50.0: a menu is the permission, and the panel API enforces it before the
+ * handler. Hiding a tab is not a gate: a hand-edited URL must not reach the
+ * machine, so a session without the menu gets 403 from the route itself.
+ */
+test("0.50.0: the panel API refuses a route whose menu the session does not hold", async () => {
+  const { createPanelApi } = await import("../lib/panelApi.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-menu-guard-"));
+  const mockRes = () => ({
+    status: 200,
+    payload: null,
+    headers: {},
+    writeHead(code) { this.status = code; },
+    setHeader(key, value) { this.headers[key] = value; },
+    end(text) { this.payload = text ? JSON.parse(text) : null; },
+  });
+  const build = (menus) => {
+    const routes = [];
+    const register = createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({ ok: true }),
+        discoverEndpoint: async () => null,
+        version: "0.50.0",
+        gatewayConfig: () => ({ mode: "member", admin: false, baseURL: "https://gw.test" }),
+        sessionInfo: () => ({ username: "alice", role: "member", expiresAt: 9999999999, menus }),
+        whoami: async () => ({ menus }),
+        readOp: async () => ({ ok: true }),
+        adminCall: async () => ({ ok: true }),
+      },
+    });
+    register({ register: (entry) => { routes.push(entry); return () => {}; } });
+    return routes;
+  };
+  try {
+    const [denied] = await (async () => {
+      const res = mockRes();
+      const route = build([]).find((r) => r.path === "/spark-dash/api/status");
+      await route.handler({ method: "GET", url: "/spark-dash/api/status" }, res);
+      return [res];
+    })();
+    assert.equal(denied.status, 403, "no menu.overview, no machine status");
+    assert.ok([].concat(denied.payload.needs).includes("menu.overview"), "the refusal names the missing menu");
+
+    const allowed = mockRes();
+    const route = build(["menu.overview"]).find((r) => r.path === "/spark-dash/api/status");
+    await route.handler({ method: "GET", url: "/spark-dash/api/status" }, allowed);
+    assert.equal(allowed.status, 200, "the menu opens its own route");
+
+    const modelDenied = mockRes();
+    const modelRoute = build(["menu.overview"]).find((r) => r.path === "/spark-dash/api/models");
+    await modelRoute.handler({ method: "GET", url: "/spark-dash/api/models" }, modelDenied);
+    assert.equal(modelDenied.status, 403, "a model route is not covered by an unrelated menu");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

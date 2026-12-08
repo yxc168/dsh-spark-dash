@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.49.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.50.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -60,8 +60,9 @@
       refresh: "Refresh",
       loading: "Loading\u2026",
       error: "Error",
-      tabOverview: "Overview",
+      tabOverview: "Spark",
       tabTodos: "Todos",
+      tabAiAgent: "AI Agent",
       tabProjects: "Projects",
       tabUsers: "Users",
       tabModels: "Models",
@@ -157,14 +158,14 @@
       usersColUser: "Account",
       usersColRole: "Role",
       usersColProjects: "Project access",
-      usersColCaps: "Permissions",
+      usersColMenus: "Menus",
       usersColUsage: "Tokens",
       usersColActions: "Actions",
       usersShowDisabled: "Show disabled",
       usersAdminAll: "All (admin)",
-      usersPickerHint: "Checked = allowed; unchecking revokes it",
+      usersPickerHint: "A checked menu opens everything inside it; unchecking revokes the whole menu",
       usersPickerProjects: "Project access",
-      usersPickerCaps: "Function permissions",
+      usersPickerMenus: "Menu permissions",
       usersSecSystem: "Devices & System",
       usersSearchPlaceholder: "Search by username or role note\u2026",
       usersMoreActions: "More",
@@ -528,11 +529,12 @@
       refresh: "\u5237\u65B0",
       loading: "\u52A0\u8F7D\u4E2D\u2026",
       error: "\u9519\u8BEF",
-      tabOverview: "\u6982\u89C8",
+      tabOverview: "Spark \u6982\u89C8",
       tabTodos: "\u5F85\u529E",
+      tabAiAgent: "AI Agent",
       tabProjects: "\u9879\u76EE",
       tabUsers: "\u7528\u6237\u7BA1\u7406",
-      tabModels: "\u6A21\u578B",
+      tabModels: "\u6A21\u578B\u7BA1\u7406",
       tabServices: "\u5C0F\u6A21\u578B",
       tabAgents: "Agent",
       tabBench: "128K \u57FA\u51C6",
@@ -625,14 +627,14 @@
       usersColUser: "\u6210\u5458",
       usersColRole: "\u89D2\u8272",
       usersColProjects: "\u9879\u76EE\u6743\u9650",
-      usersColCaps: "\u529F\u80FD\u6743\u9650",
+      usersColMenus: "\u83DC\u5355\u6743\u9650",
       usersColUsage: "\u7528\u91CF",
       usersColActions: "\u64CD\u4F5C",
       usersShowDisabled: "\u663E\u793A\u5DF2\u505C\u7528",
       usersAdminAll: "\u5168\u90E8\uFF08\u7BA1\u7406\u5458\uFF09",
-      usersPickerHint: "\u52FE\u9009\u5373\u6388\u6743\uFF0C\u53D6\u6D88\u52FE\u9009\u5373\u6536\u56DE",
+      usersPickerHint: "\u52FE\u9009\u5373\u62E5\u6709\u8BE5\u83DC\u5355\u4E0B\u5168\u90E8\u529F\u80FD\u4E0E\u4FE1\u606F\uFF1B\u53D6\u6D88\u52FE\u9009\u5373\u6574\u4F53\u6536\u56DE",
       usersPickerProjects: "\u9879\u76EE\u6743\u9650",
-      usersPickerCaps: "\u529F\u80FD\u6743\u9650",
+      usersPickerMenus: "\u83DC\u5355\u6743\u9650",
       usersSecSystem: "\u8BBE\u5907\u4E0E\u7CFB\u7EDF",
       usersSearchPlaceholder: "\u6309\u7528\u6237\u540D\u6216\u5C97\u4F4D\u5907\u6CE8\u641C\u7D22\u2026",
       usersMoreActions: "\u66F4\u591A",
@@ -1602,23 +1604,23 @@
 
   // src/client/permissions.js
   var PERMISSIONS = {
-    "tab.overview": ["member", "admin"],
-    "tab.todos": ["member", "admin"],
-    "tab.projects": ["member", "admin"],
-    "tab.users": ["admin"],
-    "tab.models": ["admin"],
-    "tab.services": ["admin"],
-    "tab.agents": ["member", "admin"],
-    "tab.bench": ["admin"],
-    "card.sites": ["member", "admin"],
-    "action.agents.write": ["member", "admin"],
-    "action.site.open": ["member", "admin"],
-    "view.overview.metrics": ["admin"],
-    "todos.view_all": ["admin"]
+    "menu.overview": ["member", "admin"],
+    "menu.aiagent": ["member", "admin"],
+    "menu.models": ["admin"],
+    "menu.users": ["admin"]
   };
   var permits = (viewer, need) => {
-    const caps = viewer?.caps;
-    if (Array.isArray(caps)) return caps.includes("*") || caps.includes(need);
+    if (!need) return true;
+    if (need === "tab.todos") return true;
+    if (need === "menu.users") return Boolean(viewer?.admin) && !viewer?.member;
+    const menus = viewer?.menus;
+    if (Array.isArray(menus)) {
+      if (menus.includes("*") || menus.includes(need)) return true;
+      if (need.startsWith("project:") && Array.isArray(viewer?.projects)) {
+        return viewer.projects.map(Number).includes(Number(need.slice("project:".length)));
+      }
+      return false;
+    }
     return (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
   };
 
@@ -1708,8 +1710,8 @@
       pwForm: { current: "", next: "" },
       pwNote: null
     },
-    /** Capability vocabulary for the per-account permission picker (0.49.0: no groups). */
-    caps: { catalog: [], note: null },
+    /** Menu vocabulary for the per-account permission picker (0.50.0: one menu = one permission). */
+    menus: { catalog: [], note: null },
     /** Organizations, projects, inbox items & admin management (REQ-017, REQ-023). */
     projects: {
       orgs: [],
@@ -2591,10 +2593,22 @@
      * it on entry instead.
      */
     loadAll() {
-      void actions.loadStatus();
-      void actions.loadBenchHistory();
-      void actions.loadModels();
-      void actions.loadServices();
+      const menus = store.get("auth")?.session?.menus;
+      const allowed = (need) => {
+        if (!Array.isArray(menus)) return true;
+        if (menus.includes("*")) return true;
+        const wanted = Array.isArray(need) ? need : [need];
+        return wanted.some((id) => menus.includes(id));
+      };
+      void actions.loadProjects();
+      if (allowed("menu.overview")) {
+        void actions.loadStatus();
+        void actions.loadBenchHistory();
+      }
+      if (allowed(["menu.models", "menu.aiagent"])) {
+        void actions.loadModels();
+        void actions.loadServices();
+      }
     }
   };
 
@@ -3084,7 +3098,7 @@
         const res = await api("/spark-dash/api/users/overview");
         if (res?.ok) {
           store.set("accounts", { rows: res.accounts ?? [], sessions: res.sessions ?? [] });
-          store.set("caps", { catalog: res.capabilities ?? [] });
+          store.set("menus", { catalog: res.menuCatalog ?? [] });
           store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
           store.set("feedback", { list: res.feedback ?? [] });
           return res;
@@ -3093,7 +3107,7 @@
       }
       await Promise.all([
         actions.loadAccounts(),
-        actions.loadCapsCatalog(),
+        actions.loadMenusCatalog(),
         actions.loadAdminProjects(),
         actions.loadFeedback()
       ]);
@@ -3122,40 +3136,40 @@
       }
     },
     /**
-     * Capabilities are per account since 0.49.0 (no groups). The gateway decides
-     * with them; the panel only shows and edits the checkboxes.
+     * 0.50.0: a menu is the permission. The gateway decides with the list on each
+     * account; the panel only shows and edits the checkboxes.
      */
-    async loadCapsCatalog() {
+    async loadMenusCatalog() {
       try {
-        const res = await post("/spark-dash/api/admin", { op: "caps", args: { action: "list" } });
-        if (res.ok) store.set("caps", { catalog: res.catalog ?? [] });
-        else store.set("caps", { note: { tone: "bad", text: res.error ?? "failed" } });
+        const res = await post("/spark-dash/api/admin", { op: "menus", args: { action: "list" } });
+        if (res.ok) store.set("menus", { catalog: res.catalog ?? [] });
+        else store.set("menus", { note: { tone: "bad", text: res.error ?? "failed" } });
       } catch (e) {
-        store.set("caps", { note: { tone: "bad", text: message(e) } });
+        store.set("menus", { note: { tone: "bad", text: message(e) } });
       }
     },
-    /** Replace one account's capability set (the checkbox list's Save button). */
-    async setMemberCaps(username, caps) {
+    /** Replace one account's menus (the checkbox list's Save button). */
+    async setMemberMenus(username, menus) {
       try {
-        const res = await post("/spark-dash/api/admin", { op: "caps", args: { action: "assign", username, caps } });
+        const res = await post("/spark-dash/api/admin", { op: "menus", args: { action: "assign", username, menus } });
         if (!res?.ok) {
-          store.set("caps", { note: { tone: "bad", text: res?.error ?? "failed" } });
+          store.set("menus", { note: { tone: "bad", text: res?.error ?? "failed" } });
           return { ok: false, error: res?.error ?? "failed" };
         }
         await actions.loadAccounts();
         return { ok: true };
       } catch (e) {
-        store.set("caps", { note: { tone: "bad", text: message(e) } });
+        store.set("menus", { note: { tone: "bad", text: message(e) } });
         return { ok: false, error: message(e) };
       }
     },
-    /** Clicking one capability chip removes/grant it immediately. */
-    async toggleMemberCap(username, cap) {
+    /** Clicking one menu chip removes or grants it immediately. */
+    async toggleMemberMenu(username, menu) {
       const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
       if (row?.role === "admin") return { ok: true, admin: true };
-      const current = Array.isArray(row?.capabilities) ? row.capabilities : [];
-      const next = current.includes(cap) ? current.filter((entry) => entry !== cap) : [...current, cap];
-      return actions.setMemberCaps(username, next);
+      const current = Array.isArray(row?.menus) ? row.menus : [];
+      const next = current.includes(menu) ? current.filter((entry) => entry !== menu) : [...current, menu];
+      return actions.setMemberMenus(username, next);
     },
     /** Replace one account's authorized projects (the checkbox list's Save button). */
     async setMemberProjects(username, projectIds) {
@@ -3585,32 +3599,6 @@
       viewer.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t2("agentsAutoNote")) : null
     );
   }
-  function AgentsBody({ ctx }) {
-    const { t: t2, actions: actions2 } = ctx;
-    const agents = useSlice("agents");
-    return h(
-      "div",
-      null,
-      sectionEl(t2("agentsPick"), h(AgentPick, { ctx })),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
-        h(
-          "button",
-          { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.writeAgents("remove"), disabled: agents.busy != null },
-          t2("rollback")
-        )
-      )
-    );
-  }
-  var AGENTS = {
-    id: "agents",
-    needs: "tab.agents",
-    label: (t2) => t2("tabAgents"),
-    /** Capability badges cost a round trip, so they load with this tab. */
-    enter: (ctx) => ctx.actions.loadCapabilities(),
-    render: (ctx) => h(AgentsBody, { ctx })
-  };
 
   // src/client/tabs/bench.js
   function BenchBody({ ctx }) {
@@ -3674,6 +3662,299 @@
     needs: "tab.bench",
     label: (t2) => t2("tabBench"),
     render: (ctx) => h(BenchBody, { ctx })
+  };
+
+  // src/client/tabs/overview.js
+  var dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
+  function usageSparkline(days, t2) {
+    const points = (days ?? []).map((row) => ({ ...row, total: dayTotal(row) }));
+    if (points.length < 2) return null;
+    const width = 240;
+    const height = 40;
+    const pad = 4;
+    const max = Math.max(1, ...points.map((point) => point.total));
+    const step = (width - pad * 2) / (points.length - 1);
+    const xy = points.map((point, index) => [pad + index * step, height - pad - point.total / max * (height - pad * 2)]);
+    return h(
+      "svg",
+      { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": t2("trendTitle"), style: { display: "block" } },
+      h("polyline", {
+        points: xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+        fill: "none",
+        stroke: C.brand,
+        strokeWidth: 2,
+        strokeLinejoin: "round"
+      }),
+      xy.map(
+        ([x, y], index) => h(
+          "circle",
+          { key: points[index].day, cx: x, cy: y, r: 3, fill: C.brand },
+          h("title", null, `${points[index].day} \xB7 ${bigNumber(points[index].total)} tokens \xB7 ${points[index].requests ?? 0} ${t2("requests")}`)
+        )
+      )
+    );
+  }
+  function TokenCard({ t: t2, usage }) {
+    const [open, setOpen2] = useState(false);
+    const days = usage?.account?.days ?? [];
+    const expandable = days.length >= 2;
+    const reqCount = usage?.account?.usage?.requests;
+    return h(Card, {
+      label: t2("tokensMine"),
+      badge: reqCount != null ? h("span", { className: "sd-num", style: S.pill(C.dim) }, `${reqCount} ${t2("requests")}`) : null,
+      value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
+      unit: "tokens",
+      large: true,
+      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)}` : t2("tokensNeedLogin"),
+      ...expandable ? { onClick: () => setOpen2(!open) } : null,
+      footer: expandable ? h("span", { style: { fontSize: 11, color: C.brand } }, open ? t2("trendHide") : t2("trendShow")) : null,
+      children: open && expandable ? usageSparkline(days, t2) : null
+    });
+  }
+  function OverviewBody({ ctx }) {
+    const { t: t2, viewer } = ctx;
+    const status = useSlice("status").row;
+    const dashboard = useSlice("dashboard");
+    const usage = useSlice("usage").data;
+    const section = sectionEl;
+    const kv = kvRows;
+    const seeMetrics = permits(viewer, "menu.overview");
+    const bench = h("div", { style: { marginTop: 10 } }, BENCH.render(ctx));
+    if (viewer.member) {
+      return h(
+        "div",
+        null,
+        seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
+        bench
+      );
+    }
+    const agents = (status?.agents ?? []).filter((row) => row.configured);
+    const endpoint = status?.endpoint;
+    return h(
+      "div",
+      null,
+      section(
+        t2("host"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+          h("span", { style: S.dot(Boolean(status?.reachable)) }),
+          h("span", { style: S.mono }, status?.host ? `${status.host.alias} \xB7 ${status.host.host}:${status.host.port}` : "\u2014"),
+          h("span", { style: S.dim }, status?.reachable ? t2("reachable") : t2("unreachable")),
+          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t2("version")} ${status.version}`) : null
+        )
+      ),
+      seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
+      section(
+        t2("engines"),
+        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t2("enginesEmpty")) : h(
+          "table",
+          { style: S.table },
+          h(
+            "tbody",
+            null,
+            (status.engines ?? []).slice(0, 8).map(
+              (engine) => h(
+                "tr",
+                { key: engine.containerName },
+                h("td", { style: S.td }, h("span", { style: S.mono }, engine.containerName)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, engine.image)),
+                h("td", { style: S.td }, h("span", { style: S.dim }, engine.status))
+              )
+            )
+          )
+        )
+      ),
+      section(
+        t2("endpoint"),
+        endpoint ? kv([
+          ["URL", endpoint.baseURL],
+          [t2("model"), endpoint.model],
+          [t2("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
+          [t2("via"), endpoint.via]
+        ]) : h("div", { style: S.err }, status?.endpointError ?? t2("endpointEmpty"))
+      ),
+      section(
+        t2("agentsNow"),
+        agents.length === 0 ? h("div", { style: S.dim }, t2("agentEmpty")) : h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, h("th", { style: S.th }, "agent"), h("th", { style: S.th }, "provider"), h("th", { style: S.th }, "base URL"))),
+          h(
+            "tbody",
+            null,
+            agents.flatMap((row) => {
+              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t2("agentEmpty"), baseURL: "\u2014" }];
+              return list.map(
+                (endpointRow, index) => h(
+                  "tr",
+                  { key: `${row.agent}-${index}` },
+                  h("td", { style: S.td }, index === 0 ? h("span", { style: S.mono }, row.agent) : ""),
+                  h("td", { style: S.td }, h("span", { style: S.dim }, endpointRow.provider)),
+                  h("td", { style: S.td }, h("span", { style: S.mono }, endpointRow.baseURL))
+                )
+              );
+            })
+          )
+        )
+      ),
+      bench
+    );
+  }
+  var OVERVIEW = {
+    id: "overview",
+    needs: "menu.overview",
+    label: (t2) => t2("tabOverview"),
+    /**
+     * The dashboard is live data: re-read it whenever the tab is opened — but only
+     * for a viewer whose group includes `view.overview.metrics` (REQ-003). The
+     * gateway would refuse it, and a refused read every 2 s is noise in the audit.
+     */
+    enter: (ctx) => {
+      if (permits(ctx.viewer, "menu.overview")) ctx.actions.loadDashboard();
+    },
+    render: (ctx) => h(OverviewBody, { ctx })
+  };
+
+  // src/client/tabs/aiagent.js
+  function AiAgentBody({ ctx }) {
+    const { t: t2, viewer } = ctx;
+    const usage = useSlice("usage").data;
+    const section = sectionEl;
+    if (!permits(viewer, "menu.aiagent")) {
+      return h("div", null, section(t2("tokensMine"), h(CardGrid, null, h(TokenCard, { t: t2, usage }))));
+    }
+    return h(
+      "div",
+      null,
+      section(t2("tokensMine"), h(CardGrid, null, h(TokenCard, { t: t2, usage }))),
+      section(t2("agentsPick"), h(AgentPick, { ctx }))
+    );
+  }
+  var AIAGENT = {
+    id: "aiagent",
+    needs: "menu.aiagent",
+    label: (t2) => t2("tabAiAgent"),
+    enter: (ctx) => {
+      void ctx.actions.loadUsage();
+      void ctx.actions.loadModels();
+    },
+    render: (ctx) => h(AiAgentBody, { ctx })
+  };
+
+  // src/client/tabs/services.js
+  function ServicesBody({ ctx }) {
+    const { t: t2, actions: actions2 } = ctx;
+    const services = useSlice("services");
+    const models = useSlice("models");
+    const deploy = useSlice("deploy");
+    const section = sectionEl;
+    const setDeploy = (patch) => ctx.store.set("deploy", patch);
+    const small = models.rows.filter((model) => model.kind === "small");
+    return h(
+      "div",
+      null,
+      section(
+        t2("addSmallRecipe"),
+        h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("addRecipeHint")),
+        h(Field, { label: t2("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan("small"), disabled: deploy.planBusy || !deploy.url.trim() },
+            deploy.planBusy ? t2("deployChecking") : t2("check")
+          ),
+          h(
+            "button",
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy("small"), disabled: deploy.jobBusy || !deploy.url.trim() },
+            deploy.jobBusy ? t2("deployRunning") : t2("deploy")
+          )
+        ),
+        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
+      ),
+      small.length > 0 ? section(
+        t2("models"),
+        h(ModelRows, {
+          models: small,
+          t: t2,
+          switchAsk: models.switchAsk,
+          setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
+          busy: models.switchJob?.state === "running" || models.updateJob?.state === "running" || models.delJob?.state === "running",
+          onSwitch: (model) => actions2.switchModel(model),
+          delAsk: models.delAsk,
+          onDelete: (model) => actions2.askDelete(model),
+          onUpdate: (model, restart) => actions2.updateModel(model, restart),
+          updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
+          capsOf: () => null
+        })
+      ) : null,
+      section(
+        t2("tabServices"),
+        h("div", { style: { ...S.dim, marginBottom: 10 } }, t2("servicesHint")),
+        services.error ? h("div", { style: S.err }, `${t2("error")}: ${services.error}`) : null,
+        // A service action answers with what it did and what it deliberately kept
+        // (a volume, a token). The old code stored a string and rendered fields of
+        // it, so the line read "undefined: done"; the note is an object now.
+        services.note ? h(
+          "div",
+          { style: { ...S.mono, marginBottom: 10, fontSize: 11, color: C.dim } },
+          `${services.note.action}: ${services.note.detail ?? "done"}`,
+          services.note.kept?.length ? ` \xB7 kept: ${services.note.kept.join(" \xB7 ")}` : ""
+        ) : null,
+        services.rows.length === 0 ? h("div", { style: S.dim }, t2("servicesEmpty")) : h(
+          "table",
+          { style: S.table },
+          h("thead", null, h("tr", null, [t2("model"), t2("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+          h(
+            "tbody",
+            null,
+            services.rows.map(
+              (service) => h(
+                "tr",
+                { key: service.id },
+                h(
+                  "td",
+                  { style: S.td },
+                  h("div", { style: S.mono }, service.name),
+                  h("div", { style: { ...S.dim, fontSize: 11 } }, service.dir || service.containerName || "")
+                ),
+                h("td", { style: S.td }, h("span", { style: S.mono }, service.ports || "\u2014")),
+                h("td", { style: S.td }, h("span", { style: S.dim }, service.image || "\u2014")),
+                h(
+                  "td",
+                  { style: { ...S.td, whiteSpace: "nowrap" } },
+                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t2("runningState") : t2("stopped")),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      style: { ...S.btn, marginRight: 6 },
+                      disabled: services.busy != null,
+                      onClick: () => void actions2.serviceAct(service, service.running ? "stop" : "start")
+                    },
+                    service.running ? t2("stop") : t2("start")
+                  ),
+                  h(
+                    "button",
+                    { type: "button", className: "sd-btn", style: S.btn, disabled: services.busy != null, onClick: () => void actions2.serviceAct(service, "delete") },
+                    t2("remove")
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+  var SERVICES = {
+    id: "services",
+    needs: "tab.services",
+    label: (t2) => t2("tabServices"),
+    enter: (ctx) => ctx.actions.loadServices(),
+    render: (ctx) => h(ServicesBody, { ctx })
   };
 
   // src/client/tabs/models.js
@@ -3859,165 +4140,16 @@
   }
   var MODELS = {
     id: "models",
-    needs: "tab.models",
+    needs: "menu.models",
     label: (t2) => t2("tabModels"),
     /** The list is live: re-read it on entry instead of showing the last visit. */
-    enter: (ctx) => ctx.actions.loadModels(),
-    render: (ctx) => h(ModelsBody, { ctx })
-  };
-
-  // src/client/tabs/overview.js
-  var dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
-  function usageSparkline(days, t2) {
-    const points = (days ?? []).map((row) => ({ ...row, total: dayTotal(row) }));
-    if (points.length < 2) return null;
-    const width = 240;
-    const height = 40;
-    const pad = 4;
-    const max = Math.max(1, ...points.map((point) => point.total));
-    const step = (width - pad * 2) / (points.length - 1);
-    const xy = points.map((point, index) => [pad + index * step, height - pad - point.total / max * (height - pad * 2)]);
-    return h(
-      "svg",
-      { viewBox: `0 0 ${width} ${height}`, width: "100%", height, role: "img", "aria-label": t2("trendTitle"), style: { display: "block" } },
-      h("polyline", {
-        points: xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
-        fill: "none",
-        stroke: C.brand,
-        strokeWidth: 2,
-        strokeLinejoin: "round"
-      }),
-      xy.map(
-        ([x, y], index) => h(
-          "circle",
-          { key: points[index].day, cx: x, cy: y, r: 3, fill: C.brand },
-          h("title", null, `${points[index].day} \xB7 ${bigNumber(points[index].total)} tokens \xB7 ${points[index].requests ?? 0} ${t2("requests")}`)
-        )
-      )
-    );
-  }
-  function TokenCard({ t: t2, usage }) {
-    const [open, setOpen2] = useState(false);
-    const days = usage?.account?.days ?? [];
-    const expandable = days.length >= 2;
-    const reqCount = usage?.account?.usage?.requests;
-    return h(Card, {
-      label: t2("tokensMine"),
-      badge: reqCount != null ? h("span", { className: "sd-num", style: S.pill(C.dim) }, `${reqCount} ${t2("requests")}`) : null,
-      value: usage ? bigNumber((usage.account?.usage?.prompt ?? 0) + (usage.account?.usage?.completion ?? 0)) : "\u2014",
-      unit: "tokens",
-      large: true,
-      sub: usage?.account ? `prompt ${bigNumber(usage.account.usage.prompt)} \xB7 completion ${bigNumber(usage.account.usage.completion)}` : t2("tokensNeedLogin"),
-      ...expandable ? { onClick: () => setOpen2(!open) } : null,
-      footer: expandable ? h("span", { style: { fontSize: 11, color: C.brand } }, open ? t2("trendHide") : t2("trendShow")) : null,
-      children: open && expandable ? usageSparkline(days, t2) : null
-    });
-  }
-  function OverviewBody({ ctx }) {
-    const { t: t2, viewer } = ctx;
-    const status = useSlice("status").row;
-    const dashboard = useSlice("dashboard");
-    const usage = useSlice("usage").data;
-    const section = sectionEl;
-    const kv = kvRows;
-    const mine = h(TokenCard, { t: t2, usage });
-    const writeAgents = permits(viewer, "action.agents.write");
-    const seeMetrics = permits(viewer, "view.overview.metrics");
-    if (viewer.member) {
-      return h(
-        "div",
-        null,
-        section(t2("tokensMine"), h(CardGrid, null, mine)),
-        seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
-        writeAgents ? section(t2("agentsPick"), h(AgentPick, { ctx })) : null
-      );
-    }
-    const agents = (status?.agents ?? []).filter((row) => row.configured);
-    const endpoint = status?.endpoint;
-    return h(
-      "div",
-      null,
-      section(t2("tokensMine"), h(CardGrid, null, mine)),
-      section(
-        t2("host"),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-          h("span", { style: S.dot(Boolean(status?.reachable)) }),
-          h("span", { style: S.mono }, status?.host ? `${status.host.alias} \xB7 ${status.host.host}:${status.host.port}` : "\u2014"),
-          h("span", { style: S.dim }, status?.reachable ? t2("reachable") : t2("unreachable")),
-          status?.version ? h("span", { style: { ...S.pill(C.dim), marginLeft: 4 } }, `${t2("version")} ${status.version}`) : null
-        )
-      ),
-      seeMetrics ? section(t2("metrics"), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t: t2 })) : null,
-      section(
-        t2("engines"),
-        (status?.engines ?? []).length === 0 ? h("div", { style: S.dim }, t2("enginesEmpty")) : h(
-          "table",
-          { style: S.table },
-          h(
-            "tbody",
-            null,
-            (status.engines ?? []).slice(0, 8).map(
-              (engine) => h(
-                "tr",
-                { key: engine.containerName },
-                h("td", { style: S.td }, h("span", { style: S.mono }, engine.containerName)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, engine.image)),
-                h("td", { style: S.td }, h("span", { style: S.dim }, engine.status))
-              )
-            )
-          )
-        )
-      ),
-      section(
-        t2("endpoint"),
-        endpoint ? kv([
-          ["URL", endpoint.baseURL],
-          [t2("model"), endpoint.model],
-          [t2("context"), endpoint.contextLength ? String(endpoint.contextLength) : null],
-          [t2("via"), endpoint.via]
-        ]) : h("div", { style: S.err }, status?.endpointError ?? t2("endpointEmpty"))
-      ),
-      section(
-        t2("agentsNow"),
-        agents.length === 0 ? h("div", { style: S.dim }, t2("agentEmpty")) : h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, h("th", { style: S.th }, "agent"), h("th", { style: S.th }, "provider"), h("th", { style: S.th }, "base URL"))),
-          h(
-            "tbody",
-            null,
-            agents.flatMap((row) => {
-              const list = (row.localEndpoints ?? []).length > 0 ? row.localEndpoints : [{ provider: t2("agentEmpty"), baseURL: "\u2014" }];
-              return list.map(
-                (endpointRow, index) => h(
-                  "tr",
-                  { key: `${row.agent}-${index}` },
-                  h("td", { style: S.td }, index === 0 ? h("span", { style: S.mono }, row.agent) : ""),
-                  h("td", { style: S.td }, h("span", { style: S.dim }, endpointRow.provider)),
-                  h("td", { style: S.td }, h("span", { style: S.mono }, endpointRow.baseURL))
-                )
-              );
-            })
-          )
-        )
-      )
-    );
-  }
-  var OVERVIEW = {
-    id: "overview",
-    needs: "tab.overview",
-    label: (t2) => t2("tabOverview"),
-    /**
-     * The dashboard is live data: re-read it whenever the tab is opened — but only
-     * for a viewer whose group includes `view.overview.metrics` (REQ-003). The
-     * gateway would refuse it, and a refused read every 2 s is noise in the audit.
-     */
     enter: (ctx) => {
-      if (permits(ctx.viewer, "view.overview.metrics")) ctx.actions.loadDashboard();
+      void ctx.actions.loadModels();
+      void ctx.actions.loadServices();
     },
-    render: (ctx) => h(OverviewBody, { ctx })
+    // 0.50.0: large and small models are one menu; the small-model list (formerly
+    // the services tab) is appended below the recipes.
+    render: (ctx) => h("div", null, h(ModelsBody, { ctx }), h("div", { style: { marginTop: 14 } }, SERVICES.render(ctx)))
   };
 
   // src/client/commentsUi.js
@@ -4249,600 +4381,6 @@ ${item.content}`);
     return { ok: false, mode: "unsupported" };
   }
 
-  // src/client/tabs/projects.js
-  var formatSize = (bytes) => {
-    const n = Number(bytes ?? 0);
-    if (n < 1024) return `${n}B`;
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
-    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
-  };
-  var itemStatusTone = (st) => st === "done" ? C.okc : st === "accepted" ? C.brand : st === "rejected" ? C.bad : C.warn;
-  var itemStatusLabel = (st, t2) => st === "done" ? t2("projectItemStatusDone") : st === "accepted" ? t2("projectItemStatusAccepted") : st === "rejected" ? t2("projectItemStatusRejected") : t2("projectItemStatusPending");
-  function visibleProjectsForViewer(projectsState, todosState, viewer) {
-    const list = (projectsState.visible ?? []).length > 0 ? projectsState.visible : todosState.projects ?? [];
-    if (!viewer?.member) return list;
-    const me = todosState.summary?.username;
-    if (!me) return list;
-    return list.filter((p) => (p.members ?? []).some((m) => m.username === me));
-  }
-  function ProjectComposer({ project, kind, t: t2, submitting, onClose, actions: actions2 }) {
-    const [title, setTitle] = useState("");
-    const [content, setContent] = useState("");
-    const [files, setFiles] = useState([]);
-    const canSubmit = Boolean(String(title).trim() || String(content).trim()) && !submitting;
-    return h(
-      Card,
-      {
-        title: `${project.name} \xB7 ${kind === "bug" ? t2("projectSubmitBug") : t2("projectSubmitReq")}`,
-        style: { marginBottom: 14, borderColor: kind === "bug" ? C.bad : C.brand },
-        children: [
-          h("input", {
-            type: "text",
-            className: "sd-input",
-            placeholder: t2("projectItemTitle"),
-            value: title,
-            onChange: (event) => setTitle(event.target.value),
-            style: { ...S.input, marginBottom: 6, fontWeight: 600 }
-          }),
-          h("textarea", {
-            rows: 4,
-            className: "sd-input",
-            placeholder: t2("projectItemContent"),
-            value: content,
-            onChange: (event) => setContent(event.target.value),
-            style: { ...S.input, resize: "vertical", lineHeight: 1.5, marginBottom: 6 }
-          }),
-          h(
-            "div",
-            { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
-            h(
-              "label",
-              { className: "sd-btn", style: { ...S.btn, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 } },
-              `\u{1F4CE} ${t2("todoUploadAttachment")}`,
-              h("input", {
-                type: "file",
-                multiple: true,
-                style: { display: "none" },
-                onChange: (event) => {
-                  const picked = Array.from(event.target.files ?? []);
-                  event.target.value = "";
-                  if (picked.length > 0) setFiles((prev) => [...prev, ...picked].slice(0, 10));
-                }
-              })
-            ),
-            files.length > 0 ? h("span", { style: { fontSize: 11.5, color: C.dim } }, files.map((f) => `${f.name} (${formatSize(f.size)})`).join("\u3001")) : h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoAttachments")} (0/10 \xB7 \u226420MB)`)
-          )
-        ],
-        footer: [
-          h(
-            "button",
-            {
-              key: "go",
-              type: "button",
-              className: "sd-btn sd-btn-primary",
-              style: S.primary,
-              disabled: !canSubmit,
-              onClick: async () => {
-                const ok = await actions2.submitProjectItem({ project_id: project.id, kind, title, content, files });
-                if (ok) onClose();
-              }
-            },
-            submitting ? t2("todoUploading") : t2("projectItemSubmit")
-          ),
-          h(
-            "button",
-            {
-              key: "cancel",
-              type: "button",
-              className: "sd-btn",
-              style: S.btn,
-              onClick: onClose
-            },
-            t2("cancel")
-          )
-        ]
-      }
-    );
-  }
-  function ProjectInboxDetail({ project, projectsState, t: t2, actions: actions2, uiWorkspace, closePanel }) {
-    const [noteFor, setNoteFor] = useState({});
-    const [aiToastFor, setAiToastFor] = useState({});
-    const items = projectsState.inboxItems ?? [];
-    const linkedTodos = projectsState.linkedTodos ?? [];
-    return h(
-      Card,
-      {
-        title: `${project.name} \xB7 ${t2("projectInboxTitle")}`,
-        style: { marginTop: 14 },
-        children: projectsState.inboxBusy ? h("div", { style: S.dim }, t2("loading")) : items.length === 0 && linkedTodos.length === 0 ? h("div", { style: S.dim }, t2("projectInboxEmpty")) : [
-          ...items.map(
-            (item) => h(
-              "div",
-              {
-                key: `item-${item.id}`,
-                style: {
-                  padding: "8px 10px",
-                  borderRadius: 8,
-                  border: `1px solid ${C.line}`,
-                  background: C.layer2,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 5
-                }
-              },
-              h(
-                "div",
-                { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" } },
-                h(
-                  "div",
-                  { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-                  h("span", { style: S.pill(item.kind === "bug" ? C.bad : C.brand) }, item.kind === "bug" ? t2("projectItemKindBug") : t2("projectItemKindReq")),
-                  h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, item.title),
-                  h("span", { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t2)),
-                  item.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${item.synced_ref}`) : null
-                ),
-                h(
-                  "div",
-                  { style: { display: "flex", alignItems: "center", gap: 6 } },
-                  h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoCreator")}: ${item.creator}`),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      className: "sd-btn",
-                      style: { ...S.btn, padding: "2px 8px", fontSize: 11 },
-                      onClick: async () => {
-                        const res = await handOffToAi({ prompt: buildProjectItemAiPrompt(item, project), uiWorkspace, closePanel });
-                        if (res?.mode === "clipboard") setAiToastFor({ ...aiToastFor, [item.id]: t2("sendToAiCopied") });
-                      }
-                    },
-                    t2("sendToAi")
-                  )
-                )
-              ),
-              item.content ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, item.content) : null,
-              (item.attachments ?? []).length > 0 ? h(
-                "div",
-                { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
-                item.attachments.map(
-                  (att) => h(
-                    "a",
-                    {
-                      key: att.id,
-                      href: `/spark-dash/api/projects/attachments/download?id=${encodeURIComponent(att.id)}`,
-                      download: att.filename,
-                      style: { fontSize: 11.5, color: C.brand, textDecoration: "none" }
-                    },
-                    `\u{1F4CE} ${att.filename} (${formatSize(att.size)})`
-                  )
-                )
-              ) : null,
-              item.resolution_note ? h("div", { style: { fontSize: 12, color: C.okc } }, `${t2("projectItemResolution")}\uFF1A${item.resolution_note}`) : null,
-              aiToastFor[item.id] ? h("div", { style: { fontSize: 11.5, color: C.okc } }, aiToastFor[item.id]) : null,
-              h(CommentsThread, {
-                targetType: "project_item",
-                targetId: item.id,
-                comments: item.comments ?? [],
-                t: t2,
-                actions: actions2
-              }),
-              item.canManage ? h(
-                "div",
-                { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 } },
-                h("input", {
-                  type: "text",
-                  className: "sd-input",
-                  placeholder: t2("projectItemResolution"),
-                  value: noteFor[item.id] ?? item.resolution_note ?? "",
-                  onChange: (event) => setNoteFor({ ...noteFor, [item.id]: event.target.value }),
-                  style: { ...S.input, flex: "1 1 180px", fontSize: 11.5 }
-                }),
-                ...["accepted", "done", "rejected"].map(
-                  (nextSt) => h(
-                    "button",
-                    {
-                      key: nextSt,
-                      type: "button",
-                      className: "sd-btn",
-                      style: { ...S.btn, padding: "3px 8px", fontSize: 11.5 },
-                      onClick: () => void actions2.updateProjectItem(item.id, { status: nextSt, resolution_note: noteFor[item.id] ?? item.resolution_note ?? "" })
-                    },
-                    itemStatusLabel(nextSt, t2)
-                  )
-                )
-              ) : null
-            )
-          ),
-          ...linkedTodos.map(
-            (td) => h(
-              "div",
-              {
-                key: `todo-${td.id}`,
-                style: {
-                  padding: "8px 10px",
-                  borderRadius: 8,
-                  border: `1px solid ${C.line}`,
-                  background: C.layer2,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 5
-                }
-              },
-              h(
-                "div",
-                { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" } },
-                h(
-                  "div",
-                  { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-                  h("span", { style: S.pill(C.dim) }, `${t2("tabTodos")} #${td.id}`),
-                  h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, td.title),
-                  h("span", { style: S.pill(td.ready ? C.okc : C.warn) }, td.ready ? t2("projectTodoStageReady") : t2("projectTodoStageWaiting")),
-                  td.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${td.synced_ref}`) : null
-                ),
-                h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${td.assignee} \xB7 ${td.creator}`)
-              ),
-              td.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, `${t2("todoReplyLabel")}\uFF1A${td.reply_text}`) : null,
-              (td.attachments ?? []).length > 0 ? h(
-                "div",
-                { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
-                td.attachments.map(
-                  (att) => h(
-                    "a",
-                    {
-                      key: att.id,
-                      href: `/spark-dash/api/todos/attachments/download?id=${encodeURIComponent(att.id)}`,
-                      download: att.filename,
-                      style: { fontSize: 11.5, color: C.brand, textDecoration: "none" }
-                    },
-                    `\u{1F4CE} ${att.filename} (${formatSize(att.size)})`
-                  )
-                )
-              ) : null
-            )
-          )
-        ]
-      }
-    );
-  }
-  function AdminProjectsManage({ projectsState, t: t2, actions: actions2 }) {
-    const orgs = projectsState.orgs ?? [];
-    const rows = projectsState.rows ?? [];
-    const orgForm = projectsState.orgForm ?? { id: "", name: "" };
-    const form = projectsState.form ?? { id: "", org_id: "", name: "", aliases: "", description: "", url: "", status: "active" };
-    return sectionEl(
-      t2("orgsAndProjects"),
-      h(
-        Card,
-        {
-          children: [
-            h(
-              "div",
-              { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 10 } },
-              h(Field, { label: t2("orgName"), value: orgForm.name, onChange: (v) => actions2.setOrgForm({ name: v }) }),
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn",
-                  style: S.btn,
-                  disabled: !String(orgForm.name ?? "").trim(),
-                  onClick: () => void actions2.saveOrg()
-                },
-                orgForm.id ? t2("save") : t2("addOrg")
-              )
-            ),
-            h(
-              "div",
-              { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" } },
-              h(
-                "label",
-                { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
-                h("span", { style: S.label }, t2("orgName")),
-                h(
-                  "select",
-                  {
-                    className: "sd-input",
-                    style: S.input,
-                    value: form.org_id || (orgs[0] ? String(orgs[0].id) : ""),
-                    onChange: (event) => actions2.setProjectForm({ org_id: event.target.value })
-                  },
-                  orgs.map((o) => h("option", { key: o.id, value: String(o.id) }, o.name))
-                )
-              ),
-              h(Field, { label: t2("projectName"), value: form.name, onChange: (v) => actions2.setProjectForm({ name: v }) }),
-              h(Field, { label: t2("projectUrl"), value: form.url ?? "", onChange: (v) => actions2.setProjectForm({ url: v }) }),
-              h(Field, { label: t2("projectAliases"), value: form.aliases ?? "", onChange: (v) => actions2.setProjectForm({ aliases: v }) }),
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn sd-btn-primary",
-                  style: S.primary,
-                  disabled: !String(form.name ?? "").trim(),
-                  onClick: () => void actions2.saveProject()
-                },
-                form.id ? t2("save") : t2("addProject")
-              ),
-              form.id ? h(
-                "button",
-                {
-                  type: "button",
-                  className: "sd-btn",
-                  style: S.btn,
-                  onClick: () => actions2.setProjectForm({ id: "", name: "", aliases: "", description: "", url: "", status: "active" })
-                },
-                t2("cancel")
-              ) : null
-            ),
-            rows.length > 0 ? h(
-              "div",
-              { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 10 } },
-              rows.map(
-                (p) => h(
-                  "div",
-                  {
-                    key: p.id,
-                    style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "6px 8px", borderRadius: 6, background: C.layer2 }
-                  },
-                  h(
-                    "div",
-                    { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 } },
-                    h("span", { style: { fontWeight: 600 } }, p.name),
-                    h("span", { style: S.pill(C.dim) }, p.org_name),
-                    p.url ? h("span", { style: S.mono }, p.url) : null,
-                    p.status === "archived" ? h("span", { style: S.pill(C.warn) }, t2("archived")) : null
-                  ),
-                  h(
-                    "div",
-                    { style: { display: "flex", gap: 6 } },
-                    h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.editProject(p) }, t2("todoEdit")),
-                    h(
-                      "button",
-                      { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(p) },
-                      p.status === "archived" ? t2("activate") : t2("archive")
-                    )
-                  )
-                )
-              )
-            ) : null
-          ]
-        }
-      )
-    );
-  }
-  function ProjectsBody({ ctx }) {
-    const { t: t2, viewer, actions: actions2 } = ctx;
-    const projectsState = useSlice("projects");
-    const todosState = useSlice("todos");
-    const notifyState = useSlice("notify");
-    const [composer, setComposer] = useState(null);
-    const list = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== "archived");
-    const selected = list.find((p) => p.id === projectsState.selectedId) ?? null;
-    const isAdmin = !viewer.member && Boolean(viewer.admin);
-    return h(
-      "div",
-      null,
-      projectsState.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: projectsState.note.tone === "ok" ? C.okc : C.bad } }, projectsState.note.text) : null,
-      composer ? h(ProjectComposer, {
-        project: composer.project,
-        kind: composer.kind,
-        t: t2,
-        submitting: Boolean(projectsState.submitting),
-        onClose: () => setComposer(null),
-        actions: actions2
-      }) : null,
-      sectionEl(
-        t2("projectsTitle"),
-        list.length === 0 ? h("div", { style: S.dim }, t2("projectsEmpty")) : h(
-          CardGrid,
-          null,
-          list.map(
-            (proj) => h(Card, {
-              key: proj.id,
-              title: proj.name,
-              badge: h("span", { style: S.pill(C.dim) }, proj.org_name),
-              description: proj.description || proj.url || "\u2014",
-              children: h(
-                "div",
-                { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 } },
-                h("span", { style: S.pill((proj.pendingRequirements ?? 0) > 0 ? C.brand : C.dim) }, `${t2("projectPendingReqs")} ${proj.pendingRequirements ?? 0}`),
-                h("span", { style: S.pill((proj.pendingBugs ?? 0) > 0 ? C.bad : C.dim) }, `${t2("projectPendingBugs")} ${proj.pendingBugs ?? 0}`),
-                h("span", { style: S.pill(C.dim) }, `${t2("projectLinkedTodos")} ${proj.linkedTodoCount ?? 0}`)
-              ),
-              footer: [
-                proj.url ? h(
-                  "a",
-                  {
-                    key: "open",
-                    href: proj.url,
-                    target: "_blank",
-                    rel: "noopener noreferrer",
-                    className: "sd-btn",
-                    style: { ...S.btn, textDecoration: "none" }
-                  },
-                  t2("projectOpenSite")
-                ) : null,
-                h(
-                  "button",
-                  {
-                    key: "req",
-                    type: "button",
-                    className: "sd-btn",
-                    style: S.btn,
-                    onClick: () => setComposer({ project: proj, kind: "requirement" })
-                  },
-                  t2("projectSubmitReq")
-                ),
-                h(
-                  "button",
-                  {
-                    key: "bug",
-                    type: "button",
-                    className: "sd-btn",
-                    style: S.btn,
-                    onClick: () => setComposer({ project: proj, kind: "bug" })
-                  },
-                  t2("projectSubmitBug")
-                ),
-                h(
-                  "button",
-                  {
-                    key: "inbox",
-                    type: "button",
-                    className: selected?.id === proj.id ? "sd-btn sd-btn-primary" : "sd-btn",
-                    style: selected?.id === proj.id ? S.primary : S.btn,
-                    onClick: () => void actions2.loadProjectInbox(proj.id)
-                  },
-                  t2("projectViewInbox")
-                )
-              ]
-            })
-          )
-        )
-      ),
-      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t: t2, actions: actions2, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel }) : null,
-      isAdmin && selected ? h("div", { style: { marginTop: 12 } }, h(FeishuWebhookCard, {
-        title: `${t2("feishuProjectOverride")} \u2014 ${selected.name}`,
-        hint: t2("feishuNotifyHint"),
-        entry: (notifyState?.data?.projects ?? {})[String(selected.id)],
-        projectId: selected.id,
-        projectName: selected.name,
-        notifyState,
-        t: t2,
-        actions: actions2
-      })) : null,
-      isAdmin ? h(AdminProjectsManage, { projectsState, t: t2, actions: actions2 }) : null
-    );
-  }
-  var PROJECTS = {
-    id: "projects",
-    needs: "tab.projects",
-    label: (t2) => t2("tabProjects"),
-    enter: (ctx) => {
-      void ctx.actions.loadProjects();
-      if (!ctx.viewer.member && ctx.viewer.admin) {
-        void ctx.actions.loadAdminProjects();
-        void ctx.actions.loadNotifyConfig();
-      }
-    },
-    render: (ctx) => h(ProjectsBody, { ctx })
-  };
-
-  // src/client/tabs/services.js
-  function ServicesBody({ ctx }) {
-    const { t: t2, actions: actions2 } = ctx;
-    const services = useSlice("services");
-    const models = useSlice("models");
-    const deploy = useSlice("deploy");
-    const section = sectionEl;
-    const setDeploy = (patch) => ctx.store.set("deploy", patch);
-    const small = models.rows.filter((model) => model.kind === "small");
-    return h(
-      "div",
-      null,
-      section(
-        t2("addSmallRecipe"),
-        h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("addRecipeHint")),
-        h(Field, { label: t2("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-          h(
-            "button",
-            { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.checkPlan("small"), disabled: deploy.planBusy || !deploy.url.trim() },
-            deploy.planBusy ? t2("deployChecking") : t2("check")
-          ),
-          h(
-            "button",
-            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy("small"), disabled: deploy.jobBusy || !deploy.url.trim() },
-            deploy.jobBusy ? t2("deployRunning") : t2("deploy")
-          )
-        ),
-        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
-      ),
-      small.length > 0 ? section(
-        t2("models"),
-        h(ModelRows, {
-          models: small,
-          t: t2,
-          switchAsk: models.switchAsk,
-          setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),
-          busy: models.switchJob?.state === "running" || models.updateJob?.state === "running" || models.delJob?.state === "running",
-          onSwitch: (model) => actions2.switchModel(model),
-          delAsk: models.delAsk,
-          onDelete: (model) => actions2.askDelete(model),
-          onUpdate: (model, restart) => actions2.updateModel(model, restart),
-          updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
-          capsOf: () => null
-        })
-      ) : null,
-      section(
-        t2("tabServices"),
-        h("div", { style: { ...S.dim, marginBottom: 10 } }, t2("servicesHint")),
-        services.error ? h("div", { style: S.err }, `${t2("error")}: ${services.error}`) : null,
-        // A service action answers with what it did and what it deliberately kept
-        // (a volume, a token). The old code stored a string and rendered fields of
-        // it, so the line read "undefined: done"; the note is an object now.
-        services.note ? h(
-          "div",
-          { style: { ...S.mono, marginBottom: 10, fontSize: 11, color: C.dim } },
-          `${services.note.action}: ${services.note.detail ?? "done"}`,
-          services.note.kept?.length ? ` \xB7 kept: ${services.note.kept.join(" \xB7 ")}` : ""
-        ) : null,
-        services.rows.length === 0 ? h("div", { style: S.dim }, t2("servicesEmpty")) : h(
-          "table",
-          { style: S.table },
-          h("thead", null, h("tr", null, [t2("model"), t2("portHint"), "image", ""].map((label) => h("th", { key: label, style: S.th }, label)))),
-          h(
-            "tbody",
-            null,
-            services.rows.map(
-              (service) => h(
-                "tr",
-                { key: service.id },
-                h(
-                  "td",
-                  { style: S.td },
-                  h("div", { style: S.mono }, service.name),
-                  h("div", { style: { ...S.dim, fontSize: 11 } }, service.dir || service.containerName || "")
-                ),
-                h("td", { style: S.td }, h("span", { style: S.mono }, service.ports || "\u2014")),
-                h("td", { style: S.td }, h("span", { style: S.dim }, service.image || "\u2014")),
-                h(
-                  "td",
-                  { style: { ...S.td, whiteSpace: "nowrap" } },
-                  h("span", { style: { ...S.pill(service.running ? C.okc : C.dim), marginRight: 8 } }, service.running ? t2("runningState") : t2("stopped")),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...S.btn, marginRight: 6 },
-                      disabled: services.busy != null,
-                      onClick: () => void actions2.serviceAct(service, service.running ? "stop" : "start")
-                    },
-                    service.running ? t2("stop") : t2("start")
-                  ),
-                  h(
-                    "button",
-                    { type: "button", className: "sd-btn", style: S.btn, disabled: services.busy != null, onClick: () => void actions2.serviceAct(service, "delete") },
-                    t2("remove")
-                  )
-                )
-              )
-            )
-          )
-        )
-      )
-    );
-  }
-  var SERVICES = {
-    id: "services",
-    needs: "tab.services",
-    label: (t2) => t2("tabServices"),
-    enter: (ctx) => ctx.actions.loadServices(),
-    render: (ctx) => h(ServicesBody, { ctx })
-  };
-
   // src/client/tabs/todos.js
   var priorityTone = (priority) => priority === "high" ? C.bad : priority === "low" ? C.tertiary : C.dim;
   var priorityText = (priority, t2) => priority === "high" ? t2("todoPriorityHigh") : priority === "low" ? t2("todoPriorityLow") : t2("todoPriorityNormal");
@@ -4856,7 +4394,7 @@ ${item.content}`);
       return "";
     }
   };
-  var formatSize2 = (bytes) => {
+  var formatSize = (bytes) => {
     const n = Number(bytes ?? 0);
     if (n < 1024) return `${n}B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
@@ -4922,11 +4460,11 @@ ${item.content}`);
               href: `/spark-dash/api/todos/attachments/download?id=${encodeURIComponent(att.id)}`,
               download: att.filename,
               style: { color: C.brand, textDecoration: "none", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-              title: `${att.filename} (${formatSize2(att.size)})`
+              title: `${att.filename} (${formatSize(att.size)})`
             },
             `\u{1F4CE} ${att.filename}`
           ),
-          h("span", { className: "sd-num", style: { color: C.tertiary, fontSize: 11 } }, formatSize2(att.size)),
+          h("span", { className: "sd-num", style: { color: C.tertiary, fontSize: 11 } }, formatSize(att.size)),
           canDeleteAtt(att) ? h(
             "button",
             {
@@ -5793,7 +5331,7 @@ ${item.content}`);
     const todos = useSlice("todos");
     const [expandedId, setExpandedId] = useState(null);
     const [askDeleteId, setAskDeleteId] = useState(null);
-    const canViewAll = permits(viewer, "todos.view_all") && !viewer.member;
+    const canViewAll = true;
     const activeScope = todos.scope === "all" && !canViewAll ? "mine" : todos.scope;
     const projList = visibleProjects(todos, viewer);
     const me = todos.summary?.username || "";
@@ -5905,10 +5443,11 @@ ${item.content}`);
   }
   var TODOS = {
     id: "todos",
-    needs: "tab.todos",
+    needs: null,
+    // 0.50.0: 待办 is a global function every signed-in account has
     label: (t2) => t2("tabTodos"),
     enter: (ctx) => {
-      const canViewAll = permits(ctx.viewer, "todos.view_all") && !ctx.viewer.member;
+      const canViewAll = true;
       const currentScope = ctx.store.get("todos").scope;
       void ctx.actions.loadMembers();
       void ctx.actions.loadProjects();
@@ -5919,26 +5458,12 @@ ${item.content}`);
 
   // src/client/tabs/users.js
   var noteLine2 = (note, style) => note ? h("div", { style: { ...style ?? {}, fontSize: 12, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
-  var capLabel = (t2, cap) => ({
-    "tab.overview": t2("capTabOverview"),
-    "tab.todos": t2("capTabTodos"),
-    "tab.projects": t2("capTabProjects"),
-    "tab.agents": t2("capTabAgents"),
-    "card.sites": t2("capCardSites"),
-    "action.agents.write": t2("capWriteAgents"),
-    "view.overview.metrics": t2("capMetrics"),
-    "todos.view_all": t2("capTodosViewAll")
-  })[cap] ?? cap;
-  var CAP_CATALOG = [
-    "tab.overview",
-    "tab.todos",
-    "tab.projects",
-    "tab.agents",
-    "card.sites",
-    "action.agents.write",
-    "view.overview.metrics",
-    "todos.view_all"
-  ];
+  var MENU_CATALOG = ["menu.overview", "menu.aiagent", "menu.models"];
+  var menuLabel = (t2, menu) => ({
+    "menu.overview": t2("tabOverview"),
+    "menu.aiagent": t2("tabAiAgent"),
+    "menu.models": t2("tabModels")
+  })[menu] ?? menu;
   function filterUsersList(rows, { filter, search }) {
     const q = String(search || "").trim().toLowerCase();
     return (rows ?? []).filter((row) => {
@@ -5946,8 +5471,8 @@ ${item.content}`);
       if (filter?.kind === "active" && row.status !== "active") return false;
       if (filter?.kind === "disabled" && row.status !== "disabled") return false;
       if (filter?.kind === "project" && !(row.projects ?? []).map(Number).includes(Number(filter.id))) return false;
-      if (filter?.kind === "cap") {
-        if (row.role === "admin" || !(row.capabilities ?? []).includes(filter.id)) return false;
+      if (filter?.kind === "menu") {
+        if (row.role === "admin" || !(row.menus ?? []).includes(filter.id)) return false;
       }
       if (q) {
         const hay = `${row.username ?? ""} ${row.note ?? ""}`.toLowerCase();
@@ -5955,57 +5480,6 @@ ${item.content}`);
       }
       return true;
     });
-  }
-  function PendingBanner({ t: t2, pending, actions: actions2 }) {
-    if (!pending.length) return null;
-    return h(
-      "div",
-      {
-        style: {
-          marginBottom: 12,
-          padding: "10px 12px",
-          borderRadius: 10,
-          border: `1px solid ${C.warn}`,
-          background: C.layer2,
-          display: "flex",
-          flexDirection: "column",
-          gap: 8
-        }
-      },
-      h("div", { style: { fontSize: 12.5, fontWeight: 600, color: C.warn } }, `${t2("pendingList")} (${pending.length})`),
-      h(
-        "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
-        pending.map(
-          (row) => h(
-            "div",
-            {
-              key: row.username,
-              style: {
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "5px 10px",
-                borderRadius: 8,
-                border: `1px solid ${C.line}`,
-                background: C.bg
-              }
-            },
-            h("span", { style: { ...S.mono, fontWeight: 600 } }, row.username),
-            h(
-              "button",
-              { type: "button", className: "sd-btn sd-btn-primary", style: { ...S.primary, padding: "2px 8px", fontSize: 11.5 }, onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username }) },
-              t2("approve")
-            ),
-            h(
-              "button",
-              { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11.5 }, onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username }) },
-              t2("reject")
-            )
-          )
-        )
-      )
-    );
   }
   var chipEl = (key, label, tone, aria, onRemove) => h(
     "span",
@@ -6069,7 +5543,60 @@ ${item.content}`);
       )
     );
   }
-  function UserRow({ row, t: t2, activeProjects, capCatalog, actions: actions2 }) {
+  function PendingBanner({ t: t2, pending, actions: actions2 }) {
+    if (!pending.length) return null;
+    return h(
+      "div",
+      {
+        style: {
+          marginBottom: 10,
+          padding: "10px 12px",
+          borderRadius: 10,
+          border: `1px solid ${C.warn}`,
+          background: C.layer2,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8
+        }
+      },
+      h("div", { style: { fontSize: 12.5, fontWeight: 600, color: C.warn } }, `${t2("pendingList")} (${pending.length})`),
+      h(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        pending.map(
+          (row) => h(
+            "div",
+            {
+              key: row.username,
+              style: { display: "inline-flex", alignItems: "center", gap: 8, padding: "5px 10px", borderRadius: 8, border: `1px solid ${C.line}`, background: C.bg }
+            },
+            h("span", { style: { ...S.mono, fontWeight: 600 } }, row.username),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn sd-btn-primary",
+                style: { ...S.primary, padding: "2px 8px", fontSize: 11.5 },
+                onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username })
+              },
+              t2("approve")
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: { ...S.btn, padding: "2px 8px", fontSize: 11.5 },
+                onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username })
+              },
+              t2("reject")
+            )
+          )
+        )
+      )
+    );
+  }
+  function UserRow({ row, t: t2, activeProjects, menuCatalog, actions: actions2 }) {
     const [editingNote, setEditingNote] = useState(false);
     const [noteVal, setNoteVal] = useState(row.note ?? "");
     const [pickerKind, setPickerKind] = useState("");
@@ -6081,8 +5608,7 @@ ${item.content}`);
     const isAdmin = row.role === "admin";
     const userProjIds = (row.projects ?? []).map(Number);
     const myProjects = activeProjects.filter((p) => userProjIds.includes(Number(p.id)));
-    const myCaps = Array.isArray(row.capabilities) ? row.capabilities.filter((cap) => cap !== "*") : [];
-    const missingCaps = capCatalog.filter((cap) => !myCaps.includes(cap));
+    const myMenus = Array.isArray(row.menus) ? row.menus.filter((menu) => menu !== "*") : [];
     const totalTok = (row.usage?.prompt ?? 0) + (row.usage?.completion ?? 0);
     const initial = String(row.username || "?").slice(0, 1).toUpperCase();
     const commitNote = async () => {
@@ -6092,7 +5618,7 @@ ${item.content}`);
       }
     };
     const openPicker = (kind) => {
-      const currentIds = kind === "project" ? userProjIds : kind === "caps" ? myCaps : [];
+      const currentIds = kind === "project" ? userProjIds : kind === "menus" ? myMenus : [];
       setDraft(currentIds.map(String));
       setPickerKind(kind);
       setMoreOpen(false);
@@ -6105,7 +5631,7 @@ ${item.content}`);
       const kind = pickerKind;
       setPickerKind("");
       if (kind === "project") await actions2.setMemberProjects(row.username, draft.map(Number));
-      else if (kind === "caps") await actions2.setMemberCaps(row.username, draft);
+      else if (kind === "menus") await actions2.setMemberMenus(row.username, draft);
     };
     const addButton = (kind, label) => h(
       "button",
@@ -6221,7 +5747,7 @@ ${item.content}`);
           }) : null
         )
       ),
-      // Function permissions: this account's own capability set, no groups involved
+      // Menu permissions: one menu = one permission, granted on the account itself
       h(
         "td",
         { style: { ...S.td, minWidth: 200 } },
@@ -6231,15 +5757,15 @@ ${item.content}`);
           h(
             "div",
             { style: { display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" } },
-            myCaps.length === 0 ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, "\u2014") : null,
-            myCaps.map(
-              (cap) => chipEl(`c-${cap}`, capLabel(t2, cap), C.dim, `remove-${cap}`, () => void actions2.toggleMemberCap(row.username, cap))
+            myMenus.length === 0 ? h("span", { style: { ...S.dim, fontSize: 11.5 } }, "\u2014") : null,
+            myMenus.map(
+              (menu) => chipEl(`m-${menu}`, menuLabel(t2, menu), C.dim, `remove-${menu}`, () => void actions2.toggleMemberMenu(row.username, menu))
             ),
-            addButton("caps", t2("usersAddChip"))
+            addButton("menus", t2("usersAddChip"))
           ),
-          pickerKind === "caps" ? h(PermissionPicker, {
-            title: t2("usersPickerCaps"),
-            options: capCatalog.map((cap) => ({ id: cap, label: capLabel(t2, cap), sub: "" })),
+          pickerKind === "menus" ? h(PermissionPicker, {
+            title: t2("usersPickerMenus"),
+            options: menuCatalog.map((menu) => ({ id: menu, label: menuLabel(t2, menu), sub: "" })),
             selected: draft,
             onToggle: toggleDraft,
             onSave: () => void savePicker(),
@@ -6339,16 +5865,16 @@ ${item.content}`);
       )
     );
   }
-  function PeopleWorkbench({ t: t2, accounts, projects, caps, actions: actions2 }) {
+  function PeopleWorkbench({ t: t2, accounts, projects, menus, actions: actions2 }) {
     const [search, setSearch] = useState("");
     const [showDisabled, setShowDisabled] = useState(true);
     const rows = accounts.rows ?? [];
     const pending = rows.filter((r) => r.status === "pending");
     const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
-    const capCatalog = (caps.catalog ?? []).length > 0 ? caps.catalog : CAP_CATALOG;
+    const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_CATALOG;
     const disabledCount = rows.filter((r) => r.status === "disabled").length;
     const visibleMembers = filterUsersList(rows, { filter: showDisabled ? { kind: "all" } : { kind: "active" }, search });
-    const headers = [t2("usersColUser"), t2("usersColRole"), t2("usersColProjects"), t2("usersColCaps"), t2("usersColUsage"), t2("usersColActions")];
+    const headers = [t2("usersColUser"), t2("usersColRole"), t2("usersColProjects"), t2("usersColMenus"), t2("usersColUsage"), t2("usersColActions")];
     return h(
       "div",
       { style: { display: "flex", flexDirection: "column", gap: 10 } },
@@ -6382,7 +5908,7 @@ ${item.content}`);
           h(
             "tbody",
             null,
-            visibleMembers.map((row) => h(UserRow, { key: row.username, row, t: t2, activeProjects, capCatalog, actions: actions2 }))
+            visibleMembers.map((row) => h(UserRow, { key: row.username, row, t: t2, activeProjects, menuCatalog, actions: actions2 }))
           )
         )
       )
@@ -6472,7 +5998,7 @@ ${item.content}`);
     const { t: t2, actions: actions2, viewer } = ctx;
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
-    const caps = useSlice("caps");
+    const menus = useSlice("menus");
     const projects = useSlice("projects");
     const notify2 = useSlice("notify");
     const [section, setSection] = useState(initialSection);
@@ -6508,7 +6034,7 @@ ${item.content}`);
           )
         )
       ),
-      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, projects, caps, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, notify: notify2, actions: actions2 })
+      section === "people" ? h(PeopleWorkbench, { t: t2, accounts, projects, menus, actions: actions2 }) : h(SystemOpsSection, { t: t2, accounts, feedback, notify: notify2, actions: actions2 })
     );
   }
   var USERS = {
@@ -6518,15 +6044,517 @@ ${item.content}`);
     enter: (ctx) => {
       if (!ctx.viewer?.admin || ctx.viewer?.member) return;
       void ctx.actions.loadUsersOverview();
-      void ctx.actions.loadCapsCatalog();
+      void ctx.actions.loadMenusCatalog();
       void ctx.actions.loadNotifyConfig();
     },
     render: (ctx) => h(UsersBody, { ctx })
   };
 
+  // src/client/tabs/projects.js
+  var formatSize2 = (bytes) => {
+    const n = Number(bytes ?? 0);
+    if (n < 1024) return `${n}B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  };
+  var itemStatusTone = (st) => st === "done" ? C.okc : st === "accepted" ? C.brand : st === "rejected" ? C.bad : C.warn;
+  var itemStatusLabel = (st, t2) => st === "done" ? t2("projectItemStatusDone") : st === "accepted" ? t2("projectItemStatusAccepted") : st === "rejected" ? t2("projectItemStatusRejected") : t2("projectItemStatusPending");
+  function visibleProjectsForViewer(projectsState, todosState, viewer) {
+    const list = (projectsState.visible ?? []).length > 0 ? projectsState.visible : todosState.projects ?? [];
+    if (!viewer?.member) return list;
+    const me = todosState.summary?.username;
+    if (!me) return list;
+    return list.filter((p) => (p.members ?? []).some((m) => m.username === me));
+  }
+  function ProjectComposer({ project, kind, t: t2, submitting, onClose, actions: actions2 }) {
+    const [title, setTitle] = useState("");
+    const [content, setContent] = useState("");
+    const [files, setFiles] = useState([]);
+    const canSubmit = Boolean(String(title).trim() || String(content).trim()) && !submitting;
+    return h(
+      Card,
+      {
+        title: `${project.name} \xB7 ${kind === "bug" ? t2("projectSubmitBug") : t2("projectSubmitReq")}`,
+        style: { marginBottom: 14, borderColor: kind === "bug" ? C.bad : C.brand },
+        children: [
+          h("input", {
+            type: "text",
+            className: "sd-input",
+            placeholder: t2("projectItemTitle"),
+            value: title,
+            onChange: (event) => setTitle(event.target.value),
+            style: { ...S.input, marginBottom: 6, fontWeight: 600 }
+          }),
+          h("textarea", {
+            rows: 4,
+            className: "sd-input",
+            placeholder: t2("projectItemContent"),
+            value: content,
+            onChange: (event) => setContent(event.target.value),
+            style: { ...S.input, resize: "vertical", lineHeight: 1.5, marginBottom: 6 }
+          }),
+          h(
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+            h(
+              "label",
+              { className: "sd-btn", style: { ...S.btn, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 } },
+              `\u{1F4CE} ${t2("todoUploadAttachment")}`,
+              h("input", {
+                type: "file",
+                multiple: true,
+                style: { display: "none" },
+                onChange: (event) => {
+                  const picked = Array.from(event.target.files ?? []);
+                  event.target.value = "";
+                  if (picked.length > 0) setFiles((prev) => [...prev, ...picked].slice(0, 10));
+                }
+              })
+            ),
+            files.length > 0 ? h("span", { style: { fontSize: 11.5, color: C.dim } }, files.map((f) => `${f.name} (${formatSize2(f.size)})`).join("\u3001")) : h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoAttachments")} (0/10 \xB7 \u226420MB)`)
+          )
+        ],
+        footer: [
+          h(
+            "button",
+            {
+              key: "go",
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              disabled: !canSubmit,
+              onClick: async () => {
+                const ok = await actions2.submitProjectItem({ project_id: project.id, kind, title, content, files });
+                if (ok) onClose();
+              }
+            },
+            submitting ? t2("todoUploading") : t2("projectItemSubmit")
+          ),
+          h(
+            "button",
+            {
+              key: "cancel",
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              onClick: onClose
+            },
+            t2("cancel")
+          )
+        ]
+      }
+    );
+  }
+  function ProjectInboxDetail({ project, projectsState, t: t2, actions: actions2, uiWorkspace, closePanel }) {
+    const [noteFor, setNoteFor] = useState({});
+    const [aiToastFor, setAiToastFor] = useState({});
+    const items = projectsState.inboxItems ?? [];
+    const linkedTodos = projectsState.linkedTodos ?? [];
+    return h(
+      Card,
+      {
+        title: `${project.name} \xB7 ${t2("projectInboxTitle")}`,
+        style: { marginTop: 14 },
+        children: projectsState.inboxBusy ? h("div", { style: S.dim }, t2("loading")) : items.length === 0 && linkedTodos.length === 0 ? h("div", { style: S.dim }, t2("projectInboxEmpty")) : [
+          ...items.map(
+            (item) => h(
+              "div",
+              {
+                key: `item-${item.id}`,
+                style: {
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: `1px solid ${C.line}`,
+                  background: C.layer2,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5
+                }
+              },
+              h(
+                "div",
+                { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" } },
+                h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+                  h("span", { style: S.pill(item.kind === "bug" ? C.bad : C.brand) }, item.kind === "bug" ? t2("projectItemKindBug") : t2("projectItemKindReq")),
+                  h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, item.title),
+                  h("span", { style: S.pill(itemStatusTone(item.status)) }, itemStatusLabel(item.status, t2)),
+                  item.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${item.synced_ref}`) : null
+                ),
+                h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 6 } },
+                  h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t2("todoCreator")}: ${item.creator}`),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "sd-btn",
+                      style: { ...S.btn, padding: "2px 8px", fontSize: 11 },
+                      onClick: async () => {
+                        const res = await handOffToAi({ prompt: buildProjectItemAiPrompt(item, project), uiWorkspace, closePanel });
+                        if (res?.mode === "clipboard") setAiToastFor({ ...aiToastFor, [item.id]: t2("sendToAiCopied") });
+                      }
+                    },
+                    t2("sendToAi")
+                  )
+                )
+              ),
+              item.content ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, item.content) : null,
+              (item.attachments ?? []).length > 0 ? h(
+                "div",
+                { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+                item.attachments.map(
+                  (att) => h(
+                    "a",
+                    {
+                      key: att.id,
+                      href: `/spark-dash/api/projects/attachments/download?id=${encodeURIComponent(att.id)}`,
+                      download: att.filename,
+                      style: { fontSize: 11.5, color: C.brand, textDecoration: "none" }
+                    },
+                    `\u{1F4CE} ${att.filename} (${formatSize2(att.size)})`
+                  )
+                )
+              ) : null,
+              item.resolution_note ? h("div", { style: { fontSize: 12, color: C.okc } }, `${t2("projectItemResolution")}\uFF1A${item.resolution_note}`) : null,
+              aiToastFor[item.id] ? h("div", { style: { fontSize: 11.5, color: C.okc } }, aiToastFor[item.id]) : null,
+              h(CommentsThread, {
+                targetType: "project_item",
+                targetId: item.id,
+                comments: item.comments ?? [],
+                t: t2,
+                actions: actions2
+              }),
+              item.canManage ? h(
+                "div",
+                { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 } },
+                h("input", {
+                  type: "text",
+                  className: "sd-input",
+                  placeholder: t2("projectItemResolution"),
+                  value: noteFor[item.id] ?? item.resolution_note ?? "",
+                  onChange: (event) => setNoteFor({ ...noteFor, [item.id]: event.target.value }),
+                  style: { ...S.input, flex: "1 1 180px", fontSize: 11.5 }
+                }),
+                ...["accepted", "done", "rejected"].map(
+                  (nextSt) => h(
+                    "button",
+                    {
+                      key: nextSt,
+                      type: "button",
+                      className: "sd-btn",
+                      style: { ...S.btn, padding: "3px 8px", fontSize: 11.5 },
+                      onClick: () => void actions2.updateProjectItem(item.id, { status: nextSt, resolution_note: noteFor[item.id] ?? item.resolution_note ?? "" })
+                    },
+                    itemStatusLabel(nextSt, t2)
+                  )
+                )
+              ) : null
+            )
+          ),
+          ...linkedTodos.map(
+            (td) => h(
+              "div",
+              {
+                key: `todo-${td.id}`,
+                style: {
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: `1px solid ${C.line}`,
+                  background: C.layer2,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5
+                }
+              },
+              h(
+                "div",
+                { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" } },
+                h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+                  h("span", { style: S.pill(C.dim) }, `${t2("tabTodos")} #${td.id}`),
+                  h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, td.title),
+                  h("span", { style: S.pill(td.ready ? C.okc : C.warn) }, td.ready ? t2("projectTodoStageReady") : t2("projectTodoStageWaiting")),
+                  td.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t2("todoSyncedBadge")} ${td.synced_ref}`) : null
+                ),
+                h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${td.assignee} \xB7 ${td.creator}`)
+              ),
+              td.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, `${t2("todoReplyLabel")}\uFF1A${td.reply_text}`) : null,
+              (td.attachments ?? []).length > 0 ? h(
+                "div",
+                { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+                td.attachments.map(
+                  (att) => h(
+                    "a",
+                    {
+                      key: att.id,
+                      href: `/spark-dash/api/todos/attachments/download?id=${encodeURIComponent(att.id)}`,
+                      download: att.filename,
+                      style: { fontSize: 11.5, color: C.brand, textDecoration: "none" }
+                    },
+                    `\u{1F4CE} ${att.filename} (${formatSize2(att.size)})`
+                  )
+                )
+              ) : null
+            )
+          )
+        ]
+      }
+    );
+  }
+  function AdminProjectsManage({ projectsState, t: t2, actions: actions2 }) {
+    const orgs = projectsState.orgs ?? [];
+    const rows = projectsState.rows ?? [];
+    const orgForm = projectsState.orgForm ?? { id: "", name: "" };
+    const form = projectsState.form ?? { id: "", org_id: "", name: "", aliases: "", description: "", url: "", status: "active" };
+    return sectionEl(
+      t2("orgsAndProjects"),
+      h(
+        Card,
+        {
+          children: [
+            h(
+              "div",
+              { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 10 } },
+              h(Field, { label: t2("orgName"), value: orgForm.name, onChange: (v) => actions2.setOrgForm({ name: v }) }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  disabled: !String(orgForm.name ?? "").trim(),
+                  onClick: () => void actions2.saveOrg()
+                },
+                orgForm.id ? t2("save") : t2("addOrg")
+              )
+            ),
+            h(
+              "div",
+              { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" } },
+              h(
+                "label",
+                { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
+                h("span", { style: S.label }, t2("orgName")),
+                h(
+                  "select",
+                  {
+                    className: "sd-input",
+                    style: S.input,
+                    value: form.org_id || (orgs[0] ? String(orgs[0].id) : ""),
+                    onChange: (event) => actions2.setProjectForm({ org_id: event.target.value })
+                  },
+                  orgs.map((o) => h("option", { key: o.id, value: String(o.id) }, o.name))
+                )
+              ),
+              h(Field, { label: t2("projectName"), value: form.name, onChange: (v) => actions2.setProjectForm({ name: v }) }),
+              h(Field, { label: t2("projectUrl"), value: form.url ?? "", onChange: (v) => actions2.setProjectForm({ url: v }) }),
+              h(Field, { label: t2("projectAliases"), value: form.aliases ?? "", onChange: (v) => actions2.setProjectForm({ aliases: v }) }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn sd-btn-primary",
+                  style: S.primary,
+                  disabled: !String(form.name ?? "").trim(),
+                  onClick: () => void actions2.saveProject()
+                },
+                form.id ? t2("save") : t2("addProject")
+              ),
+              form.id ? h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  onClick: () => actions2.setProjectForm({ id: "", name: "", aliases: "", description: "", url: "", status: "active" })
+                },
+                t2("cancel")
+              ) : null
+            ),
+            rows.length > 0 ? h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 10 } },
+              rows.map(
+                (p) => h(
+                  "div",
+                  {
+                    key: p.id,
+                    style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "6px 8px", borderRadius: 6, background: C.layer2 }
+                  },
+                  h(
+                    "div",
+                    { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 } },
+                    h("span", { style: { fontWeight: 600 } }, p.name),
+                    h("span", { style: S.pill(C.dim) }, p.org_name),
+                    p.url ? h("span", { style: S.mono }, p.url) : null,
+                    p.status === "archived" ? h("span", { style: S.pill(C.warn) }, t2("archived")) : null
+                  ),
+                  h(
+                    "div",
+                    { style: { display: "flex", gap: 6 } },
+                    h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.editProject(p) }, t2("todoEdit")),
+                    h(
+                      "button",
+                      { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(p) },
+                      p.status === "archived" ? t2("activate") : t2("archive")
+                    )
+                  )
+                )
+              )
+            ) : null
+          ]
+        }
+      )
+    );
+  }
+  function ProjectsBody({ ctx, projectId = null }) {
+    const { t: t2, viewer, actions: actions2 } = ctx;
+    const projectsState = useSlice("projects");
+    const todosState = useSlice("todos");
+    const notifyState = useSlice("notify");
+    const [composer, setComposer] = useState(null);
+    const all = visibleProjectsForViewer(projectsState, todosState, viewer).filter((p) => p.status !== "archived");
+    const list = projectId == null ? all : all.filter((p) => Number(p.id) === Number(projectId));
+    const selected = projectId != null ? list[0] ?? null : list.find((p) => p.id === projectsState.selectedId) ?? null;
+    const isAdmin = !viewer.member && Boolean(viewer.admin);
+    useEffect(() => {
+      if (projectId != null) void actions2.loadProjectInbox(Number(projectId));
+    }, [projectId]);
+    return h(
+      "div",
+      null,
+      projectsState.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: projectsState.note.tone === "ok" ? C.okc : C.bad } }, projectsState.note.text) : null,
+      composer ? h(ProjectComposer, {
+        project: composer.project,
+        kind: composer.kind,
+        t: t2,
+        submitting: Boolean(projectsState.submitting),
+        onClose: () => setComposer(null),
+        actions: actions2
+      }) : null,
+      sectionEl(
+        t2("projectsTitle"),
+        list.length === 0 ? h("div", { style: S.dim }, t2("projectsEmpty")) : h(
+          CardGrid,
+          null,
+          list.map(
+            (proj) => h(Card, {
+              key: proj.id,
+              title: proj.name,
+              badge: h("span", { style: S.pill(C.dim) }, proj.org_name),
+              description: proj.description || proj.url || "\u2014",
+              children: h(
+                "div",
+                { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 } },
+                h("span", { style: S.pill((proj.pendingRequirements ?? 0) > 0 ? C.brand : C.dim) }, `${t2("projectPendingReqs")} ${proj.pendingRequirements ?? 0}`),
+                h("span", { style: S.pill((proj.pendingBugs ?? 0) > 0 ? C.bad : C.dim) }, `${t2("projectPendingBugs")} ${proj.pendingBugs ?? 0}`),
+                h("span", { style: S.pill(C.dim) }, `${t2("projectLinkedTodos")} ${proj.linkedTodoCount ?? 0}`)
+              ),
+              footer: [
+                proj.url ? h(
+                  "a",
+                  {
+                    key: "open",
+                    href: proj.url,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    className: "sd-btn",
+                    style: { ...S.btn, textDecoration: "none" }
+                  },
+                  t2("projectOpenSite")
+                ) : null,
+                h(
+                  "button",
+                  {
+                    key: "req",
+                    type: "button",
+                    className: "sd-btn",
+                    style: S.btn,
+                    onClick: () => setComposer({ project: proj, kind: "requirement" })
+                  },
+                  t2("projectSubmitReq")
+                ),
+                h(
+                  "button",
+                  {
+                    key: "bug",
+                    type: "button",
+                    className: "sd-btn",
+                    style: S.btn,
+                    onClick: () => setComposer({ project: proj, kind: "bug" })
+                  },
+                  t2("projectSubmitBug")
+                ),
+                h(
+                  "button",
+                  {
+                    key: "inbox",
+                    type: "button",
+                    className: selected?.id === proj.id ? "sd-btn sd-btn-primary" : "sd-btn",
+                    style: selected?.id === proj.id ? S.primary : S.btn,
+                    onClick: () => void actions2.loadProjectInbox(proj.id)
+                  },
+                  t2("projectViewInbox")
+                )
+              ]
+            })
+          )
+        )
+      ),
+      selected ? h(ProjectInboxDetail, { project: selected, projectsState, t: t2, actions: actions2, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel }) : null,
+      isAdmin && selected ? h("div", { style: { marginTop: 12 } }, h(FeishuWebhookCard, {
+        title: `${t2("feishuProjectOverride")} \u2014 ${selected.name}`,
+        hint: t2("feishuNotifyHint"),
+        entry: (notifyState?.data?.projects ?? {})[String(selected.id)],
+        projectId: selected.id,
+        projectName: selected.name,
+        notifyState,
+        t: t2,
+        actions: actions2
+      })) : null,
+      isAdmin ? h(AdminProjectsManage, { projectsState, t: t2, actions: actions2 }) : null
+    );
+  }
+  function projectBody(ctx, projectId) {
+    return h(ProjectsBody, { ctx, projectId });
+  }
+
   // src/client/tabs/index.js
-  var TABS = [OVERVIEW, TODOS, PROJECTS, USERS, MODELS, SERVICES, AGENTS, BENCH];
+  var TABS = [TODOS, OVERVIEW, AIAGENT, MODELS, USERS];
   var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
+
+  // src/client/rail.js
+  function tabEntryFor(id, t2) {
+    if (ALL_TABS[id]) return ALL_TABS[id];
+    if (id?.startsWith("project:")) {
+      const projectId = Number(id.slice("project:".length));
+      return {
+        id,
+        needs: id,
+        label: () => `${t2("tabProjects")} ${projectId}`,
+        enter: (ctx) => void ctx.actions.loadProjects(),
+        render: (ctx) => projectBody(ctx, projectId)
+      };
+    }
+    return null;
+  }
+  function canOpenTab(id, viewer, gwMode) {
+    const entry = tabEntryFor(id, (key) => key);
+    if (!entry) return false;
+    if (gwMode === "unpaired") return entry.id === "overview";
+    return permits(viewer, entry.needs);
+  }
+  function projectMenusFor(viewer, rows, t2) {
+    return (viewer?.projects ?? []).map((pid) => {
+      const id = Number(pid);
+      const row = (rows ?? []).find((item) => Number(item.id) === id);
+      return { id: `project:${id}`, projectId: id, needs: `project:${id}`, label: () => row?.name ?? `${t2("tabProjects")} ${id}` };
+    });
+  }
 
   // src/client/notifications.js
   function detectNewTodos(prevIds, nextIds, topOpen = []) {
@@ -6626,6 +6654,7 @@ ${item.content}`);
     const wide = props?.wide !== false;
     const [needsUpdate, setNeedsUpdate] = useState(null);
     const todosSlice = useSlice("todos");
+    const projectsSlice = useSlice("projects");
     const seenIdsRef = useRef(null);
     const seenTransferIdsRef = useRef(null);
     const seenDoneCreatedIdsRef = useRef(null);
@@ -6963,7 +6992,7 @@ ${item.content}`);
       adminPendingInbox > 0 ? h("button", {
         type: "button",
         className: "sd-btn",
-        onClick: () => openPanel("projects"),
+        onClick: () => openPanel((projectsSlice.rows ?? []).length ? `project:${Number(projectsSlice.rows[0].id)}` : "todos"),
         style: { width: "100%", boxSizing: "border-box", border: "none", borderTop: `1px solid ${C.line}`, background: "transparent", color: C.dim, font: "inherit", fontSize: 11, padding: "5px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }
       }, h("span", null, t2("sidebarPendingInbox")), h("span", { className: "sd-num", style: S.pill(C.warn) }, String(adminPendingInbox))) : null
     );
@@ -6981,19 +7010,21 @@ ${item.content}`);
     const deploy = useSlice("deploy");
     const feedback = useSlice("feedback");
     const todos = useSlice("todos");
+    const projectsSlice = useSlice("projects");
     const gw = gateway;
     const previewMember = gw?.mode !== "member" && ui.preview === "member";
     const memberView = gw?.mode === "member" || previewMember;
-    const capabilities = auth.session?.capabilities;
+    const sessionMenus = auth.session?.menus;
     const viewer = {
       member: memberView,
       admin: gw?.mode !== "member" && !previewMember,
       roles: memberView ? ["member"] : ["member", "admin"],
-      // A preview must fall back to the role table; the owner's group capabilities
-      // would hand back every admin permission and defeat the point.
-      caps: previewMember ? null : Array.isArray(capabilities) ? capabilities : null
+      // A preview must fall back to the role table; the owner's real menus would
+      // hand back every admin permission and defeat the point.
+      menus: previewMember ? null : Array.isArray(sessionMenus) ? sessionMenus : null,
+      projects: previewMember ? [] : Array.isArray(auth.session?.projects) ? auth.session.projects : []
     };
-    const canMetrics = permits(viewer, "view.overview.metrics");
+    const canMetrics = permits(viewer, "menu.overview");
     const tab = ui.tab;
     const setTab = (id) => actions.openTab(id);
     const host = status.row?.host?.alias ?? ui.hostChoice ?? void 0;
@@ -7005,8 +7036,7 @@ ${item.content}`);
     const checkPlugin = actions.checkPlugin;
     const loadAuth = actions.loadAuth;
     const loadGateway = actions.loadGateway;
-    const loadUsage = actions.loadUsage;
-    const loadSites = actions.loadSites;
+    const loadUsage = actions.loadUsage, loadSites = actions.loadSites;
     const loadTodoSummary = actions.loadTodoSummary;
     const loadAll = actions.loadAll;
     useEffect(() => {
@@ -7021,7 +7051,7 @@ ${item.content}`);
       void loadGateway();
       void loadUsage();
       void loadSites();
-      if (permits(viewer, "tab.todos")) void loadTodoSummary();
+      void loadTodoSummary();
       const onKey = (event) => {
         if (event.key === "Escape") setOpen(false);
       };
@@ -7044,9 +7074,10 @@ ${item.content}`);
     }, [open, loadDashboard, canMetrics]);
     useEffect(() => {
       if (!open) return;
-      const entry = ALL_TABS[tab];
+      const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : "todos";
+      const entry = tabEntryFor(id, t2);
       if (entry?.enter) void entry.enter(ctx);
-    }, [open, tab]);
+    }, [open, tab, viewer.menus, viewer.projects]);
     useEffect(() => {
       const job = models.switchJob;
       if (!job || job.state !== "running") return;
@@ -7213,9 +7244,17 @@ ${item.content}`);
         )
       )
     ) : null;
+    const projectMenus = gw?.mode === "unpaired" ? [] : projectMenusFor(viewer, projectsSlice.rows, t2);
     const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
-    const body = locked ? upgradeGate : needsAuth ? authGate : (TAB_BODIES[tab] ?? TAB_BODIES.overview)(ctx);
-    const railTabs = TABS.filter((entry) => gw?.mode === "unpaired" ? entry.id === "overview" : permits(viewer, entry.needs));
+    const entryFor = (id) => tabEntryFor(id, t2);
+    const railTabs = [
+      ...TABS.filter((entry) => gw?.mode === "unpaired" ? entry.id === "overview" : permits(viewer, entry.needs)),
+      ...projectMenus.filter((entry) => permits(viewer, entry.needs))
+    ];
+    const allowedTabs = new Set(railTabs.map((entry) => entry.id));
+    const activeTab = allowedTabs.has(tab) ? tab : "todos";
+    const activeEntry = entryFor(activeTab);
+    const body = locked ? upgradeGate : needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
     return h(
       "div",
       { style: S.sheet, role: "presentation", onClick: (event) => {
@@ -7312,7 +7351,8 @@ ${item.content}`);
           { style: S.tabs },
           (needsAuth ? [] : railTabs).map(({ id }) => {
             const openTodos = id === "todos" ? Number(todos.summary?.myBadgeCount ?? (todos.summary?.myOpenCount ?? 0) + (todos.summary?.incomingTransferCount ?? 0)) : 0;
-            const pendingInbox = id === "projects" && !viewer.member && viewer.admin ? Number(todos.summary?.adminPendingInboxCount ?? 0) : 0;
+            const projRow = id.startsWith("project:") ? (projectsSlice.rows ?? []).find((item) => `project:${Number(item.id)}` === id) : null;
+            const pendingInbox = projRow ? Number(projRow.pendingRequirements ?? 0) + Number(projRow.pendingBugs ?? 0) : 0;
             const badgeCount = id === "todos" ? openTodos : pendingInbox;
             const overdueTodos = id === "todos" ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
             return h(
@@ -7321,11 +7361,11 @@ ${item.content}`);
                 key: id,
                 type: "button",
                 className: "sd-tab",
-                style: { ...S.tab(tab === id), display: "inline-flex", alignItems: "center", gap: 5 },
+                style: { ...S.tab(activeTab === id), display: "inline-flex", alignItems: "center", gap: 5 },
                 onClick: () => setTab(id)
               },
-              ALL_TABS[id].label(t2),
-              badgeCount > 0 ? h("span", { className: "sd-num", style: { ...S.pill(overdueTodos > 0 ? C.bad : id === "projects" ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: "15px", padding: "0 5px" } }, badgeCount > 99 ? "99+" : String(badgeCount)) : null
+              (entryFor(id)?.label ?? (() => id))(t2),
+              badgeCount > 0 ? h("span", { className: "sd-num", style: { ...S.pill(overdueTodos > 0 ? C.bad : id.startsWith("project:") ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: "15px", padding: "0 5px" } }, badgeCount > 99 ? "99+" : String(badgeCount)) : null
             );
           })
         ),
@@ -7361,7 +7401,7 @@ ${item.content}`);
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

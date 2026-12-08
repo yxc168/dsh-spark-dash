@@ -92,6 +92,17 @@ src/client/
 - 面板：管理员账号页多了「分组」区（新建 / 改能力 / 删组，基础组禁用删除），账号行里的组名是开关，点一下加入或移出。
 - 概览按卡片授权：没有 `action.agents.write` 不显示写入卡片，没有 `card.sites` 不显示网站卡片，没有 `view.overview.metrics` 不显示机器指标。
 
+## 四·零、菜单即权限（0.50.0，取代按账号能力）
+
+- 权限单位是一个**菜单 id**：`menu.overview` / `menu.aiagent` / `menu.models`；项目菜单 `project:<id>` 由 `project_members` 派生（一个项目一个真身）。
+- 账号行只存非项目菜单（`users.json` 的 `menus`）；admin 恒为 `["*"]`。**新账号默认没有任何菜单**，只拥有「待办」和「账号」。
+- **待办是全局功能**，永不授权；它能读到的数据由 `domains.py` 裁剪：待办行有 `domain` 列（`overview` / `aiagent` / `models` / `project:<id>` / `org`），可见集 = 账号菜单覆盖的域 ∪ 与自己相关的行（创建/指派/转交）。**同域互看，域即权限**；`org`（通用）域没有对应菜单，只有创建人/被指派人/管理员可见可管。
+- 迁移链：`groups.json` → 账号 `caps`（0.49.0）→ 账号 `menus`（0.50.0），旧文件归档为 `groups.json.migrated-*`，审计记 `groups-migrated-to-caps` / `caps-migrated-to-menus`。
+- 接口：`POST /v1/admin/menus`（list/assign）；登录与 `me` 返回 `menus` + `projects`，不再有 `groups`/`capabilities`。读操作按 `MENU_OPS` 校验（`metrics`/`dashboard` → `menu.overview`，`models` → `menu.models`）。
+- 三层门控：① 客户端菜单渲染与 tab 守卫（无菜单不渲染、手改 id 回落到待办）；② 本机 Host 路由 `needs` 中间件（`lib/panelApi.js` 的 `menuGuard`，403 且回传缺失菜单）；③ 网关 `MENU_OPS` + 项目隔离。
+- 菜单重排：待办第一；Spark 概览合并主机/资源/容器/引擎/接入点 + 128K 基准；AI Agent = token 用量 + 写入 Agent（原 agents 菜单删除）；模型管理 = 大模型 + 小模型（原 models + services）；取消「项目」总菜单，一个项目一个菜单。
+- 测试：`menus.test.js`（菜单词汇/授权/admin 不可收窄/旧组迁移）、`todos` 数据域、`panelRoutes` 的菜单门控 403、客户端菜单表与 rail 断言。
+
 ## 四·补：按账号能力（0.49.0，取代分组）
 
 - `users.json` 的账号行多一个 `caps: [能力 id]`；没有该字段（老数据/新建账号）时回落 `DEFAULT_ACCOUNT_CAPS`（原基础组成员的那 6 个能力），升级不改任何人的界面。

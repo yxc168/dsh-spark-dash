@@ -349,9 +349,23 @@ export const sparkActions = {
    * it on entry instead.
    */
   loadAll() {
-    void actions.loadStatus();
-    void actions.loadBenchHistory();
-    void actions.loadModels();
-    void actions.loadServices();
+    // 0.50.0: every read follows the viewer's menus. The project list draws the
+    // rail, so it always loads; the machine data only when a menu opens it.
+    const menus = store.get('auth')?.session?.menus;
+    const allowed = (need) => {
+      if (!Array.isArray(menus)) return true; // older gateway: behave as before
+      if (menus.includes('*')) return true;
+      const wanted = Array.isArray(need) ? need : [need];
+      return wanted.some((id) => menus.includes(id));
+    };
+    void actions.loadProjects();
+    if (allowed('menu.overview')) {
+      void actions.loadStatus();
+      void actions.loadBenchHistory();
+    }
+    if (allowed(['menu.models', 'menu.aiagent'])) {
+      void actions.loadModels();
+      void actions.loadServices();
+    }
   },
 };

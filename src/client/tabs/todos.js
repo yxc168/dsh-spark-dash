@@ -1057,7 +1057,9 @@ function TodosBody({ ctx }) {
   const [expandedId, setExpandedId] = useState(null);
   const [askDeleteId, setAskDeleteId] = useState(null);
 
-  const canViewAll = permits(viewer, 'todos.view_all') && !viewer.member;
+  // 0.50.0: 待办 is global and the gateway filters rows by data domain, so the
+  // team-wide list is safe for everyone -- it only ever shows their own domains.
+  const canViewAll = true;
   const activeScope = todos.scope === 'all' && !canViewAll ? 'mine' : todos.scope;
   const projList = visibleProjects(todos, viewer);
   const me = todos.summary?.username || '';
@@ -1185,10 +1187,10 @@ function TodosBody({ ctx }) {
 
 export const TODOS = {
   id: 'todos',
-  needs: 'tab.todos',
+  needs: null, // 0.50.0: 待办 is a global function every signed-in account has
   label: (t) => t('tabTodos'),
   enter: (ctx) => {
-    const canViewAll = permits(ctx.viewer, 'todos.view_all') && !ctx.viewer.member;
+    const canViewAll = true;
     const currentScope = ctx.store.get('todos').scope;
     void ctx.actions.loadMembers();
     void ctx.actions.loadProjects();

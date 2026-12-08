@@ -1,37 +1,40 @@
 /**
- * Who may see or do what. Admin implies member: everything a colleague can
- * see, the owner can see too. Account groups will add more roles here; the
- * call sites ask `permits()` and never the raw mode.
+ * Who may see or do what (0.50.0: one menu = one permission).
+ *
+ * The viewer carries the menu ids the gateway granted (`menus`). A menu opens
+ * everything inside it -- cards, actions and the ops behind them -- and nothing
+ * outside it. Two things need no grant: 待办 is a global function every signed-in
+ * account has, and the personal 账号 page.
+ *
+ * `PERMISSIONS` stays as the last-resort table for a machine with no session
+ * (unpaired desktop), so the panel still renders something sensible.
  */
 
+export const MENU_IDS = ['menu.overview', 'menu.aiagent', 'menu.models'];
+
 export const PERMISSIONS = {
-  'tab.overview': ['member', 'admin'],
-  'tab.todos': ['member', 'admin'],
-  'tab.projects': ['member', 'admin'],
-  'tab.users': ['admin'],
-  'tab.models': ['admin'],
-  'tab.services': ['admin'],
-  'tab.agents': ['member', 'admin'],
-  'tab.bench': ['admin'],
-  'card.sites': ['member', 'admin'],
-  'action.agents.write': ['member', 'admin'],
-  'action.site.open': ['member', 'admin'],
-  'view.overview.metrics': ['admin'],
-  'todos.view_all': ['admin'],
+  'menu.overview': ['member', 'admin'],
+  'menu.aiagent': ['member', 'admin'],
+  'menu.models': ['admin'],
+  'menu.users': ['admin'],
 };
 
 /**
- * A viewer carries either the gateway's capability list (`caps`, REQ-003) or a
- * role. The list wins when present: the owner can put an account in a group that
- * has a tab the role default would not give it, and the client must agree with
- * the gateway that decides.
- *
- * `PERMISSIONS` stays as the fallback — an unpaired machine, or a gateway that
- * predates groups, still has to render something sensible.
+ * `need` is a menu id (`menu.models`), a project menu (`project:12`), or one of
+ * the global pseudo-needs (`tab.todos`, `menu.users`).
  */
 export const permits = (viewer, need) => {
-  const caps = viewer?.caps;
-  if (Array.isArray(caps)) return caps.includes('*') || caps.includes(need);
+  if (!need) return true;
+  if (need === 'tab.todos') return true;
+  if (need === 'menu.users') return Boolean(viewer?.admin) && !viewer?.member;
+  const menus = viewer?.menus;
+  if (Array.isArray(menus)) {
+    if (menus.includes('*') || menus.includes(need)) return true;
+    // Project menus come from project membership, which the session carries too.
+    if (need.startsWith('project:') && Array.isArray(viewer?.projects)) {
+      return viewer.projects.map(Number).includes(Number(need.slice('project:'.length)));
+    }
+    return false;
+  }
   return (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
 };
-/** Interpolation for the stale-module notice, replacing i18next's `{{x}}`. */

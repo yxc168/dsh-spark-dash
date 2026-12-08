@@ -1,7 +1,7 @@
 /**
  * Users (REQ-024 / REQ-028; simplified 0.49.0): admin-only governance, two sections.
  *   1. People & Access — one table row per account. A row shows the role, the
- *      authorized projects and the account's own capability set; both are edited
+ *      authorized project menus and the account's own menu set; both are edited
  *      with a plain checkbox list ("+ 添加"), and a chip's × revokes one grant.
  *      No groups, no drag-and-drop: the roster is small and each account is granted
  *      its own permissions.
@@ -15,29 +15,16 @@ import { useSlice } from '../state.js';
 
 const noteLine = (note, style) => (note ? h('div', { style: { ...(style ?? {}), fontSize: 12, color: note.tone === 'ok' ? C.okc : C.bad } }, note.text) : null);
 
-export const capLabel = (t, cap) =>
-  ({
-    'tab.overview': t('capTabOverview'),
-    'tab.todos': t('capTabTodos'),
-    'tab.projects': t('capTabProjects'),
-    'tab.agents': t('capTabAgents'),
-    'card.sites': t('capCardSites'),
-    'action.agents.write': t('capWriteAgents'),
-    'view.overview.metrics': t('capMetrics'),
-    'todos.view_all': t('capTodosViewAll'),
-  })[cap] ?? cap;
+/** Fallback vocabulary when the gateway has not answered yet (0.50.0 menus). */
+const MENU_CATALOG = ['menu.overview', 'menu.aiagent', 'menu.models'];
 
-/** Fallback vocabulary when the gateway has not answered yet (ids only, labels via capLabel). */
-const CAP_CATALOG = [
-  'tab.overview',
-  'tab.todos',
-  'tab.projects',
-  'tab.agents',
-  'card.sites',
-  'action.agents.write',
-  'view.overview.metrics',
-  'todos.view_all',
-];
+/** One menu = one permission: the label is the menu's own tab title. */
+export const menuLabel = (t, menu) =>
+  ({
+    'menu.overview': t('tabOverview'),
+    'menu.aiagent': t('tabAiAgent'),
+    'menu.models': t('tabModels'),
+  })[menu] ?? menu;
 
 /** Pure filter helper for the account table (also covered by unit tests). */
 export function filterUsersList(rows, { filter, search }) {
@@ -47,8 +34,8 @@ export function filterUsersList(rows, { filter, search }) {
     if (filter?.kind === 'active' && row.status !== 'active') return false;
     if (filter?.kind === 'disabled' && row.status !== 'disabled') return false;
     if (filter?.kind === 'project' && !(row.projects ?? []).map(Number).includes(Number(filter.id))) return false;
-    if (filter?.kind === 'cap') {
-      if (row.role === 'admin' || !(row.capabilities ?? []).includes(filter.id)) return false;
+    if (filter?.kind === 'menu') {
+      if (row.role === 'admin' || !(row.menus ?? []).includes(filter.id)) return false;
     }
     if (q) {
       const hay = `${row.username ?? ''} ${row.note ?? ''}`.toLowerCase();
@@ -58,59 +45,6 @@ export function filterUsersList(rows, { filter, search }) {
   });
 }
 
-function PendingBanner({ t, pending, actions }) {
-  if (!pending.length) return null;
-  return h(
-    'div',
-    {
-      style: {
-        marginBottom: 12,
-        padding: '10px 12px',
-        borderRadius: 10,
-        border: `1px solid ${C.warn}`,
-        background: C.layer2,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-      },
-    },
-    h('div', { style: { fontSize: 12.5, fontWeight: 600, color: C.warn } }, `${t('pendingList')} (${pending.length})`),
-    h(
-      'div',
-      { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-      pending.map((row) =>
-        h(
-          'div',
-          {
-            key: row.username,
-            style: {
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '5px 10px',
-              borderRadius: 8,
-              border: `1px solid ${C.line}`,
-              background: C.bg,
-            },
-          },
-          h('span', { style: { ...S.mono, fontWeight: 600 } }, row.username),
-          h(
-            'button',
-            { type: 'button', className: 'sd-btn sd-btn-primary', style: { ...S.primary, padding: '2px 8px', fontSize: 11.5 }, onClick: () => void actions.accountAct('accounts', { action: 'approve', username: row.username }) },
-            t('approve')
-          ),
-          h(
-            'button',
-            { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11.5 }, onClick: () => void actions.accountAct('accounts', { action: 'reject', username: row.username }) },
-            t('reject')
-          )
-        )
-      )
-    )
-  );
-}
-
-/** A permission chip: the label plus a × that revokes that one grant immediately. */
 const chipEl = (key, label, tone, aria, onRemove) =>
   h(
     'span',
@@ -183,7 +117,62 @@ function PermissionPicker({ title, options, selected, onToggle, onSave, onCancel
 }
 
 /** One user = one table row; every grant is visible and checkable in place. */
-function UserRow({ row, t, activeProjects, capCatalog, actions }) {
+/** Registrations waiting for the owner: approve/reject right where they appear. */
+function PendingBanner({ t, pending, actions }) {
+  if (!pending.length) return null;
+  return h(
+    'div',
+    {
+      style: {
+        marginBottom: 10,
+        padding: '10px 12px',
+        borderRadius: 10,
+        border: `1px solid ${C.warn}`,
+        background: C.layer2,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+      },
+    },
+    h('div', { style: { fontSize: 12.5, fontWeight: 600, color: C.warn } }, `${t('pendingList')} (${pending.length})`),
+    h(
+      'div',
+      { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+      pending.map((row) =>
+        h(
+          'div',
+          {
+            key: row.username,
+            style: { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 10px', borderRadius: 8, border: `1px solid ${C.line}`, background: C.bg },
+          },
+          h('span', { style: { ...S.mono, fontWeight: 600 } }, row.username),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'sd-btn sd-btn-primary',
+              style: { ...S.primary, padding: '2px 8px', fontSize: 11.5 },
+              onClick: () => void actions.accountAct('accounts', { action: 'approve', username: row.username }),
+            },
+            t('approve')
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'sd-btn',
+              style: { ...S.btn, padding: '2px 8px', fontSize: 11.5 },
+              onClick: () => void actions.accountAct('accounts', { action: 'reject', username: row.username }),
+            },
+            t('reject')
+          )
+        )
+      )
+    )
+  );
+}
+
+function UserRow({ row, t, activeProjects, menuCatalog, actions }) {
   const [editingNote, setEditingNote] = useState(false);
   const [noteVal, setNoteVal] = useState(row.note ?? '');
   const [pickerKind, setPickerKind] = useState('');
@@ -196,8 +185,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
   const isAdmin = row.role === 'admin';
   const userProjIds = (row.projects ?? []).map(Number);
   const myProjects = activeProjects.filter((p) => userProjIds.includes(Number(p.id)));
-  const myCaps = Array.isArray(row.capabilities) ? row.capabilities.filter((cap) => cap !== '*') : [];
-  const missingCaps = capCatalog.filter((cap) => !myCaps.includes(cap));
+  const myMenus = Array.isArray(row.menus) ? row.menus.filter((menu) => menu !== '*') : [];
   const totalTok = (row.usage?.prompt ?? 0) + (row.usage?.completion ?? 0);
   const initial = String(row.username || '?').slice(0, 1).toUpperCase();
 
@@ -209,7 +197,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
   };
 
   const openPicker = (kind) => {
-    const currentIds = kind === 'project' ? userProjIds : kind === 'caps' ? myCaps : [];
+    const currentIds = kind === 'project' ? userProjIds : kind === 'menus' ? myMenus : [];
     setDraft(currentIds.map(String));
     setPickerKind(kind);
     setMoreOpen(false);
@@ -224,7 +212,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
     const kind = pickerKind;
     setPickerKind('');
     if (kind === 'project') await actions.setMemberProjects(row.username, draft.map(Number));
-    else if (kind === 'caps') await actions.setMemberCaps(row.username, draft);
+    else if (kind === 'menus') await actions.setMemberMenus(row.username, draft);
   };
 
   const addButton = (kind, label) =>
@@ -349,7 +337,7 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
               : null
           )
     ),
-    // Function permissions: this account's own capability set, no groups involved
+    // Menu permissions: one menu = one permission, granted on the account itself
     h(
       'td',
       { style: { ...S.td, minWidth: 200 } },
@@ -361,16 +349,16 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
             h(
               'div',
               { style: { display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' } },
-              myCaps.length === 0 ? h('span', { style: { ...S.dim, fontSize: 11.5 } }, '—') : null,
-              myCaps.map((cap) =>
-                chipEl(`c-${cap}`, capLabel(t, cap), C.dim, `remove-${cap}`, () => void actions.toggleMemberCap(row.username, cap))
+              myMenus.length === 0 ? h('span', { style: { ...S.dim, fontSize: 11.5 } }, '—') : null,
+              myMenus.map((menu) =>
+                chipEl(`m-${menu}`, menuLabel(t, menu), C.dim, `remove-${menu}`, () => void actions.toggleMemberMenu(row.username, menu))
               ),
-              addButton('caps', t('usersAddChip'))
+              addButton('menus', t('usersAddChip'))
             ),
-            pickerKind === 'caps'
+            pickerKind === 'menus'
               ? h(PermissionPicker, {
-                  title: t('usersPickerCaps'),
-                  options: capCatalog.map((cap) => ({ id: cap, label: capLabel(t, cap), sub: '' })),
+                  title: t('usersPickerMenus'),
+                  options: menuCatalog.map((menu) => ({ id: menu, label: menuLabel(t, menu), sub: '' })),
                   selected: draft,
                   onToggle: toggleDraft,
                   onSave: () => void savePicker(),
@@ -485,18 +473,18 @@ function UserRow({ row, t, activeProjects, capCatalog, actions }) {
  * dimension. Every grant is a visible chip or a checkbox in a plain list; nothing
  * is hidden behind a drag gesture or a second navigation level.
  */
-function PeopleWorkbench({ t, accounts, projects, caps, actions }) {
+function PeopleWorkbench({ t, accounts, projects, menus, actions }) {
   const [search, setSearch] = useState('');
   const [showDisabled, setShowDisabled] = useState(true);
 
   const rows = accounts.rows ?? [];
   const pending = rows.filter((r) => r.status === 'pending');
   const activeProjects = (projects.rows ?? []).filter((p) => p.status !== 'archived');
-  const capCatalog = (caps.catalog ?? []).length > 0 ? caps.catalog : CAP_CATALOG;
+  const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_CATALOG;
   const disabledCount = rows.filter((r) => r.status === 'disabled').length;
   const visibleMembers = filterUsersList(rows, { filter: showDisabled ? { kind: 'all' } : { kind: 'active' }, search });
 
-  const headers = [t('usersColUser'), t('usersColRole'), t('usersColProjects'), t('usersColCaps'), t('usersColUsage'), t('usersColActions')];
+  const headers = [t('usersColUser'), t('usersColRole'), t('usersColProjects'), t('usersColMenus'), t('usersColUsage'), t('usersColActions')];
 
   return h(
     'div',
@@ -533,7 +521,7 @@ function PeopleWorkbench({ t, accounts, projects, caps, actions }) {
             h(
               'tbody',
               null,
-              visibleMembers.map((row) => h(UserRow, { key: row.username, row, t, activeProjects, capCatalog, actions }))
+              visibleMembers.map((row) => h(UserRow, { key: row.username, row, t, activeProjects, menuCatalog, actions }))
             )
           )
         )
@@ -629,7 +617,7 @@ export function UsersBody({ ctx, initialSection = 'people' }) {
   const { t, actions, viewer } = ctx;
   const accounts = useSlice('accounts');
   const feedback = useSlice('feedback');
-  const caps = useSlice('caps');
+  const menus = useSlice('menus');
   const projects = useSlice('projects');
   const notify = useSlice('notify');
   const [section, setSection] = useState(initialSection);
@@ -670,7 +658,7 @@ export function UsersBody({ ctx, initialSection = 'people' }) {
       )
     ),
     section === 'people'
-      ? h(PeopleWorkbench, { t, accounts, projects, caps, actions })
+      ? h(PeopleWorkbench, { t, accounts, projects, menus, actions })
       : h(SystemOpsSection, { t, accounts, feedback, notify, actions })
   );
 }
@@ -682,7 +670,7 @@ export const USERS = {
   enter: (ctx) => {
     if (!ctx.viewer?.admin || ctx.viewer?.member) return;
     void ctx.actions.loadUsersOverview();
-    void ctx.actions.loadCapsCatalog();
+    void ctx.actions.loadMenusCatalog();
     void ctx.actions.loadNotifyConfig();
   },
   render: (ctx) => h(UsersBody, { ctx }),

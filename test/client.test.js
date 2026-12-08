@@ -237,18 +237,14 @@ test("the page reports the package version, not a stale constant", async () => {
 
 test("the permission table says what a member may see, and admin implies member", async () => {
   const source = sourceText();
-  assert.match(source, /'tab\.models': \['admin'\]/, "model switching is the owner's job");
-  assert.match(source, /'tab\.agents': \['member', 'admin'\]/, "a member can still write their agents");
-  // REQ-004: the sites stopped being a tab and became cards on the overview,
-  // where a colleague actually needs them once a day.
-  assert.doesNotMatch(source, /'tab\.sites'/, "there is no site tab to permit");
-  assert.match(source, /'tab\.projects': \['member', 'admin'\]/, "REQ-023: sites unified into Projects tab");
-  assert.match(source, /export const PROJECTS = \{/, "the Projects tab module is present");
-  assert.match(source, /const memberView = gw\?\.mode === 'member' \|\| previewMember/, "member view covers the real role and the dev preview");
-  assert.match(source, /roles: memberView \? \['member'\] : \['member', 'admin'\]/, "admin implies member");
-  assert.match(source, /caps: previewMember \? null/, "a preview ignores the owner's group capabilities");
-  assert.match(source, /const permits = \(viewer, need\)/, "one function answers every role question");
-  assert.match(source, /TABS\.filter\(\(entry\) => gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)/, "the tab rail is derived from the table");
+  // 0.50.0: a menu is the permission. The rail is derived from menu ids, and a
+  // preview forgets the owner's real menus so it renders the member experience.
+  assert.match(source, /'menu\.overview': \['member', 'admin'\]/, "the machine menu is the base menu");
+  assert.match(source, /'menu\.models': \['admin'\]/, "model management stays the owner's job by default");
+  assert.match(source, /M ENU_IDS/.source === "M ENU_IDS" ? /MENU_IDS = \['menu\.overview', 'menu\.aiagent', 'menu\.models'\]/ : /x/, "one vocabulary for every menu");
+  assert.match(source, /menus: previewMember \? null/, "a preview ignores the owner's real menus");
+  assert.match(source, /const permits = \(viewer, need\)/, "one function answers every permission question");
+  assert.match(source, /TABS\.filter\(\(entry\) => \(gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)\)/, "the tab rail is derived from the menu table");
   assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
 });
@@ -407,9 +403,18 @@ test("opening the page loads the dashboard, the models and the services", async 
     return { ok: true, status: 200, text: async () => "{}", json: async () => ({}) };
   };
   try {
-    // effects run for real in this stub, so the open page performs its fetches
-    const effectReact = { ...openStub(true), useEffect: (fn) => { fn(); } };
+    // effects run for real in this stub, so the open page performs its fetches.
+    // The module must be loaded first: loadClient replaces globalThis.window with
+    // its loader stub, so stubbing it afterwards is what a real page sees.
     const definition = await loadClient();
+    globalThis.window = {
+      ...globalThis.window,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
+    };
+    const effectReact = { ...openStub(true), useEffect: (fn) => { fn(); } };
     const mod = definition.factory((name) => (name === "react" ? effectReact : undefined));
     const { ctx, registered } = fakeCtx();
     mod.apply(ctx);
@@ -523,7 +528,7 @@ test("the upgrade lock replaces the body and hides the tabs", async () => {
   const source = sourceText();
   assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer locks");
   assert.match(source, /const locked = upgradeNeeded \|\| restartNeeded/);
-  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : \(TAB_BODIES\[tab\] \?\? TAB_BODIES\.overview\)\(ctx\);/, "the gate replaces the body");
+  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : \(activeEntry\?\.render \?\? TAB_BODIES\.todos\)\(ctx\);/, "the gate replaces the body");
   assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
 });
 
@@ -637,9 +642,9 @@ test("every tab renders from store data with clean values", async () => {
   });
   store.set("accounts", {
     rows: [
-      { username: "a", role: "member", status: "pending", capabilities: ["tab.overview"], projects: [] },
-      { username: "yxc168", role: "admin", status: "active", capabilities: ["*"], projects: [1], usage: { prompt: 1, completion: 2, requests: 3 } },
-      { username: "bob", role: "member", status: "active", note: "仓管", capabilities: ["tab.overview", "tab.todos"], projects: [1] },
+      { username: "a", role: "member", status: "pending", menus: [], projects: [] },
+      { username: "yxc168", role: "admin", status: "active", menus: ["*"], projects: [1], usage: { prompt: 1, completion: 2, requests: 3 } },
+      { username: "bob", role: "member", status: "active", note: "仓管", menus: ["menu.overview"], projects: [1] },
     ],
     sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }],
   });
@@ -647,7 +652,7 @@ test("every tab renders from store data with clean values", async () => {
     orgs: [{ id: 1, name: "仓际云仓" }],
     rows: [{ id: 1, org_id: 1, org_name: "仓际云仓", name: "三只松鼠合肥", aliases: "合肥仓", description: "", status: "active", members: [{ username: "yxc168", note: "" }] }],
   });
-  store.set("caps", { catalog: ["tab.overview", "tab.todos", "tab.projects", "tab.agents", "card.sites", "action.agents.write", "view.overview.metrics", "todos.view_all"] });
+  store.set("menus", { catalog: ["menu.overview", "menu.aiagent", "menu.models"] });
   store.set("deploy", { url: "https://github.com/x/y", plan: { ok: true, plan: { model: "m", image: "i", servedModelName: "s", port: 8888 } } });
   store.set("agents", { result: { results: [{ agent: "dsh", status: "ok" }] } });
   store.set("feedback", { list: [{ id: "f1", at: "now", account: "a", payload: { summary: "s" } }] });
@@ -687,7 +692,7 @@ test("every tab renders from store data with clean values", async () => {
   });
 
   const actions = new Proxy({}, { get: () => async () => ({}) });
-  const ctx = { t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
+  const ctx = { t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"], menus: ["*"], projects: [1] }, host: "spark" };
   const texts = {};
   for (const [id, tab] of Object.entries(tabs.ALL_TABS)) {
     texts[id] = JSON.stringify(render(tab.render(ctx)));
@@ -700,22 +705,23 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.todos.includes("todoAiHint"), "the todos tab shows the AI natural-language hint");
   assert.ok(texts.todos.includes("todoScopeAll"), "admin sees team-all scope");
   assert.ok(texts.todos.includes("todoOverdue"), "overdue task is flagged");
-  assert.ok(texts.models.includes("Qwen4-35B-FP8"), "the models tab lists the recipe");
-  assert.ok(texts.services.includes("PaddleOCR"), "a small recipe is listed with the services");
-  assert.ok(texts.services.includes("vllm") || texts.services.includes("OCR"), "the services tab lists a service");
-  assert.ok(texts.agents.includes("writeToAgent"), "the agents tab offers the write action");
-  // REQ-006: a stopping recipe is not offered here; switching lives on Models.
-  assert.ok(texts.models.includes("Stopped-Recipe"), "the stopped recipe stays on the models tab");
-  assert.ok(!texts.agents.includes("Stopped-Recipe"), "the agents tab lists only the running model");
-  assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
+  assert.ok(texts.models.includes("Qwen4-35B-FP8"), "the model menu lists the recipe");
+  assert.ok(texts.models.includes("PaddleOCR"), "0.50.0: the small-model list lives inside the model menu");
+  assert.ok(texts.models.includes("vllm") || texts.models.includes("OCR"), "the small-model section lists a service");
+  assert.ok(texts.aiagent.includes("writeToAgent"), "the AI Agent menu offers the write action");
+  assert.ok(texts.aiagent.includes("tokensMine"), "the AI Agent menu carries the personal token card");
+  // REQ-006: a stopping recipe is not offered for writing; switching lives on the model menu.
+  assert.ok(texts.models.includes("Stopped-Recipe"), "the stopped recipe stays on the model menu");
+  assert.ok(!texts.aiagent.includes("Stopped-Recipe"), "the AI Agent menu lists only the running model");
+  assert.ok(texts.overview.includes("benchRun") || texts.overview.includes("128K"), "0.50.0: the bench section sits inside the Spark overview");
   assert.ok(!texts.overview.includes("sitesAdmin"), "REQ-023: sites moved from overview into Projects tab");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.users.includes("yxc168"), "REQ-024/028: the users workbench lists the accounts");
   assert.ok(texts.users.includes("usersSecPeople") && texts.users.includes("usersSecSystem"), "0.49.0: users tab exposes the two remaining sections");
   assert.ok(!texts.users.includes("usersSecGroups"), "the permission-group section is gone");
-  assert.ok(texts.users.includes("usersColProjects") && texts.users.includes("usersColCaps"), "0.49.0: one table row per account, with project & capability columns");
+  assert.ok(texts.users.includes("usersColProjects") && texts.users.includes("usersColMenus"), "0.50.0: one table row per account, with project & menu columns");
   assert.ok(texts.users.includes("三只松鼠合肥"), "the users table shows the account's project chips");
-  assert.ok(texts.users.includes("capTabOverview") && texts.users.includes("capTabTodos"), "the users table shows the account's own capability chips");
+  assert.ok(texts.users.includes("tabOverview"), "the users table shows the account's own menu chips");
   assert.ok(!texts.users.includes("orgsAndProjects"), "org/project CRUD stays in Projects tab, not duplicated in Users");
 
   // REQ-024: top-bar Account page is a slim personal center for both admin and member.
@@ -729,13 +735,15 @@ test("every tab renders from store data with clean values", async () => {
   // a member gets their own bill, not the owner's machine
   // REQ-009: the token card offers the 7-day trend; the points themselves are
   // rendered by usageSparkline below.
-  assert.ok(texts.overview.includes("trendShow"), "the token card can open a 7-day trend");
+  assert.ok(texts.aiagent.includes("trendShow"), "the token card can open a 7-day trend");
 
-  const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
-  assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
-  assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
-  assert.ok(!member.includes("songshu"), "REQ-023: sites no longer live on overview");
-  assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
+  const memberViewer = { member: true, admin: false, roles: ["member"], menus: ["menu.overview", "menu.aiagent"], projects: [] };
+  const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: memberViewer })));
+  assert.ok(!member.includes("tokensMine"), "0.50.0: the overview no longer duplicates the token card");
+  assert.ok(member.includes("metrics"), "a member with menu.overview sees the machine metrics");
+  const memberAgent = JSON.stringify(render(tabs.ALL_TABS.aiagent.render({ ...ctx, viewer: memberViewer })));
+  assert.ok(memberAgent.includes("tokensMine"), "a member still sees their tokens on the AI Agent menu");
+  assert.ok(memberAgent.includes("writeToAgent"), "and the write-to-agents picker");
 
   // REQ-008: one card for usage, password and sign-out; the admin sections stay
   // out of a member's page (they would 403 and read as breakage).
@@ -754,7 +762,7 @@ test("every tab renders from store data with clean values", async () => {
  */
 test("each tab body lives in tabs/ and the page only assembles them", () => {
   const files = allTabs();
-  for (const id of ["overview", "todos", "projects", "users", "models", "services", "agents", "bench", "account"]) {
+  for (const id of ["overview", "todos", "projects", "users", "models", "services", "agents", "bench", "aiagent", "account"]) {
     assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
   }
   assert.ok(!files.includes("sites.js"), "REQ-026: dead tabs/sites.js is removed");
@@ -764,6 +772,7 @@ test("each tab body lives in tabs/ and the page only assembles them", () => {
   assert.match(panel, /from '\.\/tabs\/index\.js'/, "the page takes its tabs from the registry");
   const registry = fs.readFileSync(path.join(root, "tabs", "index.js"), "utf8");
   assert.match(registry, /export const TABS = \[/, "the rail order is declared once");
+  assert.match(registry, /export const TABS = \[TODOS, OVERVIEW, AIAGENT, MODELS, USERS\]/, "0.50.0: one line per menu, 待办 first");
   assert.doesNotMatch(registry, /SITES_TAB/, "the site tab is gone from the rail (REQ-004)");
   assert.match(registry, /export const ALL_TABS/, "every addressable tab is reachable by id");
 });
@@ -838,25 +847,29 @@ test("capabilities decide, and the role table is only the fallback", async () =>
   const mod = definition.factory((name) => (name === "react" ? React : undefined));
   const { permits, tabs, store } = mod.__internals;
 
-  assert.equal(permits({ roles: ["member", "admin"], caps: ["tab.overview"] }, "view.overview.metrics"), false, "no cap, no metrics");
-  assert.equal(permits({ roles: ["member"], caps: ["card.sites"] }, "card.sites"), true, "a cap the role table has no row for still works");
-  assert.equal(permits({ roles: ["member", "admin"], caps: ["*"] }, "tab.models"), true, "admin is everything");
-  assert.equal(permits({ roles: ["admin"] }, "tab.models"), true, "no list: fall back to the role table");
-  assert.equal(permits({ roles: ["member"] }, "tab.models"), false);
+  assert.equal(permits({ menus: ["menu.overview"] }, "menu.overview"), true, "the granted menu opens");
+  assert.equal(permits({ menus: ["menu.overview"] }, "menu.models"), false, "another menu stays closed");
+  assert.equal(permits({ menus: ["*"] }, "menu.models"), true, "admin is everything");
+  assert.equal(permits({ menus: ["menu.overview"], projects: [3] }, "project:3"), true, "a project menu comes from project membership");
+  assert.equal(permits({ menus: ["menu.overview"], projects: [3] }, "project:4"), false, "other projects stay closed");
+  assert.equal(permits({ roles: ["admin"] }, "menu.models"), true, "no menu list: fall back to the role table");
+  assert.equal(permits({ roles: ["member"] }, "menu.models"), false);
 
   store.reset();
   store.set("gateway", { data: { ok: true, mode: "member" } });
-  store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, capabilities: ["tab.overview"] } });
+  store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, menus: ["menu.overview"] } });
   store.set("status", { row: { ok: true, endpoint: { baseURL: "http://x/v1", model: "m" } } });
   store.set("models", { rows: [{ id: "a", servedModelName: "Qwen4", running: true, ready: true }] });
   store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.com" }] });
   store.set("usage", { data: { ok: true, account: { usage: { prompt: 1, completion: 2, requests: 1 }, days: [] } } });
   const actions = new Proxy({}, { get: () => async () => ({}) });
-  const viewer = { member: true, admin: false, roles: ["member"], caps: ["tab.overview"] };
+  const viewer = { member: true, admin: false, roles: ["member"], menus: ["menu.overview"] };
   const text = JSON.stringify(render(tabs.ALL_TABS.overview.render({ t: (key) => key, store, actions, viewer, host: "spark" })));
-  assert.ok(text.includes("tokensMine"), "the token card only needs the overview tab");
-  assert.ok(!text.includes("writeToAgent"), "no write button without action.agents.write");
-  assert.ok(!text.includes("songshu"), "no site cards without card.sites");
+  assert.ok(!text.includes("tokensMine"), "the token card lives on the AI Agent menu now");
+  assert.ok(!text.includes("writeToAgent"), "no write button without menu.aiagent");
+  const agentText = JSON.stringify(render(tabs.ALL_TABS.aiagent.render({ t: (key) => key, store, actions, viewer, host: "spark" })));
+  assert.ok(!agentText.includes("writeToAgent"), "the picker only appears on the AI Agent menu the viewer holds");
+  assert.ok(agentText.includes("tokensMine"), "the AI Agent menu still shows the bill for menu.overview holders");
   store.reset();
 });
 
@@ -866,7 +879,7 @@ test("capabilities decide, and the role table is only the fallback", async () =>
  * poll that every two seconds — an audit-log line per tick for a page the member
  * cannot see.
  */
-test("a member without the metrics capability never asks for the dashboard", async () => {
+test("a member without menu.overview never asks for the machine data", async () => {
   const calls = [];
   const realFetch = globalThis.fetch;
   const realWindow = globalThis.window;
@@ -888,14 +901,15 @@ test("a member without the metrics capability never asks for the dashboard", asy
     const { store } = mod.__internals;
     store.reset();
     store.set("gateway", { data: { ok: true, mode: "member" } });
-    store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, capabilities: ["tab.overview"] } });
+    store.set("auth", { session: { ok: true, session: { username: "a", role: "member" }, menus: [] } });
     const { ctx, registered } = fakeCtx();
     mod.apply(ctx);
     const page = registered.find((entry) => entry.options.id === "spark-dash-panel");
     render(page.component({ t: (key) => key }));
     const urls = calls.join("\n");
-    assert.ok(!urls.includes("/spark-dash/api/dashboard"), `no dashboard request without the capability; got:\n${urls}`);
-    assert.ok(urls.includes("/spark-dash/api/status"), "the rest of the page still loads");
+    assert.ok(!urls.includes("/spark-dash/api/dashboard"), `no dashboard request without the menu; got:\n${urls}`);
+    assert.ok(!urls.includes("/spark-dash/api/status"), "not even the machine status: no menu, no request");
+    assert.ok(urls.includes("/spark-dash/api/projects"), "the rail's project list still loads");
     store.reset();
   } finally {
     globalThis.fetch = realFetch;
@@ -953,26 +967,34 @@ test("cards follow the unified header/body/footer hierarchy and hover states", a
   store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.cn" }] });
   store.set("usage", { data: { ok: true, account: { usage: { prompt: 10, completion: 20, requests: 2 }, days: [] } } });
   const actions = new Proxy({}, { get: () => async () => ({}) });
-  const overviewTree = JSON.stringify(
-    render(tabs.ALL_TABS.overview.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
+  const agentTree = JSON.stringify(
+    render(
+      tabs.ALL_TABS.aiagent.render({
+        t: (key) => key,
+        store,
+        actions,
+        viewer: { member: true, admin: false, roles: ["member"], menus: ["menu.aiagent"] },
+        host: "spark",
+      })
+    )
   );
-  assert.ok(overviewTree.includes("Qwen4-35B") && overviewTree.includes("runningNow"), "agent card keeps title and status badge");
-  assert.ok(!overviewTree.includes('"borderColor":"var(--dsw-alias-brand-primary)"'), "agent card shares the standard neutral card border");
+  assert.ok(agentTree.includes("Qwen4-35B") && agentTree.includes("runningNow"), "agent card keeps title and status badge");
+  assert.ok(!agentTree.includes('"borderColor":"var(--dsw-alias-brand-primary)"'), "agent card shares the standard neutral card border");
   store.reset();
 });
 
 /**
  * REQ-015 / REQ-023: Todos and Projects tab placement, member-preview isolation, and sidebar/tab badge counts.
  */
-test("todos tab sits after overview, hides team-all in member view, and drives the sidebar badge", async () => {
+test("todos is the first menu, shows the domain-filtered team list, and drives the sidebar badge", async () => {
   const definition = await loadClient();
   const mod = definition.factory((name) => (name === "react" ? React : undefined));
   const { store, tabs } = mod.__internals;
 
   assert.deepEqual(
     tabs.TABS.map((entry) => entry.id),
-    ["overview", "todos", "projects", "users", "models", "services", "agents", "bench"],
-    "todos, projects and users tabs sit immediately after overview"
+    ["todos", "overview", "aiagent", "models", "users"],
+    "0.50.0: 待办 is the first menu; projects are appended per session"
   );
 
   store.reset();
@@ -1013,7 +1035,7 @@ test("todos tab sits after overview, hides team-all in member view, and drives t
   const memberPreviewTree = JSON.stringify(
     render(tabs.ALL_TABS.todos.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
   );
-  assert.ok(!memberPreviewTree.includes("todoScopeAll"), "member / member-preview hides team-all view");
+  assert.ok(memberPreviewTree.includes("todoScopeAll"), "0.50.0: every account may list the team, filtered by its data domains");
   assert.ok(memberPreviewTree.includes("todoScopeMine (3)"), "member still sees assigned-to-me count");
 
   // Sidebar trigger displays the open todo badge when no update notice is active
@@ -1263,14 +1285,14 @@ test("REQ-023 projects tab renders unified cards & inbox, and AI todo preview re
     summary: { username: "alice", myOpenCount: 0, myOverdueCount: 0, adminPendingInboxCount: 3 },
   });
 
-  const projText = JSON.stringify(render(tabs.ALL_TABS.projects.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], caps: ["tab.projects"] }, host: "spark" })));
+  const projText = JSON.stringify(render(tabs.projectBody({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], menus: [], projects: [1] }, host: "spark" }, 1)));
   assert.ok(projText.includes("三只松鼠 · 合肥"), "renders project card");
   assert.ok(projText.includes("projectOpenSite"), "renders direct site link when url present");
   assert.ok(projText.includes("projectSubmitReq") && projText.includes("projectSubmitBug"), "renders submit requirement & report bug buttons");
   assert.ok(projText.includes("导出按钮无响应") && projText.includes("screen.png"), "renders project inbox items & attachments");
   assert.ok(projText.includes("projectTodoStageReady") && projText.includes("projectTodoStageWaiting"), "distinguishes ready vs waiting-feedback linked todos");
 
-  const todoText = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], caps: ["tab.todos"] }, host: "spark" })));
+  const todoText = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], menus: [], projects: [] }, host: "spark" })));
   assert.ok(todoText.includes("todoDraftSelectProject"), "AI preview prompts mandatory project choice");
   assert.ok(todoText.includes("todoDraftProjectRequired"), "undecided project shows warning prompt");
   assert.ok(todoText.includes("todoProjectUnlinkedOffice"), "offers explicit general office task option");
@@ -1289,22 +1311,21 @@ test("REQ-024 users tab is admin-only, hidden in member preview, and account pag
   const { permits, tabs, store } = mod.__internals;
   const actions = new Proxy({}, { get: () => async () => ({}) });
 
-  assert.equal(permits({ roles: ["member", "admin"], caps: ["*"] }, "tab.users"), true, "admin sees Users tab");
-  assert.equal(permits({ roles: ["member", "admin"] }, "tab.users"), true, "admin role fallback sees Users tab");
-  assert.equal(permits({ roles: ["member"], caps: ["tab.overview", "tab.todos", "tab.projects", "tab.agents"] }, "tab.users"), false, "member never sees Users tab");
-  assert.equal(permits({ roles: ["member"], caps: null }, "tab.users"), false, "member-preview mode hides Users tab");
+  assert.equal(permits({ roles: ["member", "admin"], admin: true }, "menu.users"), true, "admin sees Users tab");
+  assert.equal(permits({ roles: ["member"], admin: false, menus: ["menu.overview"] }, "menu.users"), false, "member never sees Users tab");
+  assert.equal(permits({ roles: ["member"], admin: false, menus: null }, "menu.users"), false, "member-preview mode hides Users tab");
 
   store.reset();
   store.set("auth", { session: { ok: true, session: { username: "yxc168", role: "admin" } } });
   store.set("usage", { data: { ok: true, account: { usage: { prompt: 10, completion: 20, requests: 1 } } } });
   store.set("accounts", {
     rows: [
-      { username: "pending1", role: "member", status: "pending", capabilities: ["tab.overview"], projects: [] },
-      { username: "alice", role: "member", status: "active", note: "A5仓长", capabilities: ["tab.overview", "tab.todos"], projects: [1], usage: { prompt: 5, completion: 5, requests: 1 } },
+      { username: "pending1", role: "member", status: "pending", menus: [], projects: [] },
+      { username: "alice", role: "member", status: "active", note: "A5仓长", menus: ["menu.overview"], projects: [1], usage: { prompt: 5, completion: 5, requests: 1 } },
     ],
     sessions: [],
   });
-  store.set("caps", { catalog: ["tab.overview", "tab.todos", "tab.projects", "tab.agents", "action.agents.write", "view.overview.metrics", "todos.view_all"] });
+  store.set("menus", { catalog: ["menu.overview", "menu.aiagent", "menu.models"] });
   store.set("projects", {
     orgs: [{ id: 1, name: "仓际云仓" }],
     rows: [
@@ -1319,7 +1340,7 @@ test("REQ-024 users tab is admin-only, hidden in member preview, and account pag
   // Admin renders Users workbench across all 3 sections (People, Groups, System)
   const adminCtx = { t: (k) => k, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
   const peopleText = JSON.stringify(render(mod.__internals.UsersBody({ ctx: adminCtx, initialSection: "people" })));
-  for (const expected of ["pending1", "alice", "A5仓长", "松鼠合肥", "usersColProjects", "usersColCaps", "usersAddChip", "usersMoreActions"]) {
+  for (const expected of ["pending1", "alice", "A5仓长", "松鼠合肥", "usersColProjects", "usersColMenus", "usersAddChip", "usersMoreActions"]) {
     assert.ok(peopleText.includes(expected), `Users people workbench renders ${expected}`);
   }
   const sysText = JSON.stringify(render(mod.__internals.UsersBody({ ctx: adminCtx, initialSection: "system" })));
@@ -1329,15 +1350,15 @@ test("REQ-024 users tab is admin-only, hidden in member preview, and account pag
 
   // 0.49.0: pure filter logic behind the table toolbar & the status toggle
   const rows = [
-    { username: "pending1", role: "member", status: "pending", projects: [], capabilities: [] },
-    { username: "alice", role: "member", status: "active", note: "A5仓长", projects: [1], capabilities: ["tab.overview", "tab.todos"] },
-    { username: "bob", role: "member", status: "disabled", note: "财务", projects: [], capabilities: ["tab.overview"] },
+    { username: "pending1", role: "member", status: "pending", projects: [], menus: [] },
+    { username: "alice", role: "member", status: "active", note: "A5仓长", projects: [1], menus: ["menu.overview"] },
+    { username: "bob", role: "member", status: "disabled", note: "财务", projects: [], menus: ["menu.aiagent"] },
   ];
   assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "all" }, search: "" }).map((r) => r.username), ["alice", "bob"]);
   assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "disabled" }, search: "" }).map((r) => r.username), ["bob"]);
   assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "project", id: 1 }, search: "" }).map((r) => r.username), ["alice"]);
   assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "active" }, search: "" }).map((r) => r.username), ["alice"]);
-  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "cap", id: "tab.todos" }, search: "" }).map((r) => r.username), ["alice"]);
+  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "menu", id: "menu.overview" }, search: "" }).map((r) => r.username), ["alice"]);
   assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "all" }, search: "仓长" }).map((r) => r.username), ["alice"]);
 
   // Account page file is genuinely slimmed down (< 300 lines vs old 816 lines)

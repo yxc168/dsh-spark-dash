@@ -3,7 +3,8 @@ import { permits } from './permissions.js';
 import { C, Field, PasswordField, S, ensurePanelCss, kvRows } from './ui.js';
 import { store, useSlice } from './state.js';
 import { actions, setTranslator } from './actions.js';
-import { ALL_TABS, TABS } from './tabs/index.js';
+import { ALL_TABS, TABS, projectBody } from './tabs/index.js';
+import { tabEntryFor, canOpenTab, projectMenusFor } from './rail.js';
 
 export function AccountChip({ auth, t, onOpen }) {
   const signedIn = Boolean(auth?.ok);
@@ -47,6 +48,7 @@ export function SparkButton(props) {
   // collapsed rail. Update notice and todo badge coexist side by side.
   const [needsUpdate, setNeedsUpdate] = useState(null);
   const todosSlice = useSlice('todos');
+  const projectsSlice = useSlice('projects');
   const seenIdsRef = useRef(null);
   const seenTransferIdsRef = useRef(null);
   const seenDoneCreatedIdsRef = useRef(null);
@@ -409,7 +411,7 @@ export function SparkButton(props) {
       : null,
     adminPendingInbox > 0
       ? h('button', {
-          type: 'button', className: 'sd-btn', onClick: () => openPanel('projects'),
+          type: 'button', className: 'sd-btn', onClick: () => openPanel((projectsSlice.rows ?? []).length ? `project:${Number(projectsSlice.rows[0].id)}` : 'todos'),
           style: { width: '100%', boxSizing: 'border-box', border: 'none', borderTop: `1px solid ${C.line}`, background: 'transparent', color: C.dim, font: 'inherit', fontSize: 11, padding: '5px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' },
         }, h('span', null, t('sidebarPendingInbox')), h('span', { className: 'sd-num', style: S.pill(C.warn) }, String(adminPendingInbox)))
       : null
@@ -432,6 +434,7 @@ export function SparkPage(props) {
   const deploy = useSlice('deploy');
   const feedback = useSlice('feedback');
   const todos = useSlice('todos');
+  const projectsSlice = useSlice('projects');
 
   // One object answers "what is this viewer"; the permission table consumes it.
   // The gateway's capability list wins when it is there (REQ-003): the client is
@@ -442,18 +445,19 @@ export function SparkPage(props) {
   // still run as the owner, so the numbers stay real.
   const previewMember = gw?.mode !== 'member' && ui.preview === 'member';
   const memberView = gw?.mode === 'member' || previewMember;
-  const capabilities = auth.session?.capabilities;
+  const sessionMenus = auth.session?.menus;
   const viewer = {
     member: memberView,
     admin: gw?.mode !== 'member' && !previewMember,
     roles: memberView ? ['member'] : ['member', 'admin'],
-    // A preview must fall back to the role table; the owner's group capabilities
-    // would hand back every admin permission and defeat the point.
-    caps: previewMember ? null : Array.isArray(capabilities) ? capabilities : null,
+    // A preview must fall back to the role table; the owner's real menus would
+    // hand back every admin permission and defeat the point.
+    menus: previewMember ? null : Array.isArray(sessionMenus) ? sessionMenus : null,
+    projects: previewMember ? [] : Array.isArray(auth.session?.projects) ? auth.session.projects : [],
   };
-  // The dashboard is the one read a group can be denied; a member who was denied
-  // it must not poll a 403 every two seconds.
-  const canMetrics = permits(viewer, 'view.overview.metrics');
+  // The dashboard is the one read a menu can withhold; without it the panel must
+  // not poll a 403 every two seconds.
+  const canMetrics = permits(viewer, 'menu.overview');
   const tab = ui.tab;
   const setTab = (id) => actions.openTab(id);
   const host = status.row?.host?.alias ?? ui.hostChoice ?? undefined;
@@ -467,8 +471,7 @@ export function SparkPage(props) {
   const checkPlugin = actions.checkPlugin;
   const loadAuth = actions.loadAuth;
   const loadGateway = actions.loadGateway;
-  const loadUsage = actions.loadUsage;
-  const loadSites = actions.loadSites;
+  const loadUsage = actions.loadUsage, loadSites = actions.loadSites;
   const loadTodoSummary = actions.loadTodoSummary;
   const loadAll = actions.loadAll;
 
@@ -491,7 +494,7 @@ export function SparkPage(props) {
     // The company sites are one list on the gateway (REQ-005): read it with the
     // rest of the page so the cards are there before anyone clicks a tab.
     void loadSites();
-    if (permits(viewer, 'tab.todos')) void loadTodoSummary();
+    void loadTodoSummary();
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false);
     };
@@ -524,9 +527,10 @@ export function SparkPage(props) {
   // previous visit's data. This is the only place a tab is entered.
   useEffect(() => {
     if (!open) return;
-    const entry = ALL_TABS[tab];
+    const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : 'todos';
+    const entry = tabEntryFor(id, t);
     if (entry?.enter) void entry.enter(ctx);
-  }, [open, tab]);
+  }, [open, tab, viewer.menus, viewer.projects]);
 
   // Poll a running switch until it settles, then refresh what it changed.
   useEffect(() => {
@@ -725,12 +729,21 @@ export function SparkPage(props) {
       )
     : null;
 
-  const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
-  const body = locked ? upgradeGate : needsAuth ? authGate : (TAB_BODIES[tab] ?? TAB_BODIES.overview)(ctx);
+  const projectMenus = gw?.mode === 'unpaired' ? [] : projectMenusFor(viewer, projectsSlice.rows, t);
 
-  // A tab is offered only when the permission table says so, and an unpaired
-  // machine (no gateway) has exactly one: the overview.
-  const railTabs = TABS.filter((entry) => gw?.mode === 'unpaired' ? entry.id === 'overview' : permits(viewer, entry.needs));
+  const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
+  const entryFor = (id) => tabEntryFor(id, t);
+
+  const railTabs = [
+    ...TABS.filter((entry) => (gw?.mode === 'unpaired' ? entry.id === 'overview' : permits(viewer, entry.needs))),
+    ...projectMenus.filter((entry) => permits(viewer, entry.needs)),
+  ];
+
+  // A hand-edited tab id must never render an admin menu: fall back to 待办.
+  const allowedTabs = new Set(railTabs.map((entry) => entry.id));
+  const activeTab = allowedTabs.has(tab) ? tab : 'todos';
+  const activeEntry = entryFor(activeTab);
+  const body = locked ? upgradeGate : needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
 
   return h(
     'div',
@@ -838,7 +851,8 @@ export function SparkPage(props) {
           : railTabs
         ).map(({ id }) => {
           const openTodos = id === 'todos' ? Number(todos.summary?.myBadgeCount ?? ((todos.summary?.myOpenCount ?? 0) + (todos.summary?.incomingTransferCount ?? 0))) : 0;
-          const pendingInbox = id === 'projects' && !viewer.member && viewer.admin ? Number(todos.summary?.adminPendingInboxCount ?? 0) : 0;
+          const projRow = id.startsWith('project:') ? (projectsSlice.rows ?? []).find((item) => `project:${Number(item.id)}` === id) : null;
+          const pendingInbox = projRow ? Number(projRow.pendingRequirements ?? 0) + Number(projRow.pendingBugs ?? 0) : 0;
           const badgeCount = id === 'todos' ? openTodos : pendingInbox;
           const overdueTodos = id === 'todos' ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
           return h(
@@ -847,12 +861,12 @@ export function SparkPage(props) {
               key: id,
               type: 'button',
               className: 'sd-tab',
-              style: { ...S.tab(tab === id), display: 'inline-flex', alignItems: 'center', gap: 5 },
+              style: { ...S.tab(activeTab === id), display: 'inline-flex', alignItems: 'center', gap: 5 },
               onClick: () => setTab(id),
             },
-            ALL_TABS[id].label(t),
+            (entryFor(id)?.label ?? (() => id))(t),
             badgeCount > 0
-              ? h('span', { className: 'sd-num', style: { ...S.pill(overdueTodos > 0 ? C.bad : id === 'projects' ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: '15px', padding: '0 5px' } }, badgeCount > 99 ? '99+' : String(badgeCount))
+              ? h('span', { className: 'sd-num', style: { ...S.pill(overdueTodos > 0 ? C.bad : id.startsWith('project:') ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: '15px', padding: '0 5px' } }, badgeCount > 99 ? '99+' : String(badgeCount))
               : null
           );
         })

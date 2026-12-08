@@ -1,6 +1,7 @@
 /**
- * Overview: this account's tokens, the machine, the live dashboard, and what the
- * local agents currently point at.
+ * Spark overview (0.50.0): the machine, the live dashboard, the engines, the
+ * endpoint, what the local agents point at, and the 128K benchmark section.
+ * The personal token card moved to the AI Agent menu.
  *
  * A member's home is three things — their own bill, the Write-to-agents picker,
  * and the company sites (REQ-004: three pages became two). The machine details
@@ -10,7 +11,7 @@ import { bigNumber, h, useState } from '../core.js';
 import { C, Card, CardGrid, DashboardPanel, S, kvRows, sectionEl } from '../ui.js';
 import { permits } from '../permissions.js';
 import { useSlice } from '../state.js';
-import { AgentPick } from './agents.js';
+import { BENCH } from './bench.js';
 
 const dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
 
@@ -82,20 +83,17 @@ function OverviewBody({ ctx }) {
   const section = sectionEl;
   const kv = kvRows;
 
-  const mine = h(TokenCard, { t, usage });
-
-  // Card-level permissions (REQ-003): a group without `action.agents.write` gets
-  // no picker, one without `card.sites` gets no site cards.
-  const writeAgents = permits(viewer, 'action.agents.write');
-  const seeMetrics = permits(viewer, 'view.overview.metrics');
+  // 0.50.0: the token card lives on the AI Agent menu; the benchmark moved in
+  // here as a section, so one menu carries the whole machine picture.
+  const seeMetrics = permits(viewer, 'menu.overview');
+  const bench = h('div', { style: { marginTop: 10 } }, BENCH.render(ctx));
 
   if (viewer.member) {
     return h(
       'div',
       null,
-      section(t('tokensMine'), h(CardGrid, null, mine)),
       seeMetrics ? section(t('metrics'), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
-      writeAgents ? section(t('agentsPick'), h(AgentPick, { ctx })) : null
+      bench
     );
   }
 
@@ -105,7 +103,6 @@ function OverviewBody({ ctx }) {
   return h(
     'div',
     null,
-    section(t('tokensMine'), h(CardGrid, null, mine)),
     section(
       t('host'),
       h(
@@ -176,13 +173,14 @@ function OverviewBody({ ctx }) {
               })
             )
           )
-    )
+    ),
+    bench
   );
 }
 
 export const OVERVIEW = {
   id: 'overview',
-  needs: 'tab.overview',
+  needs: 'menu.overview',
   label: (t) => t('tabOverview'),
   /**
    * The dashboard is live data: re-read it whenever the tab is opened — but only
@@ -190,7 +188,7 @@ export const OVERVIEW = {
    * gateway would refuse it, and a refused read every 2 s is noise in the audit.
    */
   enter: (ctx) => {
-    if (permits(ctx.viewer, 'view.overview.metrics')) ctx.actions.loadDashboard();
+    if (permits(ctx.viewer, 'menu.overview')) ctx.actions.loadDashboard();
   },
   render: (ctx) => h(OverviewBody, { ctx }),
 };

@@ -1,24 +1,28 @@
 /**
- * The tab registry. One line per tab, and the rail is derived from it — a tab
- * cannot exist without declaring what it needs, and the permission table answers
- * that question in one place.
+ * The tab (menu) registry, 0.50.0: one menu is one permission.
+ *
+ * `needs` is a menu id (`menu.overview` / `menu.aiagent` / `menu.models`), a
+ * project menu (`project:<id>`, materialised per session), `menu.users` for the
+ * admin governance page, or `null` for a global function. 待办 is global and
+ * always first: everyone has it, and its DATA is narrowed by the menus the
+ * account holds (see gateway/domains.py).
+ *
+ * Modules that used to be tabs but are now sections -- agents, services, bench,
+ * the project list -- keep their code as building blocks and are composed into
+ * the menus above instead of getting a rail entry.
  */
 import { ACCOUNT } from './account.js';
-import { AGENTS } from './agents.js';
-import { BENCH } from './bench.js';
+import { AIAGENT } from './aiagent.js';
 import { MODELS } from './models.js';
 import { OVERVIEW } from './overview.js';
-import { PROJECTS } from './projects.js';
-import { SERVICES } from './services.js';
 import { TODOS } from './todos.js';
 import { USERS } from './users.js';
+import { projectBody } from './projects.js';
 
-/**
- * The rail, in order. `accounts` is reached from the account chip instead.
- * Sites are unified into `PROJECTS` (REQ-023), and admin people governance
- * lives in `USERS` (REQ-024, admin-only).
- */
-export const TABS = [OVERVIEW, TODOS, PROJECTS, USERS, MODELS, SERVICES, AGENTS, BENCH];
+/** The rail, in order. Project menus are appended per session by the panel. */
+export const TABS = [TODOS, OVERVIEW, AIAGENT, MODELS, USERS];
 
-/** Every addressable tab, including the one that has no rail entry. */
+/** Every addressable static tab, including the one that has no rail entry. */
 export const ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
+
+export { projectBody };

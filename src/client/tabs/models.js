@@ -6,6 +6,7 @@
 import { h } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
+import { SERVICES } from './services.js';
 
 function ModelsBody({ ctx }) {
   const { t, actions } = ctx;
@@ -215,9 +216,14 @@ function ModelsBody({ ctx }) {
 
 export const MODELS = {
   id: 'models',
-  needs: 'tab.models',
+  needs: 'menu.models',
   label: (t) => t('tabModels'),
   /** The list is live: re-read it on entry instead of showing the last visit. */
-  enter: (ctx) => ctx.actions.loadModels(),
-  render: (ctx) => h(ModelsBody, { ctx }),
+  enter: (ctx) => {
+    void ctx.actions.loadModels();
+    void ctx.actions.loadServices();
+  },
+  // 0.50.0: large and small models are one menu; the small-model list (formerly
+  // the services tab) is appended below the recipes.
+  render: (ctx) => h('div', null, h(ModelsBody, { ctx }), h('div', { style: { marginTop: 14 } }, SERVICES.render(ctx))),
 };
