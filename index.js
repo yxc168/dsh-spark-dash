@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
+import { registerTeamTools } from "./lib/teamTools.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
 import { probeCapabilities, probeChatEndpoint } from "./lib/manage.js";
 import { autoUpdateOnBoot } from "./lib/update-channel.js";
@@ -646,6 +647,9 @@ export function apply(ctx, config = {}) {
       };
     },
   });
+
+  // ── team collaboration tools (REQ-016) ────────────────────────────────────
+  registerTeamTools(ctx);
 
   // ── management page routes ────────────────────────────────────────────────
   // The page is a Client plugin: it renders in the browser and asks these routes

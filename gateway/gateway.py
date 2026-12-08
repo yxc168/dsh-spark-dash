@@ -737,12 +737,26 @@ def user_public(name: str, row: dict) -> dict:
         "username": name,
         "role": row.get("role", "member"),
         "status": row.get("status", "active"),
+        "note": str(row.get("note") or ""),
         "createdAt": row.get("createdAt"),
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
         "groups": groups_of(name),
         "capabilities": capabilities_for(name, row),
     }
+
+
+def set_account_note(username: str, note: str) -> tuple[int, dict]:
+    """Set or clear an account's role/alias note (REQ-016), audited."""
+    target = str(username or "").strip()
+    users = load_users()
+    if target not in users:
+        return 404, {"ok": False, "error": "unknown account"}
+    clean = str(note or "").strip()[:80]
+    users[target]["note"] = clean
+    save_users(users)
+    audit({"kind": "admin", "op": "account-note", "account": target, "note": clean})
+    return 200, {"ok": True, "username": target, "note": clean}
 
 
 def issue_session(username: str, device_id: str) -> dict:
@@ -931,10 +945,48 @@ def _todos_conn() -> sqlite3.Connection:
     return conn
 
 
+WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
+WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def today_info(ts: float | None = None) -> dict:
+    """Current date and weekday in the owner's timezone (default Asia/Shanghai)
+    so AI tools never miscalculate 'tomorrow' or 'next Friday'."""
+    moment = time.time() if ts is None else ts
+    dt = datetime.fromtimestamp(moment, DAY_TZ) if DAY_TZ is not None else datetime.fromtimestamp(moment)
+    wd = dt.weekday()
+    return {
+        "today": dt.strftime("%Y-%m-%d"),
+        "weekday": WEEKDAYS_ZH[wd],
+        "weekdayEn": WEEKDAYS_EN[wd],
+        "timezone": os.environ.get("SPARK_DASH_TZ", "Asia/Shanghai"),
+    }
+
+
 def active_members() -> list[str]:
     """Approved, active account usernames only — never hashes or tokens."""
     users = load_users()
     return sorted(name for name, row in users.items() if isinstance(row, dict) and row.get("status") == "active")
+
+
+def active_member_directory() -> list[dict]:
+    """Approved, active accounts with optional role/alias note (REQ-016).
+    Never exposes password salts, hashes, tokens or devices."""
+    users = load_users()
+    return [
+        {"username": name, "note": str(row.get("note") or "")}
+        for name, row in sorted(users.items())
+        if isinstance(row, dict) and row.get("status") == "active"
+    ]
+
+
+def op_members() -> dict:
+    return {
+        "ok": True,
+        "members": active_members(),
+        "directory": active_member_directory(),
+        **today_info(),
+    }
 
 
 def _validate_due_date(raw) -> tuple[str | None, str | None]:
@@ -1062,6 +1114,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             clauses.append("status != 'done'")
         elif status_filter == "done":
             clauses.append("status = 'done'")
+        assignee_filter = str(body.get("assignee") or "").strip()
+        if assignee_filter:
+            clauses.append("assignee = ?")
+            params.append(assignee_filter)
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with TODOS_LOCK:
             conn = _todos_conn()
@@ -1069,6 +1125,12 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 rows = [dict(r) for r in conn.execute(f"SELECT * FROM todos {where}", params).fetchall()]
             finally:
                 conn.close()
+        keyword = str(body.get("keyword") or "").strip().lower()
+        if keyword:
+            rows = [
+                r for r in rows
+                if keyword in str(r.get("title") or "").lower() or keyword in str(r.get("description") or "").lower()
+            ]
         rows.sort(key=lambda r: _todo_sort_key(r, today))
         items = [_todo_public(r, actor, can_view_all, today) for r in rows]
         summary = todo_summary(actor, user)
@@ -1094,6 +1156,19 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         due_date, due_err = _validate_due_date(body.get("due_date"))
         if due_err:
             return 400, {"ok": False, "error": due_err}
+        if body.get("dryRun") is True:
+            return 200, {
+                "ok": True,
+                "dryRun": True,
+                "preview": {
+                    "title": title,
+                    "description": description,
+                    "creator": actor,
+                    "assignee": assignee,
+                    "priority": priority,
+                    "due_date": due_date,
+                },
+            }
         now = int(time.time())
         with TODOS_LOCK:
             conn = _todos_conn()
@@ -1437,7 +1512,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not has_capability(actor[0], actor[1], "tab.todos"):
                         audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.todos"})
                         return self._send(403, {"ok": False, "error": "this account has no tab.todos"})
-                    return self._send(200, {"ok": True, "members": active_members()})
+                    return self._send(200, op_members())
                 if op == "todos":
                     actor = self._todo_actor()
                     if not actor:
@@ -1658,6 +1733,9 @@ class Handler(BaseHTTPRequestHandler):
                 save_users(users)
                 audit({"kind": "admin", "op": "create-admin", "account": name})
                 return self._send(200, {"ok": True, "username": name})
+            if action == "set-note":
+                code, payload = set_account_note(target, str(body.get("note") or ""))
+                return self._send(code, payload)
             if action == "delete":
                 if target in users:
                     users.pop(target)

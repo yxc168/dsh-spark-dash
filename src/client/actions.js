@@ -287,6 +287,7 @@ export const actions = {
     store.set('todos', {
       rows: [],
       members: [],
+      directory: [],
       summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     });
     await actions.loadAuth();
@@ -558,7 +559,12 @@ export const actions = {
   async loadMembers() {
     try {
       const res = await api('/spark-dash/api/members');
-      if (res?.ok) store.set('todos', { members: res.members ?? [] });
+      if (res?.ok) {
+        const directory = Array.isArray(res.directory)
+          ? res.directory
+          : (res.members ?? []).map((name) => ({ username: name, note: '' }));
+        store.set('todos', { members: res.members ?? directory.map((d) => d.username), directory });
+      }
     } catch {
       /* directory falls back to existing list */
     }

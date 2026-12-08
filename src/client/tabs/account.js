@@ -3,7 +3,7 @@
  * owner, the same plus pending approvals, the account list, signed-in devices,
  * the feedback inbox and creating another admin.
  */
-import { bigNumber, h } from '../core.js';
+import { bigNumber, h, useState } from '../core.js';
 import { C, Card, Field, PasswordField, S, sectionEl } from '../ui.js';
 import { useSlice } from '../state.js';
 
@@ -243,6 +243,7 @@ function AdminAccountBody({ ctx }) {
   const accounts = useSlice('accounts');
   const feedback = useSlice('feedback');
   const groups = useSlice('groups');
+  const [noteEdit, setNoteEdit] = useState(null);
   const section = sectionEl;
   const pending = (accounts.rows ?? []).filter((row) => row.status === 'pending');
 
@@ -289,18 +290,75 @@ function AdminAccountBody({ ctx }) {
         h(
           'thead',
           null,
-          h('tr', null, [t('username'), t('role'), t('groups'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
+          h('tr', null, [t('username'), t('accountNote'), t('role'), t('groups'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
         ),
         h(
           'tbody',
           null,
           (accounts.rows ?? [])
             .filter((row) => row.status !== 'pending')
-            .map((row) =>
-              h(
+            .map((row) => {
+              const editingThis = noteEdit && noteEdit.username === row.username;
+              return h(
                 'tr',
                 { key: row.username },
                 h('td', { style: S.td }, h('span', { style: S.mono }, row.username)),
+                h(
+                  'td',
+                  { style: S.td },
+                  editingThis
+                    ? h(
+                        'div',
+                        { style: { display: 'flex', gap: 4, alignItems: 'center' } },
+                        h('input', {
+                          type: 'text',
+                          className: 'sd-input',
+                          value: noteEdit.value,
+                          placeholder: t('accountNotePlaceholder'),
+                          onChange: (event) => setNoteEdit({ username: row.username, value: event.target.value }),
+                          style: { ...S.input, padding: '2px 6px', fontSize: 11.5, minWidth: 110, width: 140 },
+                        }),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'sd-btn sd-btn-primary',
+                            style: { ...S.primary, padding: '2px 8px', fontSize: 11 },
+                            onClick: async () => {
+                              const nextNote = noteEdit.value;
+                              setNoteEdit(null);
+                              await actions.accountAct('accounts', { action: 'set-note', username: row.username, note: nextNote });
+                            },
+                          },
+                          t('accountNoteSave')
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'sd-btn',
+                            style: { ...S.btn, padding: '2px 6px', fontSize: 11 },
+                            onClick: () => setNoteEdit(null),
+                          },
+                          t('cancel')
+                        )
+                      )
+                    : h(
+                        'div',
+                        { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                        h('span', { style: row.note ? { fontSize: 12, color: C.text } : S.dim }, row.note || '—'),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'sd-btn',
+                            style: { ...S.btn, padding: '1px 6px', fontSize: 11 },
+                            onClick: () => setNoteEdit({ username: row.username, value: row.note ?? '' }),
+                          },
+                          t('siteEdit')
+                        )
+                      )
+                ),
                 h('td', { style: S.td }, h('span', { style: S.dim }, row.role)),
                 h(
                   'td',
@@ -349,8 +407,8 @@ function AdminAccountBody({ ctx }) {
                         t('deleteAccount')
                       )
                 )
-              )
-            )
+              );
+            })
         )
       )
     ),

@@ -656,6 +656,7 @@ test("every tab renders from store data with clean values", async () => {
   }
   assert.ok(texts.overview.includes("qwen3.8-flash-next"), "the overview shows the served model");
   assert.ok(texts.todos.includes("核对三只松鼠账单"), "the todos tab lists the task");
+  assert.ok(texts.todos.includes("todoAiHint"), "the todos tab shows the AI natural-language hint");
   assert.ok(texts.todos.includes("todoScopeAll"), "admin sees team-all scope");
   assert.ok(texts.todos.includes("todoOverdue"), "overdue task is flagged");
   assert.ok(texts.models.includes("Qwen4-35B-FP8"), "the models tab lists the recipe");
@@ -670,6 +671,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.overview.includes("sitesAdmin"), "the owner can maintain the cards");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
+  assert.ok(texts.accounts.includes("accountNote"), "the admin account table includes role/alias note column");
   // REQ-003: the owner defines groups and toggles memberships from the row.
   assert.ok(texts.accounts.includes("运维"), "the groups section lists a group");
   assert.ok(texts.accounts.includes("capCardSites"), "a group shows its capability chips");

@@ -35,9 +35,19 @@ function segStyle(active) {
   };
 }
 
+function memberOptions(todos) {
+  const dir = Array.isArray(todos.directory) && todos.directory.length > 0
+    ? todos.directory
+    : (todos.members ?? []).map((name) => ({ username: name, note: '' }));
+  return dir.map((entry) => ({
+    username: entry.username,
+    label: entry.note ? `${entry.username}（${entry.note}）` : entry.username,
+  }));
+}
+
 function TodoComposer({ t, todos, actions }) {
   const form = todos.form;
-  const members = todos.members ?? [];
+  const members = memberOptions(todos);
   const canSubmit = Boolean(String(form.title ?? '').trim()) && Boolean(String(form.assignee ?? '').trim()) && !todos.saving;
 
   return h(
@@ -68,7 +78,7 @@ function TodoComposer({ t, todos, actions }) {
                     value: form.assignee ?? '',
                     onChange: (event) => actions.setTodoForm({ assignee: event.target.value }),
                   },
-                  members.map((name) => h('option', { key: name, value: name }, name))
+                  members.map((m) => h('option', { key: m.username, value: m.username }, m.label))
                 )
           ),
           h(
@@ -255,7 +265,7 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
                 },
                 style: { ...S.btn, width: 'auto', padding: '4px 6px', fontSize: 11.5 },
               },
-              members.map((name) => h('option', { key: name, value: name }, `${t('todoReassign')} → ${name}`))
+              members.map((m) => h('option', { key: m.username, value: m.username }, `${t('todoReassign')} → ${m.label}`))
             )
           : null,
         todo.canEdit
@@ -348,6 +358,7 @@ function TodosBody({ ctx }) {
   return h(
     'div',
     null,
+    h('div', { style: { ...S.dim, fontSize: 12, marginBottom: 8 } }, t('todoAiHint')),
     h(
       'div',
       { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 } },
@@ -413,7 +424,7 @@ function TodosBody({ ctx }) {
                 key: todo.id,
                 todo,
                 t,
-                members: todos.members ?? [],
+                members: memberOptions(todos),
                 saving: Boolean(todos.saving),
                 expanded: expandedId === todo.id,
                 onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),

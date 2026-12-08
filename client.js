@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.35.1";
+  var BUNDLE = "0.36.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -181,6 +181,10 @@
       todoDeleteConfirm: "Confirm delete",
       todoNoMembers: "No active member available.",
       todoBadgeHint: "open todo(s)",
+      todoAiHint: "Tip: You can also assign, check or close todos directly in DeepSeek Harness chat with natural language \u2014 AI previews before saving.",
+      accountNote: "Role / alias",
+      accountNotePlaceholder: "e.g. Warehouse A5 / Lao Wang",
+      accountNoteSave: "Save",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -503,6 +507,10 @@
       todoDeleteConfirm: "\u786E\u8BA4\u5220\u9664",
       todoNoMembers: "\u6682\u65E0\u53EF\u6307\u6D3E\u7684\u5DF2\u6FC0\u6D3B\u6210\u5458\u3002",
       todoBadgeHint: "\u6761\u672A\u5B8C\u6210\u5F85\u529E",
+      todoAiHint: "\u63D0\u793A\uFF1A\u4E5F\u53EF\u4EE5\u76F4\u63A5\u5728 DeepSeek Harness \u5BF9\u8BDD\u4E2D\u7528\u81EA\u7136\u8BED\u8A00\u6D3E\u53D1\u3001\u67E5\u8BE2\u6216\u5B8C\u6210\u5F85\u529E\uFF0CAI \u4F1A\u5148\u5C55\u793A\u9884\u89C8\u786E\u8BA4\u518D\u5199\u5165\u3002",
+      accountNote: "\u5C97\u4F4D / \u522B\u540D",
+      accountNotePlaceholder: "\u5982\uFF1AA5\u4ED3\u957F / \u8001\u6C6A",
+      accountNoteSave: "\u4FDD\u5B58",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1347,6 +1355,7 @@
     todos: {
       rows: [],
       members: [],
+      directory: [],
       summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
       scope: "mine",
       status: "open",
@@ -1671,6 +1680,7 @@
       store.set("todos", {
         rows: [],
         members: [],
+        directory: [],
         summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
       });
       await actions.loadAuth();
@@ -1915,7 +1925,10 @@
     async loadMembers() {
       try {
         const res = await api("/spark-dash/api/members");
-        if (res?.ok) store.set("todos", { members: res.members ?? [] });
+        if (res?.ok) {
+          const directory = Array.isArray(res.directory) ? res.directory : (res.members ?? []).map((name) => ({ username: name, note: "" }));
+          store.set("todos", { members: res.members ?? directory.map((d) => d.username), directory });
+        }
       } catch {
       }
     },
@@ -2372,6 +2385,7 @@
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
     const groups = useSlice("groups");
+    const [noteEdit, setNoteEdit] = useState(null);
     const section = sectionEl;
     const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
     return h(
@@ -2413,16 +2427,71 @@
           h(
             "thead",
             null,
-            h("tr", null, [t("username"), t("role"), t("groups"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
           ),
           h(
             "tbody",
             null,
-            (accounts.rows ?? []).filter((row) => row.status !== "pending").map(
-              (row) => h(
+            (accounts.rows ?? []).filter((row) => row.status !== "pending").map((row) => {
+              const editingThis = noteEdit && noteEdit.username === row.username;
+              return h(
                 "tr",
                 { key: row.username },
                 h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
+                h(
+                  "td",
+                  { style: S.td },
+                  editingThis ? h(
+                    "div",
+                    { style: { display: "flex", gap: 4, alignItems: "center" } },
+                    h("input", {
+                      type: "text",
+                      className: "sd-input",
+                      value: noteEdit.value,
+                      placeholder: t("accountNotePlaceholder"),
+                      onChange: (event) => setNoteEdit({ username: row.username, value: event.target.value }),
+                      style: { ...S.input, padding: "2px 6px", fontSize: 11.5, minWidth: 110, width: 140 }
+                    }),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn sd-btn-primary",
+                        style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
+                        onClick: async () => {
+                          const nextNote = noteEdit.value;
+                          setNoteEdit(null);
+                          await actions2.accountAct("accounts", { action: "set-note", username: row.username, note: nextNote });
+                        }
+                      },
+                      t("accountNoteSave")
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn",
+                        style: { ...S.btn, padding: "2px 6px", fontSize: 11 },
+                        onClick: () => setNoteEdit(null)
+                      },
+                      t("cancel")
+                    )
+                  ) : h(
+                    "div",
+                    { style: { display: "flex", gap: 6, alignItems: "center" } },
+                    h("span", { style: row.note ? { fontSize: 12, color: C.text } : S.dim }, row.note || "\u2014"),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn",
+                        style: { ...S.btn, padding: "1px 6px", fontSize: 11 },
+                        onClick: () => setNoteEdit({ username: row.username, value: row.note ?? "" })
+                      },
+                      t("siteEdit")
+                    )
+                  )
+                ),
                 h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
                 h(
                   "td",
@@ -2465,8 +2534,8 @@
                     t("deleteAccount")
                   )
                 )
-              )
-            )
+              );
+            })
           )
         )
       ),
@@ -3287,9 +3356,16 @@
       ...active ? { borderColor: C.brand, color: C.text, background: C.layer2, fontWeight: 600 } : null
     };
   }
+  function memberOptions(todos) {
+    const dir = Array.isArray(todos.directory) && todos.directory.length > 0 ? todos.directory : (todos.members ?? []).map((name) => ({ username: name, note: "" }));
+    return dir.map((entry) => ({
+      username: entry.username,
+      label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
+    }));
+  }
   function TodoComposer({ t, todos, actions: actions2 }) {
     const form = todos.form;
-    const members = todos.members ?? [];
+    const members = memberOptions(todos);
     const canSubmit = Boolean(String(form.title ?? "").trim()) && Boolean(String(form.assignee ?? "").trim()) && !todos.saving;
     return h(
       Card,
@@ -3317,7 +3393,7 @@
                   value: form.assignee ?? "",
                   onChange: (event) => actions2.setTodoForm({ assignee: event.target.value })
                 },
-                members.map((name) => h("option", { key: name, value: name }, name))
+                members.map((m) => h("option", { key: m.username, value: m.username }, m.label))
               )
             ),
             h(
@@ -3494,7 +3570,7 @@
               },
               style: { ...S.btn, width: "auto", padding: "4px 6px", fontSize: 11.5 }
             },
-            members.map((name) => h("option", { key: name, value: name }, `${t("todoReassign")} \u2192 ${name}`))
+            members.map((m) => h("option", { key: m.username, value: m.username }, `${t("todoReassign")} \u2192 ${m.label}`))
           ) : null,
           todo.canEdit ? h(
             "button",
@@ -3567,6 +3643,7 @@
     return h(
       "div",
       null,
+      h("div", { style: { ...S.dim, fontSize: 12, marginBottom: 8 } }, t("todoAiHint")),
       h(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
@@ -3626,7 +3703,7 @@
             key: todo.id,
             todo,
             t,
-            members: todos.members ?? [],
+            members: memberOptions(todos),
             saving: Boolean(todos.saving),
             expanded: expandedId === todo.id,
             onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),

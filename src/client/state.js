@@ -38,6 +38,7 @@ export const initialState = {
   todos: {
     rows: [],
     members: [],
+    directory: [],
     summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     scope: 'mine',
     status: 'open',
