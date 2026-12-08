@@ -64,7 +64,7 @@ SESSIONS = STATE / "sessions.json"
 MCP_TOKENS = STATE / "mcp_tokens.json"
 MCP_TOKEN_LOCK = threading.Lock()
 MCP_PROTOCOL_VERSION = "2025-03-26"
-MCP_SERVER_VERSION = "0.42.0"
+MCP_SERVER_VERSION = "0.43.0"
 TODO_REPLY_MAX = 8000
 TODO_SUMMARY_MAX = 1000
 TODO_SYNCED_REF_MAX = 120
@@ -580,17 +580,18 @@ def usage_days(row: dict | None, days: int = 7) -> list[dict]:
 CAPABILITIES = (
     "tab.overview",
     "tab.todos",
+    "tab.projects",
     "tab.agents",
     "card.sites",
     "action.agents.write",
     "view.overview.metrics",
     "todos.view_all",
 )
-MEMBER_CAPS = ("tab.overview", "tab.todos", "tab.agents", "card.sites", "action.agents.write")
+MEMBER_CAPS = ("tab.overview", "tab.todos", "tab.projects", "tab.agents", "card.sites", "action.agents.write")
 DEFAULT_GROUPS = {
     "groups": {"member": {"name": "成员", "caps": sorted(MEMBER_CAPS)}},
     "accounts": {},
-    "migrations": ["tab.todos"],
+    "migrations": ["tab.todos", "tab.projects"],
 }
 # The read/collab operations that need more than "signed in". Everything a member
 # can legitimately ask for is covered by the base group; metrics/dashboard are the
@@ -600,7 +601,9 @@ OP_CAPS = {
     "dashboard": "view.overview.metrics",
     "sites": "card.sites",
     "members": "tab.todos",
-    "projects": "tab.todos",
+    "projects": "tab.projects",
+    "projects/items": "tab.projects",
+    "projects/attachments": "tab.projects",
     "todos": "tab.todos",
     "todos/parse": "tab.todos",
 }
@@ -633,10 +636,18 @@ def load_groups() -> dict:
     # One-time migration for REQ-015: add `tab.todos` to the existing base `member`
     # group once so colleagues see the new tab after upgrade, while respecting any
     # later manual edit by the owner.
+    changed = False
     if "tab.todos" not in result["migrations"]:
         if "member" in result["groups"] and "tab.todos" not in result["groups"]["member"]["caps"]:
             result["groups"]["member"]["caps"] = sorted(set(result["groups"]["member"]["caps"]) | {"tab.todos"})
         result["migrations"].append("tab.todos")
+        changed = True
+    if "tab.projects" not in result["migrations"]:
+        if "member" in result["groups"] and "tab.projects" not in result["groups"]["member"]["caps"]:
+            result["groups"]["member"]["caps"] = sorted(set(result["groups"]["member"]["caps"]) | {"tab.projects"})
+        result["migrations"].append("tab.projects")
+        changed = True
+    if changed:
         save_groups(result)
     return result
 
@@ -957,12 +968,21 @@ def _todos_conn() -> sqlite3.Connection:
     )
     conn.execute(
         """
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS projects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             org_id INTEGER NOT NULL,
             name TEXT NOT NULL,
             aliases TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'active',
             created_at INTEGER NOT NULL,
             FOREIGN KEY(org_id) REFERENCES orgs(id)
@@ -1026,7 +1046,43 @@ def _todos_conn() -> sqlite3.Connection:
         )
         """
     )
-    # Idempotent migrations for pre-REQ-017 / pre-REQ-021 / pre-REQ-022 todos.db
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'requirement',
+            title TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending',
+            resolution_note TEXT NOT NULL DEFAULT '',
+            creator TEXT NOT NULL,
+            synced_ref TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_item_attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL,
+            filename TEXT NOT NULL,
+            stored_name TEXT NOT NULL,
+            mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+            size INTEGER NOT NULL DEFAULT 0,
+            uploaded_by TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY(item_id) REFERENCES project_items(id) ON DELETE CASCADE
+        )
+        """
+    )
+    # Idempotent migrations for pre-REQ-017 / pre-REQ-021 / pre-REQ-022 / pre-REQ-023 todos.db
+    proj_cols = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+    if "url" not in proj_cols:
+        conn.execute("ALTER TABLE projects ADD COLUMN url TEXT NOT NULL DEFAULT ''")
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(todos)").fetchall()}
     if "project_id" not in cols:
         conn.execute("ALTER TABLE todos ADD COLUMN project_id INTEGER")
@@ -1060,9 +1116,43 @@ def _todos_conn() -> sqlite3.Connection:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_transfer_to ON todos(transfer_to)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todo_attachments_todo ON todo_attachments(todo_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(username)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_items_proj_status ON project_items(project_id, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_item_att_item ON project_item_attachments(item_id)")
     # Seed default org once when empty
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute("INSERT INTO orgs (name, created_at) VALUES (?, ?)", ("默认组织", int(time.time())))
+        conn.commit()
+    # One-time migration (REQ-023): fold existing sites.json entries into projects.url
+    if SITES.exists() and not conn.execute("SELECT 1 FROM meta WHERE key = 'sites_migrated'").fetchone():
+        default_org = conn.execute("SELECT id FROM orgs ORDER BY id ASC LIMIT 1").fetchone()
+        if default_org:
+            oid = int(default_org["id"])
+            now_mig = int(time.time())
+            raw_sites = _read_json(SITES, [])
+            if isinstance(raw_sites, list):
+                existing_projs = [dict(r) for r in conn.execute("SELECT id, name, url FROM projects").fetchall()]
+                for s in raw_sites:
+                    if not isinstance(s, dict):
+                        continue
+                    sname = str(s.get("name") or "").strip()[:60]
+                    surl = str(s.get("url") or "").strip()[:300]
+                    if not sname or (surl and not re.match(r"^https?://", surl, flags=re.I)):
+                        continue
+                    match_p = next(
+                        (p for p in existing_projs if p["name"].strip().lower() == sname.lower() or (surl and p["url"] == surl)),
+                        None,
+                    )
+                    if match_p:
+                        if surl and not match_p["url"]:
+                            conn.execute("UPDATE projects SET url = ? WHERE id = ?", (surl, int(match_p["id"])))
+                            match_p["url"] = surl
+                    else:
+                        cur = conn.execute(
+                            "INSERT INTO projects (org_id, name, aliases, description, url, status, created_at) VALUES (?, ?, '', '', ?, 'active', ?)",
+                            (oid, sname, surl, now_mig),
+                        )
+                        existing_projs.append({"id": int(cur.lastrowid), "name": sname, "url": surl})
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('sites_migrated', '1')")
         conn.commit()
     return conn
 
@@ -1101,6 +1191,24 @@ def _project_members_map(conn: sqlite3.Connection) -> dict[int, list[dict]]:
     return out
 
 
+def _project_stats_map(conn: sqlite3.Connection) -> dict[int, dict]:
+    stats: dict[int, dict] = {}
+    def _slot(pid: int) -> dict:
+        return stats.setdefault(pid, {"pendingRequirements": 0, "pendingBugs": 0, "linkedTodoCount": 0, "readyTodoCount": 0})
+    for r in conn.execute("SELECT project_id, kind, COUNT(*) AS cnt FROM project_items WHERE status = 'pending' GROUP BY project_id, kind").fetchall():
+        slot = _slot(int(r["project_id"]))
+        if r["kind"] == "bug":
+            slot["pendingBugs"] = int(r["cnt"])
+        else:
+            slot["pendingRequirements"] = int(r["cnt"])
+    for r in conn.execute("SELECT project_id, status, COUNT(*) AS cnt FROM todos WHERE project_id IS NOT NULL GROUP BY project_id, status").fetchall():
+        slot = _slot(int(r["project_id"]))
+        slot["linkedTodoCount"] += int(r["cnt"])
+        if r["status"] == "done":
+            slot["readyTodoCount"] += int(r["cnt"])
+    return stats
+
+
 def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
     """Admin sees all projects; regular members see only projects they belong to."""
     admin = is_admin_user(user)
@@ -1108,10 +1216,11 @@ def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
         conn = _todos_conn()
         try:
             members_map = _project_members_map(conn)
+            stats_map = _project_stats_map(conn)
             if admin:
                 rows = conn.execute(
                     """
-                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.url, p.status, p.created_at
                     FROM projects p
                     JOIN orgs o ON o.id = p.org_id
                     ORDER BY o.id ASC, p.status ASC, p.id ASC
@@ -1120,7 +1229,7 @@ def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
             else:
                 rows = conn.execute(
                     """
-                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.url, p.status, p.created_at
                     FROM projects p
                     JOIN orgs o ON o.id = p.org_id
                     JOIN project_members pm ON pm.project_id = p.id
@@ -1132,6 +1241,7 @@ def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
             result = []
             for r in rows:
                 pid = int(r["id"])
+                st = stats_map.get(pid, {"pendingRequirements": 0, "pendingBugs": 0, "linkedTodoCount": 0, "readyTodoCount": 0})
                 result.append(
                     {
                         "id": pid,
@@ -1140,9 +1250,11 @@ def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
                         "name": r["name"],
                         "aliases": r["aliases"] or "",
                         "description": r["description"] or "",
+                        "url": r["url"] or "",
                         "status": r["status"] or "active",
                         "created_at": int(r["created_at"]),
                         "members": members_map.get(pid, []),
+                        **st,
                     }
                 )
             return result
@@ -1262,16 +1374,18 @@ def projects_admin_public() -> dict:
                 for r in conn.execute("SELECT id, name, created_at FROM orgs ORDER BY id ASC").fetchall()
             ]
             members_map = _project_members_map(conn)
+            stats_map = _project_stats_map(conn)
             projects = []
             for r in conn.execute(
                 """
-                SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.url, p.status, p.created_at
                 FROM projects p
                 JOIN orgs o ON o.id = p.org_id
                 ORDER BY o.id ASC, p.status ASC, p.id ASC
                 """
             ).fetchall():
                 pid = int(r["id"])
+                st = stats_map.get(pid, {"pendingRequirements": 0, "pendingBugs": 0, "linkedTodoCount": 0, "readyTodoCount": 0})
                 projects.append(
                     {
                         "id": pid,
@@ -1280,9 +1394,11 @@ def projects_admin_public() -> dict:
                         "name": r["name"],
                         "aliases": r["aliases"] or "",
                         "description": r["description"] or "",
+                        "url": r["url"] or "",
                         "status": r["status"] or "active",
                         "created_at": int(r["created_at"]),
                         "members": members_map.get(pid, []),
+                        **st,
                     }
                 )
             memberships: dict[str, list[int]] = {}
@@ -1348,6 +1464,9 @@ def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
             return 400, {"ok": False, "error": "project name is required"}
         aliases = str(body.get("aliases") or "").strip()[:160]
         description = str(body.get("description") or "").strip()[:500]
+        url = str(body.get("url") or "").strip()[:300]
+        if url and not re.match(r"^https?://", url, flags=re.I):
+            return 400, {"ok": False, "error": "project url must start with http:// or https://"}
         status = str(body.get("status") or "active").strip()
         if status not in ("active", "archived"):
             return 400, {"ok": False, "error": "status must be active or archived"}
@@ -1369,19 +1488,19 @@ def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
                     if not conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
                         return 404, {"ok": False, "error": "project not found"}
                     conn.execute(
-                        "UPDATE projects SET org_id = ?, name = ?, aliases = ?, description = ?, status = ? WHERE id = ?",
-                        (oid, name, aliases, description, status, pid),
+                        "UPDATE projects SET org_id = ?, name = ?, aliases = ?, description = ?, url = ?, status = ? WHERE id = ?",
+                        (oid, name, aliases, description, url, status, pid),
                     )
                 else:
                     cur = conn.execute(
-                        "INSERT INTO projects (org_id, name, aliases, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        (oid, name, aliases, description, status, now),
+                        "INSERT INTO projects (org_id, name, aliases, description, url, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (oid, name, aliases, description, url, status, now),
                     )
                     pid = int(cur.lastrowid)
                 conn.commit()
             finally:
                 conn.close()
-        audit({"kind": "admin", "op": "project-save", "projectId": pid, "orgId": oid, "name": name, "status": status, "result": "ok"})
+        audit({"kind": "admin", "op": "project-save", "projectId": pid, "orgId": oid, "name": name, "url": url, "status": status, "result": "ok"})
         return 200, {"id": pid, **projects_admin_public()}
 
     if action in ("project-archive", "project-activate"):
@@ -1957,6 +2076,8 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
         return 200, {"ok": True, "id": att_id}
 
     if action == "read":
+        if str(body.get("kind") or "todo").strip() == "project_item":
+            return project_item_attachments_dispatch(actor, user, {"action": "read", "id": body.get("id")})
         try:
             att_id = int(body.get("id"))
         except (TypeError, ValueError):
@@ -2011,6 +2132,482 @@ def todo_attachment_download(actor: str, user: dict | None, att_id: int) -> tupl
     if not target or not target.is_file():
         return 404, {"ok": False, "error": "attachment file missing on disk"}, None, None, None
     audit({"kind": "todo-att", "op": "download", "account": actor, "attId": att_id, "result": "ok"})
+    return 200, None, target.read_bytes(), att_d["mime"] or "application/octet-stream", att_d["filename"]
+
+
+# ── project inbox: requirements, bugs & linked todo review (REQ-023) ───────
+PROJECT_ITEM_KINDS = ("requirement", "bug")
+PROJECT_ITEM_STATUSES = ("pending", "accepted", "done", "rejected")
+
+
+def _can_access_project(conn: sqlite3.Connection, project_id: int, actor: str, user: dict | None) -> tuple[bool, bool]:
+    """Return (can_view, can_manage) for a project."""
+    if is_admin_user(user):
+        return True, True
+    row = conn.execute(
+        "SELECT role FROM project_members WHERE project_id = ? AND username = ?",
+        (int(project_id), actor),
+    ).fetchone()
+    if not row:
+        return False, False
+    return True, (row["role"] == "owner")
+
+
+def _load_project_item_attachments_map(conn: sqlite3.Connection, rows: list[dict]) -> dict[int, list[dict]]:
+    ids = sorted({int(r["id"]) for r in rows if r.get("id") is not None})
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    out: dict[int, list[dict]] = {}
+    for r in conn.execute(
+        f"SELECT id, item_id, filename, mime, size, uploaded_by, created_at FROM project_item_attachments WHERE item_id IN ({placeholders}) ORDER BY id ASC",
+        ids,
+    ).fetchall():
+        iid = int(r["item_id"])
+        out.setdefault(iid, []).append(
+            {
+                "id": int(r["id"]),
+                "item_id": iid,
+                "filename": r["filename"],
+                "mime": r["mime"] or "application/octet-stream",
+                "size": int(r["size"] or 0),
+                "uploaded_by": r["uploaded_by"],
+                "created_at": int(r["created_at"]),
+            }
+        )
+    return out
+
+
+def _project_item_public(row: dict, project_map: dict[int, tuple[str, str]], att_map: dict[int, list[dict]], actor: str, can_manage: bool) -> dict:
+    iid = int(row["id"])
+    pid = int(row["project_id"])
+    pname, oname = project_map.get(pid, (None, None))
+    is_creator = row["creator"] == actor
+    return {
+        "id": iid,
+        "project_id": pid,
+        "project_name": pname,
+        "org_name": oname,
+        "kind": row["kind"],
+        "title": row["title"],
+        "content": row.get("content") or "",
+        "status": row["status"],
+        "resolution_note": row.get("resolution_note") or "",
+        "creator": row["creator"],
+        "synced_ref": row.get("synced_ref") or None,
+        "attachments": att_map.get(iid, []),
+        "created_at": int(row["created_at"]),
+        "updated_at": int(row["updated_at"]),
+        "canManage": bool(can_manage),
+        "canDelete": bool(can_manage or (is_creator and row["status"] == "pending")),
+    }
+
+
+def project_items_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
+    """Handle POST /v1/op/projects/items: inbox / create / update / delete (REQ-023)."""
+    if not (has_capability(actor, user, "tab.projects") or has_capability(actor, user, "tab.todos")):
+        audit({"kind": "proj-item", "op": str(body.get("action") or "inbox"), "account": actor, "result": "denied", "need": "tab.projects"})
+        return 403, {"ok": False, "error": "this account has no tab.projects"}
+
+    action = str(body.get("action") or "inbox").strip()
+    admin = is_admin_user(user)
+    can_view_all = has_capability(actor, user, "todos.view_all")
+    today = day_stamp()
+
+    if action in ("inbox", "list"):
+        raw_proj = body.get("project_id") if body.get("project_id") not in (None, "") else body.get("project")
+        kind_filter = str(body.get("kind") or "all").strip().lower()
+        status_filter = str(body.get("status") or "all").strip().lower()
+        ready_only = body.get("ready_only") is True
+        unsynced_only = body.get("unsynced_only") is True
+
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                owner_pids = {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ? AND role = 'owner'", (actor,)).fetchall()
+                }
+                target_pids: list[int] | None = None
+                if raw_proj not in (None, ""):
+                    proj_ref, p_code, p_err = _resolve_project_ref(conn, raw_proj, actor, user, require_active=False)
+                    if p_err:
+                        if p_code == 403:
+                            audit({"kind": "proj-item", "op": "inbox", "account": actor, "project": str(raw_proj), "result": "denied"})
+                        return p_code or 400, {"ok": False, "error": p_err}
+                    if not isinstance(proj_ref, dict):
+                        return 400, {"ok": False, "error": "valid project is required"}
+                    target_pids = [int(proj_ref["id"])]
+                elif not admin:
+                    target_pids = sorted(allowed_pids or set())
+
+                project_map = _project_lookup_map(conn)
+                item_rows: list[dict] = []
+                if kind_filter in ("all", "requirement", "bug"):
+                    if target_pids is None or len(target_pids) > 0:
+                        clauses = []
+                        params: list = []
+                        if target_pids is not None:
+                            ph = ",".join("?" for _ in target_pids)
+                            clauses.append(f"project_id IN ({ph})")
+                            params.extend(target_pids)
+                        if kind_filter in ("requirement", "bug"):
+                            clauses.append("kind = ?")
+                            params.append(kind_filter)
+                        if status_filter in PROJECT_ITEM_STATUSES:
+                            clauses.append("status = ?")
+                            params.append(status_filter)
+                        elif ready_only:
+                            clauses.append("status IN ('pending', 'accepted')")
+                        if unsynced_only:
+                            clauses.append("(synced_ref IS NULL OR synced_ref = '')")
+                        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+                        item_rows = [dict(r) for r in conn.execute(f"SELECT * FROM project_items {where} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'accepted' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, id DESC", params).fetchall()]
+                item_att_map = _load_project_item_attachments_map(conn, item_rows)
+
+                linked_todo_rows: list[dict] = []
+                if kind_filter in ("all", "todo"):
+                    if target_pids is None or len(target_pids) > 0:
+                        tclauses = ["project_id IS NOT NULL"]
+                        tparams: list = []
+                        if target_pids is not None:
+                            ph = ",".join("?" for _ in target_pids)
+                            tclauses.append(f"project_id IN ({ph})")
+                            tparams.extend(target_pids)
+                        if ready_only:
+                            tclauses.append("status = 'done'")
+                        if unsynced_only:
+                            tclauses.append("(synced_ref IS NULL OR synced_ref = '')")
+                        linked_todo_rows = [
+                            dict(r)
+                            for r in conn.execute(
+                                f"SELECT * FROM todos WHERE {' AND '.join(tclauses)} ORDER BY CASE status WHEN 'done' THEN 0 ELSE 1 END, updated_at DESC, id DESC",
+                                tparams,
+                            ).fetchall()
+                        ]
+                todo_att_map = _load_todo_attachments_map(conn, linked_todo_rows)
+            finally:
+                conn.close()
+
+        items_out = [
+            _project_item_public(r, project_map, item_att_map, actor, admin or int(r["project_id"]) in owner_pids)
+            for r in item_rows
+        ]
+        todos_out = []
+        for r in linked_todo_rows:
+            pub = _todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids, todo_att_map, True)
+            pub["ready"] = r["status"] == "done"
+            pub["stage"] = "pending_review" if r["status"] == "done" else "awaiting_feedback"
+            todos_out.append(pub)
+        return 200, {"ok": True, "items": items_out, "linkedTodos": todos_out}
+
+    if action == "create":
+        raw_proj = body.get("project_id") if body.get("project_id") not in (None, "") else body.get("project")
+        kind = str(body.get("kind") or "requirement").strip().lower()
+        if kind not in PROJECT_ITEM_KINDS:
+            return 400, {"ok": False, "error": "kind must be requirement or bug"}
+        title = str(body.get("title") or "").strip()
+        content = str(body.get("content") or "").strip()
+        if not title and content:
+            title = content.splitlines()[0].strip()[:120]
+        if not title:
+            return 400, {"ok": False, "error": "title or content is required"}
+        if len(title) > 120:
+            return 400, {"ok": False, "error": "title must be at most 120 characters"}
+        if len(content) > 8000:
+            return 400, {"ok": False, "error": "content must be at most 8000 characters"}
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                proj_ref, p_code, p_err = _resolve_project_ref(conn, raw_proj, actor, user, require_active=True)
+                if p_err or not isinstance(proj_ref, dict):
+                    if p_code == 403:
+                        audit({"kind": "proj-item", "op": "create", "account": actor, "project": str(raw_proj), "result": "denied"})
+                    return p_code or 400, {"ok": False, "error": p_err or "valid project_id is required"}
+                pid = int(proj_ref["id"])
+                cur = conn.execute(
+                    """
+                    INSERT INTO project_items (project_id, kind, title, content, status, resolution_note, creator, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'pending', '', ?, ?, ?)
+                    """,
+                    (pid, kind, title, content, actor, now, now),
+                )
+                iid = int(cur.lastrowid)
+                conn.commit()
+                fresh = dict(conn.execute("SELECT * FROM project_items WHERE id = ?", (iid,)).fetchone())
+                project_map = _project_lookup_map(conn)
+                _, can_manage = _can_access_project(conn, pid, actor, user)
+            finally:
+                conn.close()
+        audit({"kind": "proj-item", "op": "create", "account": actor, "projectId": pid, "itemId": iid, "kindType": kind, "result": "ok"})
+        return 200, {"ok": True, "item": _project_item_public(fresh, project_map, {}, actor, can_manage)}
+
+    if action == "update":
+        try:
+            iid = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid item id is required"}
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                row = conn.execute("SELECT * FROM project_items WHERE id = ?", (iid,)).fetchone()
+                if not row:
+                    return 404, {"ok": False, "error": "project item not found"}
+                existing = dict(row)
+                pid = int(existing["project_id"])
+                can_view, can_manage = _can_access_project(conn, pid, actor, user)
+                is_creator = existing["creator"] == actor
+                if not can_view:
+                    audit({"kind": "proj-item", "op": "update", "account": actor, "itemId": iid, "result": "denied"})
+                    return 403, {"ok": False, "error": "not authorized for this project"}
+                if any(k in body for k in ("status", "resolution_note", "synced_ref")) and not can_manage:
+                    audit({"kind": "proj-item", "op": "update", "account": actor, "itemId": iid, "result": "denied"})
+                    return 403, {"ok": False, "error": "only an admin or project owner can update review status"}
+                if any(k in body for k in ("title", "content")) and not (can_manage or (is_creator and existing["status"] == "pending")):
+                    return 403, {"ok": False, "error": "cannot edit this item"}
+
+                updates = {}
+                if "title" in body:
+                    t = str(body.get("title") or "").strip()[:120]
+                    if not t:
+                        return 400, {"ok": False, "error": "title is required"}
+                    updates["title"] = t
+                if "content" in body:
+                    c = str(body.get("content") or "").strip()
+                    if len(c) > 8000:
+                        return 400, {"ok": False, "error": "content must be at most 8000 characters"}
+                    updates["content"] = c
+                if "status" in body:
+                    st = str(body.get("status") or "").strip().lower()
+                    if st not in PROJECT_ITEM_STATUSES:
+                        return 400, {"ok": False, "error": "status must be pending, accepted, done or rejected"}
+                    updates["status"] = st
+                if "resolution_note" in body:
+                    updates["resolution_note"] = str(body.get("resolution_note") or "").strip()[:2000]
+                if "synced_ref" in body:
+                    sref = str(body.get("synced_ref") or "").strip()[:TODO_SYNCED_REF_MAX]
+                    updates["synced_ref"] = sref or None
+
+                project_map = _project_lookup_map(conn)
+                if not updates:
+                    att_map = _load_project_item_attachments_map(conn, [existing])
+                    return 200, {"ok": True, "item": _project_item_public(existing, project_map, att_map, actor, can_manage)}
+                updates["updated_at"] = now
+                cols = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(f"UPDATE project_items SET {cols} WHERE id = ?", list(updates.values()) + [iid])
+                conn.commit()
+                fresh = dict(conn.execute("SELECT * FROM project_items WHERE id = ?", (iid,)).fetchone())
+                att_map = _load_project_item_attachments_map(conn, [fresh])
+            finally:
+                conn.close()
+        audit({"kind": "proj-item", "op": "update", "account": actor, "itemId": iid, "fields": sorted(k for k in updates if k != "updated_at"), "result": "ok"})
+        return 200, {"ok": True, "item": _project_item_public(fresh, project_map, att_map, actor, can_manage)}
+
+    if action == "delete":
+        try:
+            iid = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid item id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                row = conn.execute("SELECT * FROM project_items WHERE id = ?", (iid,)).fetchone()
+                if not row:
+                    return 404, {"ok": False, "error": "project item not found"}
+                existing = dict(row)
+                pid = int(existing["project_id"])
+                _, can_manage = _can_access_project(conn, pid, actor, user)
+                if not (can_manage or (existing["creator"] == actor and existing["status"] == "pending")):
+                    audit({"kind": "proj-item", "op": "delete", "account": actor, "itemId": iid, "result": "denied"})
+                    return 403, {"ok": False, "error": "not allowed to delete this item"}
+                conn.execute("DELETE FROM project_item_attachments WHERE item_id = ?", (iid,))
+                conn.execute("DELETE FROM project_items WHERE id = ?", (iid,))
+                conn.commit()
+            finally:
+                conn.close()
+        att_dir = (ATTACHMENTS_DIR / "project_items" / str(iid)).resolve()
+        try:
+            att_dir.relative_to((ATTACHMENTS_DIR / "project_items").resolve())
+            if att_dir.exists():
+                shutil.rmtree(att_dir, ignore_errors=True)
+        except Exception:
+            pass
+        audit({"kind": "proj-item", "op": "delete", "account": actor, "itemId": iid, "result": "ok"})
+        return 200, {"ok": True, "id": iid}
+
+    return 400, {"ok": False, "error": f"unknown project item action {action}"}
+
+
+def project_item_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
+    """Handle POST /v1/op/projects/attachments: upload / delete / read (REQ-023)."""
+    if not (has_capability(actor, user, "tab.projects") or has_capability(actor, user, "tab.todos")):
+        return 403, {"ok": False, "error": "this account has no tab.projects"}
+
+    action = str(body.get("action") or "").strip()
+
+    if action == "upload":
+        try:
+            item_id = int(body.get("item_id") or body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid item_id is required"}
+        raw_b64 = str(body.get("content_base64") or "").strip()
+        if not raw_b64:
+            return 400, {"ok": False, "error": "content_base64 is required"}
+        try:
+            raw_bytes = base64.b64decode(raw_b64, validate=True)
+        except Exception:
+            return 400, {"ok": False, "error": "invalid base64 content"}
+        if len(raw_bytes) == 0:
+            return 400, {"ok": False, "error": "attachment is empty"}
+        if len(raw_bytes) > ATTACHMENT_MAX_BYTES:
+            return 400, {"ok": False, "error": f"attachment exceeds {ATTACHMENT_MAX_BYTES // (1024 * 1024)}MB limit"}
+
+        filename = _sanitize_filename(body.get("filename") or "attachment.bin")
+        mime = str(body.get("mime") or "").strip() or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        stored_name = f"{uuid.uuid4().hex}-{filename}"
+        now = int(time.time())
+
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                item = conn.execute("SELECT * FROM project_items WHERE id = ?", (item_id,)).fetchone()
+                if not item:
+                    return 404, {"ok": False, "error": "project item not found"}
+                can_view, can_manage = _can_access_project(conn, int(item["project_id"]), actor, user)
+                if not can_view or (item["creator"] != actor and not can_manage):
+                    return 403, {"ok": False, "error": "not allowed to upload attachment to this item"}
+                cnt = conn.execute("SELECT COUNT(*) FROM project_item_attachments WHERE item_id = ?", (item_id,)).fetchone()[0]
+                if cnt >= ATTACHMENT_MAX_PER_TODO:
+                    return 400, {"ok": False, "error": f"最多上传 {ATTACHMENT_MAX_PER_TODO} 个附件"}
+                target = _safe_attachment_path("project_items", item_id, stored_name)
+                if target is None:
+                    return 400, {"ok": False, "error": "invalid attachment path"}
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_suffix(target.suffix + ".tmp")
+                tmp.write_bytes(raw_bytes)
+                os.replace(tmp, target)
+                cur = conn.execute(
+                    """
+                    INSERT INTO project_item_attachments (item_id, filename, stored_name, mime, size, uploaded_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (item_id, filename, stored_name, mime, len(raw_bytes), actor, now),
+                )
+                att_id = int(cur.lastrowid)
+                conn.execute("UPDATE project_items SET updated_at = ? WHERE id = ?", (now, item_id))
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "proj-att", "op": "upload", "account": actor, "itemId": item_id, "attId": att_id, "size": len(raw_bytes), "result": "ok"})
+        return 200, {
+            "ok": True,
+            "attachment": {
+                "id": att_id,
+                "item_id": item_id,
+                "filename": filename,
+                "mime": mime,
+                "size": len(raw_bytes),
+                "uploaded_by": actor,
+                "created_at": now,
+            },
+        }
+
+    if action == "delete":
+        try:
+            att_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid attachment id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                att = conn.execute("SELECT * FROM project_item_attachments WHERE id = ?", (att_id,)).fetchone()
+                if not att:
+                    return 404, {"ok": False, "error": "attachment not found"}
+                item = conn.execute("SELECT * FROM project_items WHERE id = ?", (att["item_id"],)).fetchone()
+                if not item:
+                    return 404, {"ok": False, "error": "project item not found"}
+                _, can_manage = _can_access_project(conn, int(item["project_id"]), actor, user)
+                if att["uploaded_by"] != actor and not can_manage:
+                    return 403, {"ok": False, "error": "not allowed to delete this attachment"}
+                target = _safe_attachment_path("project_items", int(att["item_id"]), att["stored_name"])
+                conn.execute("DELETE FROM project_item_attachments WHERE id = ?", (att_id,))
+                conn.commit()
+            finally:
+                conn.close()
+        if target and target.exists():
+            try:
+                target.unlink()
+            except Exception:
+                pass
+        audit({"kind": "proj-att", "op": "delete", "account": actor, "attId": att_id, "result": "ok"})
+        return 200, {"ok": True, "id": att_id}
+
+    if action == "read":
+        try:
+            att_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid attachment id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                att = conn.execute("SELECT * FROM project_item_attachments WHERE id = ?", (att_id,)).fetchone()
+                if not att:
+                    return 404, {"ok": False, "error": "attachment not found"}
+                item = conn.execute("SELECT * FROM project_items WHERE id = ?", (att["item_id"],)).fetchone()
+                if not item:
+                    return 404, {"ok": False, "error": "project item not found"}
+                can_view, _ = _can_access_project(conn, int(item["project_id"]), actor, user)
+                if not can_view:
+                    audit({"kind": "proj-att", "op": "read", "account": actor, "attId": att_id, "result": "denied"})
+                    return 403, {"ok": False, "error": "not authorized for this project"}
+                att_d = dict(att)
+            finally:
+                conn.close()
+        target = _safe_attachment_path("project_items", int(att_d["item_id"]), att_d["stored_name"])
+        if not target or not target.is_file():
+            return 404, {"ok": False, "error": "attachment file missing on disk"}
+        audit({"kind": "proj-att", "op": "read", "account": actor, "attId": att_id, "result": "ok"})
+        return 200, _read_file_for_ai(
+            target,
+            att_d["filename"],
+            att_d["mime"],
+            int(att_d["size"] or 0),
+            att_id,
+            f"/v1/op/projects/attachments/{att_id}",
+        )
+
+    return 400, {"ok": False, "error": f"unknown project attachment action {action}"}
+
+
+def project_item_attachment_download(actor: str, user: dict | None, att_id: int) -> tuple[int, dict | None, bytes | None, str | None, str | None]:
+    if not (has_capability(actor, user, "tab.projects") or has_capability(actor, user, "tab.todos")):
+        return 403, {"ok": False, "error": "this account has no tab.projects"}, None, None, None
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            att = conn.execute("SELECT * FROM project_item_attachments WHERE id = ?", (att_id,)).fetchone()
+            if not att:
+                return 404, {"ok": False, "error": "attachment not found"}, None, None, None
+            item = conn.execute("SELECT * FROM project_items WHERE id = ?", (att["item_id"],)).fetchone()
+            if not item:
+                return 404, {"ok": False, "error": "project item not found"}, None, None, None
+            can_view, _ = _can_access_project(conn, int(item["project_id"]), actor, user)
+            if not can_view:
+                audit({"kind": "proj-att", "op": "download", "account": actor, "attId": att_id, "result": "denied"})
+                return 403, {"ok": False, "error": "not authorized for this project"}, None, None, None
+            att_d = dict(att)
+        finally:
+            conn.close()
+    target = _safe_attachment_path("project_items", int(att_d["item_id"]), att_d["stored_name"])
+    if not target or not target.is_file():
+        return 404, {"ok": False, "error": "attachment file missing on disk"}, None, None, None
+    audit({"kind": "proj-att", "op": "download", "account": actor, "attId": att_id, "result": "ok"})
     return 200, None, target.read_bytes(), att_d["mime"] or "application/octet-stream", att_d["filename"]
 
 
@@ -2111,6 +2708,12 @@ def todo_summary(actor: str, user: dict | None) -> dict:
                         "SELECT COUNT(*) FROM todos WHERE status != 'done' AND project_id IS NULL AND (creator = ? OR assignee = ?)",
                         (actor, actor),
                     ).fetchone()[0]
+            if admin:
+                pend_items = conn.execute("SELECT COUNT(*) FROM project_items WHERE status = 'pending'").fetchone()[0]
+                ready_todos = conn.execute("SELECT COUNT(*) FROM todos WHERE project_id IS NOT NULL AND status = 'done' AND (synced_ref IS NULL OR synced_ref = '')").fetchone()[0]
+                admin_pending_inbox = int(pend_items) + int(ready_todos)
+            else:
+                admin_pending_inbox = 0
         finally:
             conn.close()
     return {
@@ -2121,6 +2724,7 @@ def todo_summary(actor: str, user: dict | None) -> dict:
         "myOverdueCount": int(my_overdue),
         "incomingTransferCount": len(incoming_transfer_ids),
         "myBadgeCount": int(my_open) + len(incoming_transfer_ids),
+        "adminPendingInboxCount": admin_pending_inbox,
         "myOpenIds": my_open_ids,
         "incomingTransferIds": incoming_transfer_ids,
         "incomingTransfers": incoming_transfers,
@@ -3218,7 +3822,7 @@ MCP_TOOLS = [
     },
     {
         "name": "team_todo_create",
-        "description": "创建并指派团队待办（支持单条或 items 批量）。【强制安全规则】未获得用户明确确认前禁止传 confirmed=true；默认不传或 false 仅执行干跑校验并返回预览清单不写库。",
+        "description": "创建并指派团队待办（支持单条或 items 批量）。【强制安全与项目归属规则】1) 每次派活前必须询问用户是否关联某个具体项目（提供可用项目清单）或传 project='none' 作为普通办公任务；2) 未获得用户明确确认前禁止传 confirmed=true，默认仅干跑校验并返回预览与可用项目清单不写库。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -3278,7 +3882,7 @@ MCP_TOOLS = [
     },
     {
         "name": "team_attachment_read",
-        "description": "读取指定待办附件的内容（严格校验当前账号的项目与任务可见权限）：.txt/.md/.csv/.json/.log 返回纯文本，.xlsx 自动提取各工作表内容，图片/二进制返回元信息与受控下载路径。",
+        "description": "读取指定待办或项目需求/Bug 附件的内容（严格校验当前账号的项目与任务可见权限）：.txt/.md/.csv/.json/.log 返回纯文本，.xlsx 自动提取各工作表内容，图片/二进制返回元信息与受控下载路径。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -3286,6 +3890,36 @@ MCP_TOOLS = [
             "properties": {
                 "id": {"type": "integer"},
                 "kind": {"type": "string", "enum": ["todo", "project_item"]},
+            },
+        },
+    },
+    {
+        "name": "team_project_inbox",
+        "description": "拉取指定项目（或全部已授权项目）的「待审核需求 / Bug / 关联待办与回执」收件箱。默认 ready_only=true 仅拉取就绪项（待审核需求/Bug 及已完成带回执的关联待办）；传 unsynced_only=true 可过滤已同步到代码仓需求池的条目。",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "project": {"type": "string"},
+                "kind": {"type": "string", "enum": ["all", "requirement", "bug", "todo"]},
+                "status": {"type": "string", "enum": ["all", "pending", "accepted", "done", "rejected"]},
+                "ready_only": {"type": "boolean"},
+                "unsynced_only": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "team_project_item_update",
+        "description": "更新项目需求或 Bug 条目的处理状态与回写结果（仅管理员或项目负责人）：入池时置 accepted 并写 synced_ref，上线修复后置 done 并写 resolution_note，或驳回置 rejected。",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["id"],
+            "properties": {
+                "id": {"type": "integer"},
+                "status": {"type": "string", "enum": ["pending", "accepted", "done", "rejected"]},
+                "resolution_note": {"type": "string"},
+                "synced_ref": {"type": "string"},
             },
         },
     },
@@ -3374,9 +4008,29 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
                 return _mcp_tool_result({"ok": False, "status": code, "error": f"item {idx}: {chk.get('error', 'invalid')}"}, is_error=True, text_summary=f"[{code}] {chk.get('error', 'invalid')}")
             previews.append(chk.get("preview"))
         if not confirmed:
+            vis_projs = [
+                {"id": p["id"], "name": p["name"], "org_name": p["org_name"], "aliases": p["aliases"]}
+                for p in visible_projects_for(actor, user)
+                if p.get("status") != "archived"
+            ]
+            undecided = bool(vis_projs) and any(
+                not str(d.get("project") or "").strip() for d in drafts
+            )
+            hint_lines = ["待确认预览（尚未写入，确认后请传 confirmed=true）：", json.dumps(previews, ensure_ascii=False, indent=2)]
+            if undecided:
+                proj_names = "、".join(f"#{p['id']} {p['name']}" for p in vis_projs)
+                hint_lines.append(f"【必问项目归属】以上条目尚未指定是否关联项目。请向用户确认关联哪一个项目（可选：{proj_names}），或明确传 project='none' 作为普通办公任务。")
             return _mcp_tool_result(
-                {"ok": True, "dryRun": True, "needsConfirmation": True, "preview": previews, "created": []},
-                text_summary="待确认预览（尚未写入，确认后请传 confirmed=true）：\n" + json.dumps(previews, ensure_ascii=False, indent=2),
+                {
+                    "ok": True,
+                    "dryRun": True,
+                    "needsConfirmation": True,
+                    "project_decision_required": undecided,
+                    "available_projects": vis_projs,
+                    "preview": previews,
+                    "created": [],
+                },
+                text_summary="\n".join(hint_lines),
             )
         created = []
         for draft in drafts:
@@ -3437,6 +4091,35 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
             audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
             return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "read failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'read failed')}")
         audit({"kind": "mcp", "op": name, "account": actor, "attId": args.get("id"), "result": "ok"})
+        return _mcp_tool_result(res)
+
+    if name == "team_project_inbox":
+        payload = {
+            "action": "inbox",
+            "kind": args.get("kind") or "all",
+            "status": args.get("status") or "all",
+            "ready_only": args.get("ready_only", True) is not False,
+            "unsynced_only": args.get("unsynced_only") is True,
+        }
+        if args.get("project"):
+            payload["project"] = args["project"]
+        code, res = project_items_dispatch(actor, user, payload)
+        if code >= 400:
+            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "inbox failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'inbox failed')}")
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "ok", "items": len(res.get("items") or []), "todos": len(res.get("linkedTodos") or [])})
+        return _mcp_tool_result(res)
+
+    if name == "team_project_item_update":
+        payload = {"action": "update", "id": args.get("id")}
+        for field in ("status", "resolution_note", "synced_ref"):
+            if field in args and args[field] is not None:
+                payload[field] = args[field]
+        code, res = project_items_dispatch(actor, user, payload)
+        if code >= 400:
+            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        audit({"kind": "mcp", "op": name, "account": actor, "itemId": args.get("id"), "result": "ok"})
         return _mcp_tool_result(res)
 
     return _mcp_tool_result({"ok": False, "status": 404, "error": f"unknown tool {name}"}, is_error=True)
@@ -3670,6 +4353,25 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body_bytes)
             return
+        proj_att_match = re.match(r"^/v1/op/projects/attachments/(\d+)$", path)
+        if proj_att_match:
+            actor = self._todo_actor() or resolve_mcp_bearer(self.headers.get("Authorization") or "")
+            if not actor:
+                return self._send(401, {"ok": False, "error": "sign in first"})
+            code, err_payload, raw_bytes, mime, fname = project_item_attachment_download(actor[0], actor[1], int(proj_att_match.group(1)))
+            if err_payload is not None or raw_bytes is None:
+                return self._send(code, err_payload or {"ok": False, "error": "download failed"})
+            ascii_name = re.sub(r"[^A-Za-z0-9._-]", "_", fname or "attachment")
+            encoded_name = urllib.parse.quote(fname or "attachment")
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(len(raw_bytes)))
+            self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw_bytes)
+            return
         att_match = re.match(r"^/v1/op/todos/attachments/(\d+)$", path)
         if att_match:
             actor = self._todo_actor() or resolve_mcp_bearer(self.headers.get("Authorization") or "")
@@ -3753,10 +4455,24 @@ class Handler(BaseHTTPRequestHandler):
                     if not actor:
                         audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
                         return self._send(401, {"ok": False, "error": "sign in first"})
-                    if not has_capability(actor[0], actor[1], "tab.todos"):
-                        audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.todos"})
-                        return self._send(403, {"ok": False, "error": "this account has no tab.todos"})
+                    if not (has_capability(actor[0], actor[1], "tab.projects") or has_capability(actor[0], actor[1], "tab.todos")):
+                        audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.projects"})
+                        return self._send(403, {"ok": False, "error": "this account has no tab.projects"})
                     return self._send(200, op_projects(actor[0], actor[1]))
+                if op == "projects/items":
+                    actor = self._todo_actor()
+                    if not actor:
+                        audit({"kind": "proj-item", "op": str(body.get("action") or "inbox"), "result": "denied", "ip": self.client_address[0]})
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    status_code, payload = project_items_dispatch(actor[0], actor[1], body)
+                    return self._send(status_code, payload)
+                if op == "projects/attachments":
+                    actor = self._todo_actor()
+                    if not actor:
+                        audit({"kind": "proj-att", "op": str(body.get("action") or ""), "result": "denied", "ip": self.client_address[0]})
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    status_code, payload = project_item_attachments_dispatch(actor[0], actor[1], body)
+                    return self._send(status_code, payload)
                 if op == "todos/attachments":
                     actor = self._todo_actor()
                     if not actor:

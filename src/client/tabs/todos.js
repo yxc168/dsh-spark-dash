@@ -253,7 +253,11 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
   const drafts = todos.drafts ?? [];
   if (drafts.length === 0) return null;
   const activeProjects = (projects ?? []).filter((p) => p.status !== 'archived');
-  const allReady = drafts.every((d) => String(d.title ?? '').trim() && String(d.assignee ?? '').trim());
+  const needsProjectDecision = activeProjects.length > 0;
+  const isDraftProjectDecided = (d) => !needsProjectDecision || Boolean(String(d.project_id ?? '').trim());
+  const allReady = drafts.every(
+    (d) => String(d.title ?? '').trim() && String(d.assignee ?? '').trim() && isDraftProjectDecided(d)
+  );
 
   return h(
     Card,
@@ -261,8 +265,14 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
       title: `${t('todoDraftsTitle')} (${drafts.length})`,
       style: { marginBottom: 12 },
       children: drafts.map((draft, idx) => {
-        const members = memberOptions(todos, draft.project_id);
-        const hasIssue = (draft.issues ?? []).length > 0 || Boolean(draft.error) || !String(draft.title ?? '').trim() || !String(draft.assignee ?? '').trim();
+        const members = memberOptions(todos, draft.project_id && draft.project_id !== 'none' ? draft.project_id : '');
+        const projectUndecided = !isDraftProjectDecided(draft);
+        const hasIssue =
+          projectUndecided ||
+          (draft.issues ?? []).length > 0 ||
+          Boolean(draft.error) ||
+          !String(draft.title ?? '').trim() ||
+          !String(draft.assignee ?? '').trim();
         return h(
           'div',
           {
@@ -311,9 +321,10 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
                     'aria-label': t('todoProject'),
                     value: draft.project_id ?? '',
                     onChange: (event) => actions.updateTodoDraft(idx, { project_id: event.target.value }),
-                    style: { ...S.input, width: 'auto', minWidth: 120 },
+                    style: { ...S.input, width: 'auto', minWidth: 160, ...(projectUndecided ? { borderColor: C.warn } : null) },
                   },
-                  h('option', { value: '' }, t('todoProjectNone')),
+                  h('option', { value: '' }, t('todoDraftSelectProject')),
+                  h('option', { value: 'none' }, t('todoProjectUnlinkedOffice')),
                   activeProjects.map((p) => h('option', { key: p.id, value: String(p.id) }, p.name))
                 )
               : null,
@@ -359,6 +370,7 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
             onChange: (event) => actions.updateTodoDraft(idx, { description: event.target.value }),
             style: { ...S.input, fontSize: 12 },
           }),
+          projectUndecided ? h('div', { style: { fontSize: 11.5, color: C.warn } }, `⚠ ${t('todoDraftProjectRequired')}`) : null,
           (draft.issues ?? []).map((msg, i) => h('div', { key: i, style: { fontSize: 11.5, color: C.warn } }, `⚠ ${msg}`)),
           draft.error ? h('div', { style: S.err }, draft.error) : null
         );

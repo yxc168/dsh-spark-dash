@@ -46,6 +46,7 @@ export const initialState = {
       myOverdueCount: 0,
       incomingTransferCount: 0,
       myBadgeCount: 0,
+      adminPendingInboxCount: 0,
       myOpenIds: [],
       incomingTransferIds: [],
       incomingTransfers: [],
@@ -96,12 +97,18 @@ export const initialState = {
   },
   /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
   groups: { rows: [], catalog: [], form: { id: '', name: '', caps: [] }, note: null },
-  /** Organizations & projects admin management (REQ-017). */
+  /** Organizations, projects, inbox items & admin management (REQ-017, REQ-023). */
   projects: {
     orgs: [],
     rows: [],
+    visible: [],
+    selectedId: null,
+    inboxItems: [],
+    linkedTodos: [],
+    inboxBusy: false,
+    submitting: false,
     orgForm: { id: '', name: '' },
-    form: { id: '', org_id: '', name: '', aliases: '', description: '', status: 'active' },
+    form: { id: '', org_id: '', name: '', aliases: '', description: '', url: '', status: 'active' },
     note: null,
   },
   /** Personal MCP token status & one-time reveal (REQ-018). */

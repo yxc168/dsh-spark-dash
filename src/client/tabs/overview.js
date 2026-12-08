@@ -11,7 +11,6 @@ import { C, Card, CardGrid, DashboardPanel, S, kvRows, sectionEl } from '../ui.j
 import { permits } from '../permissions.js';
 import { useSlice } from '../state.js';
 import { AgentPick } from './agents.js';
-import { SitesSection } from './sites.js';
 
 const dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
 
@@ -88,7 +87,6 @@ function OverviewBody({ ctx }) {
   // Card-level permissions (REQ-003): a group without `action.agents.write` gets
   // no picker, one without `card.sites` gets no site cards.
   const writeAgents = permits(viewer, 'action.agents.write');
-  const seeSites = permits(viewer, 'card.sites');
   const seeMetrics = permits(viewer, 'view.overview.metrics');
 
   if (viewer.member) {
@@ -97,8 +95,7 @@ function OverviewBody({ ctx }) {
       null,
       section(t('tokensMine'), h(CardGrid, null, mine)),
       seeMetrics ? section(t('metrics'), h(DashboardPanel, { data: dashboard.data, error: dashboard.error, t })) : null,
-      writeAgents ? section(t('agentsPick'), h(AgentPick, { ctx })) : null,
-      seeSites ? h(SitesSection, { ctx }) : null
+      writeAgents ? section(t('agentsPick'), h(AgentPick, { ctx })) : null
     );
   }
 
@@ -179,8 +176,7 @@ function OverviewBody({ ctx }) {
               })
             )
           )
-    ),
-    seeSites ? h(SitesSection, { ctx }) : null
+    )
   );
 }
 

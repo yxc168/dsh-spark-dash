@@ -108,6 +108,7 @@ export function SparkButton(props) {
               myOverdueCount: Number(sum.myOverdueCount ?? 0),
               incomingTransferCount: Number(sum.incomingTransferCount ?? nextTransferIds.length),
               myBadgeCount: Number(sum.myBadgeCount ?? ((sum.myOpenCount ?? 0) + nextTransferIds.length)),
+              adminPendingInboxCount: Number(sum.adminPendingInboxCount ?? 0),
               myOpenIds: nextIds,
               incomingTransferIds: nextTransferIds,
               incomingTransfers,
@@ -149,6 +150,7 @@ export function SparkButton(props) {
 
   const summary = todosSlice?.summary ?? {};
   const incomingTransferCount = Number(summary.incomingTransferCount ?? 0);
+  const adminPendingInbox = Number(summary.adminPendingInboxCount ?? 0);
   const openTodos = Number(summary.myBadgeCount ?? ((summary.myOpenCount ?? 0) + incomingTransferCount));
   const overdueTodos = Number(summary.myOverdueCount ?? 0);
   const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
@@ -404,6 +406,12 @@ export function SparkButton(props) {
             )
           )
         )
+      : null,
+    adminPendingInbox > 0
+      ? h('button', {
+          type: 'button', className: 'sd-btn', onClick: () => openPanel('projects'),
+          style: { width: '100%', boxSizing: 'border-box', border: 'none', borderTop: `1px solid ${C.line}`, background: 'transparent', color: C.dim, font: 'inherit', fontSize: 11, padding: '5px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' },
+        }, h('span', null, t('sidebarPendingInbox')), h('span', { className: 'sd-num', style: S.pill(C.warn) }, String(adminPendingInbox)))
       : null
   );
 }
@@ -830,6 +838,8 @@ export function SparkPage(props) {
           : railTabs
         ).map(({ id }) => {
           const openTodos = id === 'todos' ? Number(todos.summary?.myBadgeCount ?? ((todos.summary?.myOpenCount ?? 0) + (todos.summary?.incomingTransferCount ?? 0))) : 0;
+          const pendingInbox = id === 'projects' && !viewer.member && viewer.admin ? Number(todos.summary?.adminPendingInboxCount ?? 0) : 0;
+          const badgeCount = id === 'todos' ? openTodos : pendingInbox;
           const overdueTodos = id === 'todos' ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
           return h(
             'button',
@@ -841,21 +851,8 @@ export function SparkPage(props) {
               onClick: () => setTab(id),
             },
             ALL_TABS[id].label(t),
-            openTodos > 0
-              ? h(
-                  'span',
-                  {
-                    className: 'sd-num',
-                    style: {
-                      ...S.pill(overdueTodos > 0 ? C.bad : C.brand),
-                      fontSize: 10.5,
-                      fontWeight: 600,
-                      lineHeight: '15px',
-                      padding: '0 5px',
-                    },
-                  },
-                  openTodos > 99 ? '99+' : String(openTodos)
-                )
+            badgeCount > 0
+              ? h('span', { className: 'sd-num', style: { ...S.pill(overdueTodos > 0 ? C.bad : id === 'projects' ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: '15px', padding: '0 5px' } }, badgeCount > 99 ? '99+' : String(badgeCount))
               : null
           );
         })

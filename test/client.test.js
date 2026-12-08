@@ -679,8 +679,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.models.includes("Stopped-Recipe"), "the stopped recipe stays on the models tab");
   assert.ok(!texts.agents.includes("Stopped-Recipe"), "the agents tab lists only the running model");
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
-  assert.ok(texts.overview.includes("songshu"), "the overview lists the warehouses");
-  assert.ok(texts.overview.includes("sitesAdmin"), "the owner can maintain the cards");
+  assert.ok(!texts.overview.includes("sitesAdmin"), "REQ-023: sites moved from overview into Projects tab");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
   assert.ok(texts.accounts.includes("accountNote"), "the admin account table includes role/alias note column");
@@ -699,8 +698,7 @@ test("every tab renders from store data with clean values", async () => {
   const member = JSON.stringify(render(tabs.ALL_TABS.overview.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
   assert.ok(member.includes("tokensMine"), "a member still sees their tokens");
   assert.ok(member.includes("writeToAgent"), "and the write-to-agents picker moved onto the home page");
-  assert.ok(member.includes("songshu"), "and the company sites are cards there, not a tab");
-  assert.ok(!member.includes("sitesAdmin"), "a member cannot edit the card list");
+  assert.ok(!member.includes("songshu"), "REQ-023: sites no longer live on overview");
   assert.ok(!member.includes("metrics"), "a member does not see the machine metrics");
 
   // REQ-008: one card for usage, password and sign-out; the admin sections stay
@@ -921,14 +919,13 @@ test("cards follow the unified header/body/footer hierarchy and hover states", a
   const overviewTree = JSON.stringify(
     render(tabs.ALL_TABS.overview.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
   );
-  assert.ok(overviewTree.includes("sd-card sd-card-clickable"), "site cards are clickable cards");
   assert.ok(overviewTree.includes("Qwen4-35B") && overviewTree.includes("runningNow"), "agent card keeps title and status badge");
   assert.ok(!overviewTree.includes('"borderColor":"var(--dsw-alias-brand-primary)"'), "agent card shares the standard neutral card border");
   store.reset();
 });
 
 /**
- * REQ-015: Todos tab placement, member-preview isolation, and sidebar/tab badge counts.
+ * REQ-015 / REQ-023: Todos and Projects tab placement, member-preview isolation, and sidebar/tab badge counts.
  */
 test("todos tab sits after overview, hides team-all in member view, and drives the sidebar badge", async () => {
   const definition = await loadClient();
@@ -937,8 +934,8 @@ test("todos tab sits after overview, hides team-all in member view, and drives t
 
   assert.deepEqual(
     tabs.TABS.map((entry) => entry.id),
-    ["overview", "todos", "models", "services", "agents", "bench"],
-    "todos tab sits immediately after overview"
+    ["overview", "todos", "projects", "models", "services", "agents", "bench"],
+    "todos and projects tabs sit immediately after overview"
   );
 
   store.reset();
@@ -1179,6 +1176,67 @@ test("REQ-022 todos tab simplifies employee buttons, renders reply attachments &
   assert.equal(detectIncomingTransfers([], [9], [{ id: 9, title: "转交任务", transfer_by: "alice" }]).length, 1);
   assert.deepEqual(detectCreatorCompletedTodos(null, [20], []), []);
   assert.equal(detectCreatorCompletedTodos([], [20], [{ id: 20, title: "已完结", assignee: "bob" }]).length, 1);
+
+  store.reset();
+});
+
+/**
+ * REQ-023: Projects tab renders unified project/site cards, submit req/bug,
+ * review inbox with ready vs waiting-feedback todos, and mandatory project
+ * selection on AI todo draft preview.
+ */
+test("REQ-023 projects tab renders unified cards & inbox, and AI todo preview requires project decision", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { tabs, store } = mod.__internals;
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+
+  store.reset();
+  const proj = {
+    id: 1,
+    org_id: 1,
+    org_name: "仓际云仓",
+    name: "三只松鼠 · 合肥",
+    url: "https://songshu-hf.example.com",
+    description: "合肥结算系统",
+    status: "active",
+    pendingRequirements: 2,
+    pendingBugs: 1,
+    linkedTodoCount: 3,
+    members: [{ username: "alice", note: "" }],
+  };
+  store.set("projects", {
+    visible: [proj],
+    rows: [proj],
+    orgs: [{ id: 1, name: "仓际云仓" }],
+    selectedId: 1,
+    inboxItems: [
+      { id: 5, project_id: 1, kind: "bug", title: "导出按钮无响应", content: "点导出报错", status: "pending", resolution_note: "", creator: "alice", attachments: [{ id: 1, filename: "screen.png", size: 2048 }], canManage: true },
+    ],
+    linkedTodos: [
+      { id: 8, title: "收集11月异常单", assignee: "alice", creator: "owner", status: "done", ready: true, reply_text: "已整理完毕", attachments: [] },
+      { id: 9, title: "核对运费", assignee: "alice", creator: "owner", status: "open", ready: false, reply_text: "", attachments: [] },
+    ],
+  });
+  store.set("todos", {
+    projects: [proj],
+    members: ["alice"],
+    directory: [{ username: "alice", note: "" }],
+    drafts: [{ _key: "d1", title: "帮我查一下报表", assignee: "alice", project_id: "", priority: "normal", due_date: "", issues: [] }],
+    summary: { username: "alice", myOpenCount: 0, myOverdueCount: 0, adminPendingInboxCount: 3 },
+  });
+
+  const projText = JSON.stringify(render(tabs.ALL_TABS.projects.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], caps: ["tab.projects"] }, host: "spark" })));
+  assert.ok(projText.includes("三只松鼠 · 合肥"), "renders project card");
+  assert.ok(projText.includes("projectOpenSite"), "renders direct site link when url present");
+  assert.ok(projText.includes("projectSubmitReq") && projText.includes("projectSubmitBug"), "renders submit requirement & report bug buttons");
+  assert.ok(projText.includes("导出按钮无响应") && projText.includes("screen.png"), "renders project inbox items & attachments");
+  assert.ok(projText.includes("projectTodoStageReady") && projText.includes("projectTodoStageWaiting"), "distinguishes ready vs waiting-feedback linked todos");
+
+  const todoText = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"], caps: ["tab.todos"] }, host: "spark" })));
+  assert.ok(todoText.includes("todoDraftSelectProject"), "AI preview prompts mandatory project choice");
+  assert.ok(todoText.includes("todoDraftProjectRequired"), "undecided project shows warning prompt");
+  assert.ok(todoText.includes("todoProjectUnlinkedOffice"), "offers explicit general office task option");
 
   store.reset();
 });

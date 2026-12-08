@@ -526,6 +526,7 @@ export const actions = {
         name: project.name ?? '',
         aliases: project.aliases ?? '',
         description: project.description ?? '',
+        url: project.url ?? '',
         status: project.status ?? 'active',
       },
       note: null,
@@ -545,6 +546,7 @@ export const actions = {
           name: form.name,
           aliases: form.aliases,
           description: form.description,
+          url: form.url ?? '',
           status: form.status || 'active',
         },
       });
@@ -554,11 +556,115 @@ export const actions = {
         store.set('projects', {
           orgs: res.orgs ?? [],
           rows: res.projects ?? [],
-          form: { id: '', org_id: orgs[0] ? String(orgs[0].id) : '', name: '', aliases: '', description: '', status: 'active' },
+          form: { id: '', org_id: orgs[0] ? String(orgs[0].id) : '', name: '', aliases: '', description: '', url: '', status: 'active' },
           note: null,
         });
         void actions.loadProjects();
       }
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  /** REQ-023: Project inbox (requirements, bugs & linked todos) + multi-file upload. */
+  async loadProjectInbox(projectId) {
+    const pid = projectId != null ? Number(projectId) : store.get('projects').selectedId;
+    if (!pid) return;
+    store.set('projects', { selectedId: pid, inboxBusy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/projects/items', { action: 'inbox', project_id: pid, ready_only: false });
+      if (res?.ok) {
+        store.set('projects', {
+          selectedId: pid,
+          inboxItems: res.items ?? [],
+          linkedTodos: res.linkedTodos ?? [],
+          inboxBusy: false,
+        });
+      } else {
+        store.set('projects', { inboxBusy: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      }
+    } catch (e) {
+      store.set('projects', { inboxBusy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async submitProjectItem({ project_id, kind, title, content, files = [] }) {
+    store.set('projects', { submitting: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/projects/items', {
+        action: 'create',
+        project_id: Number(project_id),
+        kind,
+        title: String(title ?? '').trim(),
+        content: String(content ?? '').trim(),
+      });
+      if (!res?.ok || !res.item?.id) {
+        store.set('projects', { submitting: false, note: { tone: 'bad', text: res?.error ?? '提交失败' } });
+        return false;
+      }
+      const itemId = res.item.id;
+      for (const file of Array.from(files ?? [])) {
+        if (!file || file.size > 20 * 1024 * 1024) continue;
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result ?? '');
+            const idx = raw.indexOf(',');
+            resolve(idx >= 0 ? raw.slice(idx + 1) : raw);
+          };
+          reader.onerror = () => reject(new Error('读取文件失败'));
+          reader.readAsDataURL(file);
+        });
+        await post('/spark-dash/api/projects/attachments', {
+          action: 'upload',
+          item_id: itemId,
+          filename: file.name || 'attachment.bin',
+          mime: file.type || '',
+          content_base64: base64,
+        });
+      }
+      store.set('projects', { submitting: false });
+      void actions.loadProjects();
+      void actions.loadTodoSummary();
+      await actions.loadProjectInbox(Number(project_id));
+      return true;
+    } catch (e) {
+      store.set('projects', { submitting: false, note: { tone: 'bad', text: message(e) } });
+      return false;
+    }
+  },
+
+  async updateProjectItem(id, patch) {
+    store.set('projects', { note: null });
+    try {
+      const res = await post('/spark-dash/api/projects/items', { action: 'update', id, ...patch });
+      if (!res?.ok) {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? '更新失败' } });
+        return false;
+      }
+      void actions.loadProjects();
+      void actions.loadTodoSummary();
+      const pid = store.get('projects').selectedId;
+      if (pid) await actions.loadProjectInbox(pid);
+      return true;
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+      return false;
+    }
+  },
+
+  async deleteProjectItem(id) {
+    store.set('projects', { note: null });
+    try {
+      const res = await post('/spark-dash/api/projects/items', { action: 'delete', id });
+      if (!res?.ok) {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? '删除失败' } });
+        return;
+      }
+      void actions.loadProjects();
+      void actions.loadTodoSummary();
+      const pid = store.get('projects').selectedId;
+      if (pid) await actions.loadProjectInbox(pid);
     } catch (e) {
       store.set('projects', { note: { tone: 'bad', text: message(e) } });
     }
@@ -768,6 +874,7 @@ export const actions = {
             myOverdueCount: Number(res.myOverdueCount ?? 0),
             incomingTransferCount: Number(res.incomingTransferCount ?? 0),
             myBadgeCount: Number(res.myBadgeCount ?? ((res.myOpenCount ?? 0) + (res.incomingTransferCount ?? 0))),
+            adminPendingInboxCount: Number(res.adminPendingInboxCount ?? 0),
             myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
             incomingTransferIds: Array.isArray(res.incomingTransferIds) ? res.incomingTransferIds : [],
             incomingTransfers: Array.isArray(res.incomingTransfers) ? res.incomingTransfers : [],
@@ -803,7 +910,11 @@ export const actions = {
   async loadProjects() {
     try {
       const res = await api('/spark-dash/api/projects');
-      if (res?.ok) store.set('todos', { projects: res.projects ?? [] });
+      if (res?.ok) {
+        const list = res.projects ?? [];
+        store.set('todos', { projects: list });
+        store.set('projects', { visible: list });
+      }
     } catch {
       /* keep last project list */
     }
@@ -952,6 +1063,7 @@ export const actions = {
     let lastSummary = null;
     try {
       for (const draft of drafts) {
+        const linkedPid = draft.project_id && draft.project_id !== 'none' ? Number(draft.project_id) : null;
         const res = await post('/spark-dash/api/todos', {
           action: 'create',
           title: String(draft.title ?? '').trim(),
@@ -959,7 +1071,7 @@ export const actions = {
           assignee: String(draft.assignee ?? '').trim(),
           priority: draft.priority || 'normal',
           due_date: draft.due_date || '',
-          ...(draft.project_id ? { project_id: Number(draft.project_id) } : null),
+          ...(linkedPid ? { project_id: linkedPid } : null),
         });
         if (!res?.ok) {
           remaining.push({ ...draft, error: res?.error ?? 'failed' });

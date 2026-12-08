@@ -295,7 +295,16 @@ test("gateway account note, /v1/op/members directory+CST date, keyword/assignee 
 test("registerTeamTools registers into a minimal tools registry", () => {
   const names = [];
   registerTeamTools({ tools: { register: (t) => names.push(t.name) } });
-  assert.deepEqual(names, ["team_projects", "team_members", "team_todo_list", "team_todo_create", "team_todo_update", "team_attachment_read"]);
+  assert.deepEqual(names, [
+    "team_projects",
+    "team_members",
+    "team_todo_list",
+    "team_todo_create",
+    "team_todo_update",
+    "team_attachment_read",
+    "team_project_inbox",
+    "team_project_item_update",
+  ]);
 });
 
 test("team_projects and project-aware todo tools pass project context cleanly", async () => {

@@ -7,6 +7,7 @@
 export const PERMISSIONS = {
   'tab.overview': ['member', 'admin'],
   'tab.todos': ['member', 'admin'],
+  'tab.projects': ['member', 'admin'],
   'tab.models': ['admin'],
   'tab.services': ['admin'],
   'tab.agents': ['member', 'admin'],
