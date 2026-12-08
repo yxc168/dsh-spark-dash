@@ -681,15 +681,12 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
   assert.ok(!texts.overview.includes("sitesAdmin"), "REQ-023: sites moved from overview into Projects tab");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
-  assert.ok(texts.users.includes("yxc168"), "REQ-024: the users tab lists the accounts");
-  assert.ok(texts.users.includes("accountNote"), "the users table includes role/alias note column");
-  assert.ok(texts.users.includes("authorizedProjects"), "the users tab renders project authorization chips");
-  assert.ok(texts.users.includes("createAdmin") && texts.users.includes("signedInDevices") && texts.users.includes("feedbackList"), "the users tab hosts admin governance sections");
-  assert.ok(!texts.users.includes("orgsAndProjects"), "org/project CRUD moved to Projects tab, not duplicated in Users");
-  // REQ-003 / REQ-024: the owner defines groups and toggles memberships from the users tab.
-  assert.ok(texts.users.includes("运维"), "the groups section lists a group");
-  assert.ok(texts.users.includes("capCardSites"), "a group shows its capability chips");
-  assert.ok(texts.users.includes("action.agents.write"), "the account row offers the group toggle");
+  assert.ok(texts.users.includes("yxc168"), "REQ-024/028: the users workbench lists the accounts");
+  assert.ok(texts.users.includes("usersSecPeople") && texts.users.includes("usersSecGroups") && texts.users.includes("usersSecSystem"), "REQ-028: users tab exposes 3 top sections");
+  assert.ok(texts.users.includes("usersProjectBuckets") && texts.users.includes("usersGroupBuckets"), "REQ-028: left rail renders project & group drop buckets");
+  assert.ok(texts.users.includes("三只松鼠合肥"), "the users workbench renders project buckets & chips");
+  assert.ok(texts.users.includes("运维"), "the left rail lists groups");
+  assert.ok(!texts.users.includes("orgsAndProjects"), "org/project CRUD stays in Projects tab, not duplicated in Users");
 
   // REQ-024: top-bar Account page is a slim personal center for both admin and member.
   for (const expected of ["tokensMine", "changePassword", "signOut", "mcpAccess"]) {
@@ -1283,17 +1280,53 @@ test("REQ-024 users tab is admin-only, hidden in member preview, and account pag
   });
   store.set("projects", {
     orgs: [{ id: 1, name: "仓际云仓" }],
-    rows: [{ id: 1, org_id: 1, org_name: "仓际云仓", name: "松鼠合肥", status: "active" }],
+    rows: [
+      { id: 1, org_id: 1, org_name: "仓际云仓", name: "松鼠合肥", status: "active" },
+      { id: 2, org_id: 1, org_name: "仓际云仓", name: "松鼠长沙", status: "active" },
+    ],
   });
 
   // Member and member-preview render null for UsersBody (double guard)
   assert.equal(render(tabs.ALL_TABS.users.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" })), null);
 
-  // Admin renders Users tab with pending approvals, note, group/project chips, resetPassword & capTabProjects
-  const usersText = JSON.stringify(render(tabs.ALL_TABS.users.render({ t: (k) => k, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" })));
-  for (const expected of ["pending1", "alice", "A5仓长", "松鼠合肥", "resetPassword", "capTabProjects", "createAdmin", "signedInDevices", "feedbackList"]) {
-    assert.ok(usersText.includes(expected), `Users tab renders ${expected}`);
+  // Admin renders Users workbench across all 3 sections (People, Groups, System)
+  const adminCtx = { t: (k) => k, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
+  const peopleText = JSON.stringify(render(mod.__internals.UsersBody({ ctx: adminCtx, initialSection: "people" })));
+  for (const expected of ["pending1", "alice", "A5仓长", "松鼠合肥", "usersProjectBuckets", "usersGroupBuckets", "usersAddChip", "usersMoreActions", '"draggable":true']) {
+    assert.ok(peopleText.includes(expected), `Users people workbench renders ${expected}`);
   }
+  const groupsText = JSON.stringify(render(mod.__internals.UsersBody({ ctx: adminCtx, initialSection: "groups" })));
+  for (const expected of ["capTabProjects", "capTodosViewAll", "usersNewGroup", "groupDelete"]) {
+    assert.ok(groupsText.includes(expected), `Users groups matrix renders ${expected}`);
+  }
+  const sysText = JSON.stringify(render(mod.__internals.UsersBody({ ctx: adminCtx, initialSection: "system" })));
+  for (const expected of ["createAdmin", "signedInDevices", "feedbackList"]) {
+    assert.ok(sysText.includes(expected), `Users system ops renders ${expected}`);
+  }
+
+  // REQ-028: pure filter & drag-drop bucket authorization logic
+  const rows = [
+    { username: "pending1", role: "member", status: "pending", projects: [], groups: [] },
+    { username: "alice", role: "member", status: "active", note: "A5仓长", projects: [1], groups: ["member"] },
+    { username: "bob", role: "member", status: "disabled", note: "财务", projects: [], groups: ["member"] },
+  ];
+  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "all" }, search: "" }).map((r) => r.username), ["alice", "bob"]);
+  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "disabled" }, search: "" }).map((r) => r.username), ["bob"]);
+  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "project", id: 1 }, search: "" }).map((r) => r.username), ["alice"]);
+  assert.deepEqual(mod.__internals.filterUsersList(rows, { filter: { kind: "all" }, search: "仓长" }).map((r) => r.username), ["alice"]);
+
+  const calls = [];
+  const dropActions = {
+    grantMemberProject: async (u, pid) => { calls.push(["project", u, pid]); return { ok: true, already: false }; },
+    grantMemberGroup: async (u, gid) => { calls.push(["group", u, gid]); return { ok: true, already: true }; },
+  };
+  const dropRes1 = await mod.__internals.applyBucketDrop({ username: "bob", bucketKind: "project", bucketId: 1, bucketName: "松鼠合肥", actions: dropActions, t: (k) => k });
+  assert.equal(dropRes1.tone, "ok");
+  assert.ok(dropRes1.text.includes("usersAddedToBucket"));
+  const dropRes2 = await mod.__internals.applyBucketDrop({ username: "alice", bucketKind: "group", bucketId: "member", bucketName: "成员", actions: dropActions, t: (k) => k });
+  assert.equal(dropRes2.tone, "ok");
+  assert.ok(dropRes2.text.includes("usersAlreadyInBucket"));
+  assert.deepEqual(calls, [["project", "bob", 1], ["group", "alice", "member"]]);
 
   // Account page file is genuinely slimmed down (< 300 lines vs old 816 lines)
   const accountSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "client", "tabs", "account.js"), "utf8");

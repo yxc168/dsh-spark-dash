@@ -138,13 +138,59 @@ export const usersActions = {
       });
       if (!res?.ok) {
         store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
-        return;
+        return { ok: false, error: res?.error ?? 'failed' };
       }
       store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
       await actions.loadAccounts();
       void actions.loadProjects();
+      return { ok: true, added: !current.includes(pid) };
     } catch (e) {
       store.set('projects', { note: { tone: 'bad', text: message(e) } });
+      return { ok: false, error: message(e) };
+    }
+  },
+
+  /** REQ-028: idempotent grant (for drag-drop onto project bucket & batch add). */
+  async grantMemberProject(username, projectId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
+    const pid = Number(projectId);
+    if (current.includes(pid)) return { ok: true, already: true };
+    return actions.toggleMemberProject(username, pid);
+  },
+
+  /** REQ-028: idempotent grant (for drag-drop onto group bucket & batch add). */
+  async grantMemberGroup(username, groupId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    if (row?.role === 'admin') return { ok: true, already: true, admin: true };
+    const current = Array.isArray(row?.groups) ? row.groups : [];
+    if (current.includes(groupId)) return { ok: true, already: true };
+    await actions.toggleMemberGroup(username, groupId);
+    return { ok: true, already: false };
+  },
+
+  /** REQ-028: batch point-and-click add multiple members to a project or group. */
+  async batchGrantBucket(kind, targetId, usernames = []) {
+    for (const username of usernames) {
+      if (kind === 'project') await actions.grantMemberProject(username, targetId);
+      else if (kind === 'group') await actions.grantMemberGroup(username, targetId);
+    }
+  },
+
+  /** REQ-028: toggle a capability directly on an existing group card and save immediately. */
+  async toggleExistingGroupCap(group, cap) {
+    const current = Array.isArray(group?.caps) ? group.caps : [];
+    const caps = current.includes(cap) ? current.filter((c) => c !== cap) : [...current, cap];
+    store.set('groups', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'groups',
+        args: { action: 'save', id: group.id, name: group.name, caps },
+      });
+      if (!res?.ok) store.set('groups', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      else store.set('groups', { rows: res.groups ?? [] });
+    } catch (e) {
+      store.set('groups', { note: { tone: 'bad', text: message(e) } });
     }
   },
 
