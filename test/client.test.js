@@ -1001,3 +1001,88 @@ test("todos tab sits after overview, hides team-all in member view, and drives t
   assert.ok(!draftsTree.includes("todoCreate"), "manual composer stays collapsed unless opened");
   store.reset();
 });
+
+/**
+ * REQ-020: Sidebar wide workbench card + compact rail badge + incremental
+ * desktop notification guard (no spam on initial load).
+ */
+test("sidebar card expands top 2 todos in wide mode, coexists with update badge, stays compact in rail, and notifies only on new ids", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { store, detectNewTodos, notifyNewTodos } = mod.__internals;
+
+  store.reset();
+  store.set("todos", {
+    summary: {
+      myOpenCount: 3,
+      myOverdueCount: 1,
+      myOpenIds: [11, 12, 13],
+      topOpen: [
+        { id: 11, title: "核对11月松鼠账单", due_date: "2026-12-01", priority: "high", project_name: "三只松鼠合肥", creator: "owner", overdue: true },
+        { id: 12, title: "确认运费结算表", due_date: "2026-12-10", priority: "normal", project_name: null, creator: "alice", overdue: false },
+      ],
+      createdOpenCount: 0,
+      totalOpenCount: null,
+      canViewAll: false,
+      username: "bob",
+    },
+  });
+
+  const { ctx, registered } = fakeCtx();
+  mod.apply(ctx);
+  const trigger = registered.find((entry) => entry.options.id === "spark-dash-open");
+
+  // Wide mode: full-width card showing top 2 todos + clicking summary navigates to todos tab
+  const wideNode = render(trigger.component({ wide: true, t: (key) => key }));
+  const wideJson = JSON.stringify(wideNode);
+  assert.equal(wideNode.type, "div", "wide sidebar renders a workbench card container");
+  assert.ok(wideJson.includes('"width":"100%"'), "wide card fills the sidebar column");
+  assert.ok(wideJson.includes("[三只松鼠合肥] 核对11月松鼠账单"), "first priority todo renders with project prefix");
+  assert.ok(wideJson.includes("确认运费结算表"), "second priority todo renders");
+  assert.ok(wideJson.includes("var(--dsw-alias-state-error-primary)"), "red badge uses official error token");
+
+  // Click the summary button -> switches active tab to 'todos'
+  const summaryBtn = wideNode.children[1];
+  assert.equal(summaryBtn.type, "button");
+  summaryBtn.props.onClick();
+  assert.equal(store.get("ui").tab, "todos", "clicking sidebar todo summary opens todos tab directly");
+
+  // Collapsed narrow rail: compact icon button with numeric badge, no expanded summary
+  const railNode = render(trigger.component({ wide: false, t: (key) => key }));
+  const railJson = JSON.stringify(railNode);
+  assert.equal(railNode.type, "button", "collapsed rail stays a compact icon button");
+  assert.ok(railJson.includes('"3"'), "rail shows numeric open badge");
+  assert.ok(!railJson.includes("确认运费结算表"), "rail never overflows with expanded summary rows");
+
+  // Incremental notification detection: initial load (null) never fires; new id fires
+  assert.deepEqual(detectNewTodos(null, [11, 12], []), [], "first load never notifies");
+  assert.deepEqual(detectNewTodos([11, 12], [11, 12], []), [], "unchanged ids do not notify");
+  const added = detectNewTodos([11], [11, 12], [{ id: 12, title: "新任务", creator: "owner" }]);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].title, "新任务");
+
+  // Notification API invoked cleanly when granted
+  const realNotif = globalThis.Notification;
+  const fired = [];
+  function FakeNotification(title, opts) {
+    fired.push({ title, opts });
+  }
+  FakeNotification.permission = "granted";
+  globalThis.Notification = FakeNotification;
+  try {
+    assert.equal(notifyNewTodos(added, (k) => k, () => {}), true);
+    assert.equal(fired.length, 1);
+    assert.ok(fired[0].title.includes("新任务"));
+  } finally {
+    if (realNotif === undefined) delete globalThis.Notification;
+    else globalThis.Notification = realNotif;
+  }
+
+  // Polling interval & visibility/focus hooks present
+  const src = sourceText();
+  assert.match(src, /20_000/, "sidebar polls every 20s");
+  assert.match(src, /visibilitychange/, "refreshes when window becomes visible");
+  assert.match(src, /addEventListener\('focus'/, "refreshes on window focus");
+
+  store.reset();
+});

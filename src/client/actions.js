@@ -293,7 +293,7 @@ export const actions = {
       nlText: '',
       nlError: null,
       drafts: [],
-      summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     });
     await actions.loadAuth();
   },
@@ -686,6 +686,8 @@ export const actions = {
           summary: {
             myOpenCount: Number(res.myOpenCount ?? 0),
             myOverdueCount: Number(res.myOverdueCount ?? 0),
+            myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
+            topOpen: Array.isArray(res.topOpen) ? res.topOpen : [],
             createdOpenCount: Number(res.createdOpenCount ?? 0),
             totalOpenCount: res.totalOpenCount ?? null,
             canViewAll: Boolean(res.canViewAll),

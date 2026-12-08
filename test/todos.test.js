@@ -262,6 +262,11 @@ test("default sorting places overdue first, then due date asc, priority high>nor
     assert.equal(listed.body.todos[0].overdue, true, "overdue item is flagged");
     assert.equal(listed.body.summary.myOverdueCount, 1);
     assert.equal(listed.body.summary.myOpenCount, 5);
+    assert.equal(listed.body.summary.myOpenIds.length, 5, "summary carries open todo ids for incremental notifications");
+    assert.equal(listed.body.summary.topOpen.length, 2, "summary carries top 2 prioritized open todos");
+    assert.equal(listed.body.summary.topOpen[0].title, "overdue-normal", "topOpen follows priority/overdue sort order");
+    assert.equal(listed.body.summary.topOpen[1].title, "future-early");
+    assert.equal(listed.body.summary.topOpen[0].creator, "owner");
   } finally {
     state.restore();
   }

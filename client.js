@@ -7,9 +7,10 @@
   var getReact = () => React;
   var h = (...args) => React.createElement(...args);
   var useEffect = (...args) => React.useEffect(...args);
+  var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.38.0";
+  var BUNDLE = "0.39.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -219,6 +220,8 @@
       todoDraftsPublished: "Published",
       todoDraftSelectAssignee: "Select assignee\u2026",
       todoSwitchManual: "Switch to manual form",
+      sidebarNewTodoTitle: "New team todo",
+      sidebarOpenTodos: "Open todos",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -579,6 +582,8 @@
       todoDraftsPublished: "\u5DF2\u53D1\u5E03\u5F85\u529E",
       todoDraftSelectAssignee: "\u8BF7\u9009\u62E9\u8D1F\u8D23\u4EBA\u2026",
       todoSwitchManual: "\u5207\u6362\u624B\u52A8\u586B\u5199",
+      sidebarNewTodoTitle: "\u6536\u5230\u65B0\u7684\u56E2\u961F\u5F85\u529E",
+      sidebarOpenTodos: "\u67E5\u770B\u5F85\u529E",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1425,7 +1430,7 @@
       members: [],
       directory: [],
       projects: [],
-      summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
       scope: "mine",
       status: "open",
       projectFilter: "",
@@ -1770,7 +1775,7 @@
         nlText: "",
         nlError: null,
         drafts: [],
-        summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
+        summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
       });
       await actions.loadAuth();
     },
@@ -2129,6 +2134,8 @@
             summary: {
               myOpenCount: Number(res.myOpenCount ?? 0),
               myOverdueCount: Number(res.myOverdueCount ?? 0),
+              myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
+              topOpen: Array.isArray(res.topOpen) ? res.topOpen : [],
               createdOpenCount: Number(res.createdOpenCount ?? 0),
               totalOpenCount: res.totalOpenCount ?? null,
               canViewAll: Boolean(res.canViewAll),
@@ -4514,14 +4521,62 @@
       h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, signedIn ? name.slice(0, 10) : t("signIn"))
     );
   }
+  function detectNewTodos(prevIds, nextIds, topOpen = []) {
+    if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
+    const known = new Set(prevIds.map(Number));
+    const addedIds = nextIds.map(Number).filter((id) => !known.has(id));
+    if (addedIds.length === 0) return [];
+    const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
+    return addedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, creator: "" });
+  }
+  function notifyNewTodos(added, t, onOpenTodos) {
+    if (!Array.isArray(added) || added.length === 0) return false;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+    try {
+      const first = added[0];
+      const title = added.length === 1 ? `${t("sidebarNewTodoTitle")}\uFF1A${first.title}` : `${t("sidebarNewTodoTitle")}\uFF08${added.length}\uFF09`;
+      const body = [
+        first.title,
+        first.creator ? `${t("todoCreator")}: ${first.creator}` : null,
+        added.length > 1 ? `\u2026 +${added.length - 1}` : null
+      ].filter(Boolean).join(" \xB7 ");
+      const note = new Notification(title, { body });
+      note.onclick = () => {
+        try {
+          if (typeof window !== "undefined" && typeof window.focus === "function") window.focus();
+        } catch {
+        }
+        if (typeof onOpenTodos === "function") onOpenTodos();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
   function SparkButton(props) {
     const t = props?.t ?? ((key) => key);
     const wide = props?.wide !== false;
     const [needsUpdate, setNeedsUpdate] = useState(null);
     const todosSlice = useSlice("todos");
+    const seenIdsRef = useRef(null);
+    const lastCheckAtRef = useRef(0);
+    const openPanel = (targetTab = null) => {
+      if (targetTab) actions.openTab(targetTab);
+      setOpen(true);
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "default" && typeof Notification.requestPermission === "function") {
+          void Notification.requestPermission().catch(() => {
+          });
+        }
+      } catch {
+      }
+    };
     useEffect(() => {
       let alive = true;
-      const check = async () => {
+      const check = async (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastCheckAtRef.current < 1500) return;
+        lastCheckAtRef.current = now;
         try {
           const res = await api("/spark-dash/api/plugin");
           if (!alive) return;
@@ -4533,10 +4588,19 @@
           const sum = await api("/spark-dash/api/todos/summary");
           if (!alive) return;
           if (sum?.ok) {
+            const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
+            const topOpen2 = Array.isArray(sum.topOpen) ? sum.topOpen : [];
+            const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen2);
+            seenIdsRef.current = nextIds;
+            if (added.length > 0) {
+              notifyNewTodos(added, t, () => openPanel("todos"));
+            }
             store.set("todos", {
               summary: {
                 myOpenCount: Number(sum.myOpenCount ?? 0),
                 myOverdueCount: Number(sum.myOverdueCount ?? 0),
+                myOpenIds: nextIds,
+                topOpen: topOpen2,
                 createdOpenCount: Number(sum.createdOpenCount ?? 0),
                 totalOpenCount: sum.totalOpenCount ?? null,
                 canViewAll: Boolean(sum.canViewAll),
@@ -4547,77 +4611,264 @@
         } catch {
         }
       };
-      void check();
-      const timer = window.setInterval(check, 6e4);
+      void check(true);
+      const timer = window.setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) void check(true);
+      }, 2e4);
+      const onFocus = () => void check(false);
+      const onVis = () => {
+        if (typeof document !== "undefined" && !document.hidden) void check(false);
+      };
+      if (typeof window.addEventListener === "function") window.addEventListener("focus", onFocus);
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("visibilitychange", onVis);
+      }
       return () => {
         alive = false;
         window.clearInterval(timer);
+        if (typeof window.removeEventListener === "function") window.removeEventListener("focus", onFocus);
+        if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+          document.removeEventListener("visibilitychange", onVis);
+        }
       };
     }, []);
-    const openTodos = Number(todosSlice?.summary?.myOpenCount ?? 0);
-    const overdueTodos = Number(todosSlice?.summary?.myOverdueCount ?? 0);
+    const summary = todosSlice?.summary ?? {};
+    const openTodos = Number(summary.myOpenCount ?? 0);
+    const overdueTodos = Number(summary.myOverdueCount ?? 0);
+    const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
     const todoBadgeText = openTodos > 99 ? "99+" : String(openTodos);
-    const showTodoBadge = !needsUpdate && openTodos > 0;
-    const label = needsUpdate ? needsUpdate.pending ? t("badgeRestart") : `${t("badgeUpdate")} ${needsUpdate.to ?? ""}`.trim() : null;
-    const titleText = needsUpdate ? needsUpdate.pending ? `${label}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : `${t("title")} \u2014 ${label}` : openTodos > 0 ? `${t("title")} \u2014 ${openTodos} ${t("todoBadgeHint")}` : t("title");
-    return h(
-      "button",
-      {
-        type: "button",
-        onClick: () => setOpen(true),
-        title: titleText,
-        "aria-label": titleText,
-        style: {
-          ...S.btn,
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6,
-          padding: wide ? "4px 10px" : "4px 6px",
-          minWidth: wide ? void 0 : 28,
-          position: "relative",
-          ...needsUpdate ? { borderColor: C.bad, color: C.bad } : null
-        }
-      },
-      h("span", { "aria-hidden": true, style: { fontSize: 13 } }, "\u26A1"),
-      wide ? h("span", null, t("open")) : null,
-      needsUpdate ? h("span", {
-        title: label,
-        style: {
-          position: "absolute",
-          top: -4,
-          right: -4,
-          minWidth: 8,
-          height: 8,
-          borderRadius: "50%",
-          background: C.bad,
-          boxShadow: `0 0 0 2px ${C.bg ?? "transparent"}`
-        }
-      }) : showTodoBadge ? h(
-        "span",
+    const updateLabel = needsUpdate ? needsUpdate.pending ? t("badgeRestart") : `${t("badgeUpdate")} ${needsUpdate.to ?? ""}`.trim() : null;
+    const tooltipParts = [t("title")];
+    if (openTodos > 0) {
+      tooltipParts.push(
+        `${openTodos} ${t("todoBadgeHint")}${overdueTodos > 0 ? `\uFF08${t("todoOverdue")} ${overdueTodos}\uFF09` : ""}`
+      );
+      if (topOpen[0]?.title) tooltipParts.push(topOpen[0].title);
+    }
+    if (updateLabel) {
+      tooltipParts.push(
+        needsUpdate.pending ? `${updateLabel}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : updateLabel
+      );
+    }
+    const titleText = tooltipParts.join(" \u2014 ");
+    if (!wide) {
+      return h(
+        "button",
         {
-          className: "sd-num",
-          title: `${openTodos} ${t("todoBadgeHint")}`,
+          type: "button",
+          className: "sd-btn",
+          onClick: () => openPanel(openTodos > 0 ? "todos" : null),
+          title: titleText,
+          "aria-label": titleText,
           style: {
-            position: "absolute",
-            top: -5,
-            right: -5,
-            minWidth: 16,
-            height: 16,
-            padding: "0 4px",
-            borderRadius: 99,
-            background: overdueTodos > 0 ? C.bad : C.primaryFill,
-            color: C.onPrimary,
-            fontSize: 10,
-            fontWeight: 600,
-            lineHeight: "16px",
-            textAlign: "center",
-            boxSizing: "border-box"
+            ...S.btn,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "4px 6px",
+            minWidth: 28,
+            height: 28,
+            position: "relative",
+            ...needsUpdate ? { borderColor: C.bad, color: C.bad } : null
           }
         },
-        todoBadgeText
-      ) : null,
-      wide && needsUpdate ? h("span", { style: { fontSize: 11, fontWeight: 600, color: C.bad } }, label) : null
+        h("span", { "aria-hidden": true, style: { fontSize: 13 } }, "\u26A1"),
+        openTodos > 0 ? h(
+          "span",
+          {
+            className: "sd-num",
+            style: {
+              position: "absolute",
+              top: -5,
+              right: -5,
+              minWidth: 16,
+              height: 16,
+              padding: "0 4px",
+              borderRadius: 99,
+              background: C.bad,
+              color: C.onPrimary,
+              fontSize: 10,
+              fontWeight: 700,
+              lineHeight: "16px",
+              textAlign: "center",
+              boxSizing: "border-box"
+            }
+          },
+          todoBadgeText
+        ) : null,
+        needsUpdate ? h("span", {
+          title: updateLabel,
+          style: {
+            position: "absolute",
+            top: -3,
+            left: openTodos > 0 ? -3 : void 0,
+            right: openTodos > 0 ? void 0 : -3,
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            background: C.warn
+          }
+        }) : null
+      );
+    }
+    return h(
+      "div",
+      {
+        className: "sd-card",
+        style: {
+          width: "100%",
+          boxSizing: "border-box",
+          border: `1px solid ${needsUpdate ? C.bad : C.line2}`,
+          borderRadius: 10,
+          background: C.layer1,
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column"
+        }
+      },
+      h(
+        "button",
+        {
+          type: "button",
+          className: "sd-btn",
+          onClick: () => openPanel(null),
+          title: titleText,
+          "aria-label": titleText,
+          style: {
+            width: "100%",
+            boxSizing: "border-box",
+            border: "none",
+            background: "transparent",
+            color: C.text,
+            font: "inherit",
+            fontSize: 12.5,
+            fontWeight: 600,
+            padding: "7px 10px",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            cursor: "pointer",
+            textAlign: "left"
+          }
+        },
+        h("span", { "aria-hidden": true, style: { fontSize: 13, flex: "none" } }, "\u26A1"),
+        h("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t("open")),
+        needsUpdate ? h(
+          "span",
+          {
+            title: updateLabel,
+            style: {
+              ...S.pill(C.warn),
+              fontSize: 10,
+              fontWeight: 600,
+              padding: "0 5px",
+              lineHeight: "16px",
+              flex: "none"
+            }
+          },
+          updateLabel
+        ) : null,
+        openTodos > 0 ? h(
+          "span",
+          {
+            className: "sd-num",
+            title: `${openTodos} ${t("todoBadgeHint")}${overdueTodos > 0 ? ` \xB7 ${t("todoOverdue")} ${overdueTodos}` : ""}`,
+            style: {
+              minWidth: 18,
+              height: 18,
+              padding: "0 5px",
+              borderRadius: 99,
+              background: C.bad,
+              color: C.onPrimary,
+              fontSize: 10.5,
+              fontWeight: 700,
+              lineHeight: "18px",
+              textAlign: "center",
+              flex: "none",
+              boxSizing: "border-box"
+            }
+          },
+          todoBadgeText
+        ) : null
+      ),
+      openTodos > 0 && topOpen.length > 0 ? h(
+        "button",
+        {
+          type: "button",
+          className: "sd-btn",
+          onClick: () => openPanel("todos"),
+          title: t("sidebarOpenTodos"),
+          "aria-label": t("sidebarOpenTodos"),
+          style: {
+            width: "100%",
+            boxSizing: "border-box",
+            border: "none",
+            borderTop: `1px solid ${C.line}`,
+            background: "transparent",
+            color: C.dim,
+            font: "inherit",
+            fontSize: 11.5,
+            padding: "6px 10px 7px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            cursor: "pointer",
+            textAlign: "left"
+          }
+        },
+        topOpen.map(
+          (item) => h(
+            "div",
+            {
+              key: item.id,
+              style: {
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                width: "100%",
+                minWidth: 0
+              }
+            },
+            h("span", {
+              "aria-hidden": true,
+              style: {
+                width: 5,
+                height: 5,
+                borderRadius: "50%",
+                flex: "none",
+                background: item.overdue || item.priority === "high" ? C.bad : C.brand
+              }
+            }),
+            h(
+              "span",
+              {
+                style: {
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  color: C.text
+                }
+              },
+              item.project_name ? `[${item.project_name}] ${item.title}` : item.title
+            ),
+            item.due_date ? h(
+              "span",
+              {
+                className: "sd-num",
+                style: {
+                  flex: "none",
+                  fontSize: 10,
+                  color: item.overdue ? C.bad : C.tertiary,
+                  fontWeight: item.overdue ? 600 : 400
+                }
+              },
+              item.due_date.slice(5)
+            ) : null
+          )
+        )
+      ) : null
     );
   }
   function SparkPage(props) {
@@ -5024,7 +5275,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

@@ -1478,14 +1478,33 @@ def todo_summary(actor: str, user: dict | None) -> dict:
     with TODOS_LOCK:
         conn = _todos_conn()
         try:
-            my_open = conn.execute(
-                "SELECT COUNT(*) FROM todos WHERE assignee = ? AND status != 'done'",
-                (actor,),
-            ).fetchone()[0]
-            my_overdue = conn.execute(
-                "SELECT COUNT(*) FROM todos WHERE assignee = ? AND status != 'done' AND due_date IS NOT NULL AND due_date != '' AND due_date < ?",
-                (actor, today),
-            ).fetchone()[0]
+            open_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM todos WHERE assignee = ? AND status != 'done'",
+                    (actor,),
+                ).fetchall()
+            ]
+            open_rows.sort(key=lambda r: _todo_sort_key(r, today))
+            project_map = _project_lookup_map(conn)
+            my_open = len(open_rows)
+            my_overdue = sum(1 for r in open_rows if r.get("due_date") and r["due_date"] < today)
+            my_open_ids = [int(r["id"]) for r in open_rows]
+            top_open = []
+            for r in open_rows[:2]:
+                pid = int(r["project_id"]) if r.get("project_id") is not None else None
+                pname = project_map.get(pid, (None, None))[0] if pid is not None else None
+                top_open.append(
+                    {
+                        "id": int(r["id"]),
+                        "title": r["title"],
+                        "due_date": r.get("due_date") or None,
+                        "priority": r.get("priority") or "normal",
+                        "project_name": pname,
+                        "creator": r["creator"],
+                        "overdue": bool(r.get("due_date")) and r["due_date"] < today,
+                    }
+                )
             created_open = conn.execute(
                 "SELECT COUNT(*) FROM todos WHERE creator = ? AND status != 'done'",
                 (actor,),
@@ -1515,6 +1534,8 @@ def todo_summary(actor: str, user: dict | None) -> dict:
         "canViewAll": can_view_all,
         "myOpenCount": int(my_open),
         "myOverdueCount": int(my_overdue),
+        "myOpenIds": my_open_ids,
+        "topOpen": top_open,
         "createdOpenCount": int(created_open),
         "totalOpenCount": int(total_open) if total_open is not None else None,
     }

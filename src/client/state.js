@@ -40,7 +40,7 @@ export const initialState = {
     members: [],
     directory: [],
     projects: [],
-    summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+    summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     scope: 'mine',
     status: 'open',
     projectFilter: '',

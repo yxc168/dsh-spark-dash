@@ -7,7 +7,7 @@
 import { setReact, BUNDLE, fill, h } from './core.js';
 import { DICT } from './i18n.js';
 import { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, ensurePanelCss, sectionEl, S, PanelBoundary } from './ui.js';
-import { SparkButton, SparkPage } from './panel.js';
+import { SparkButton, SparkPage, detectNewTodos, notifyNewTodos } from './panel.js';
 import { ALL_TABS, TABS } from './tabs/index.js';
 import { usageSparkline } from './tabs/overview.js';
 import { store } from './state.js';
@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     setReact(React);
     return {
       inject: ['slots', 'locale'],
-      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits },
+      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos },
       apply(ctx) {
         ensurePanelCss();
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));

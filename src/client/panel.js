@@ -1,4 +1,4 @@
-import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, useIsOpen, useEffect, useState } from './core.js';
+import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, useIsOpen, useEffect, useRef, useState } from './core.js';
 import { permits } from './permissions.js';
 import { C, Field, PasswordField, S, ensurePanelCss, kvRows } from './ui.js';
 import { store, useSlice } from './state.js';
@@ -23,17 +23,77 @@ export function AccountChip({ auth, t, onOpen }) {
   );
 }
 
+/**
+ * REQ-020: Compute newly arrived todo ids compared to the previous snapshot.
+ * Skips the very first load (`prevIds === null`) so opening the app never spams
+ * desktop notifications for pre-existing tasks.
+ */
+export function detectNewTodos(prevIds, nextIds, topOpen = []) {
+  if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
+  const known = new Set(prevIds.map(Number));
+  const addedIds = nextIds.map(Number).filter((id) => !known.has(id));
+  if (addedIds.length === 0) return [];
+  const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
+  return addedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, creator: '' });
+}
+
+export function notifyNewTodos(added, t, onOpenTodos) {
+  if (!Array.isArray(added) || added.length === 0) return false;
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  try {
+    const first = added[0];
+    const title = added.length === 1 ? `${t('sidebarNewTodoTitle')}：${first.title}` : `${t('sidebarNewTodoTitle')}（${added.length}）`;
+    const body = [
+      first.title,
+      first.creator ? `${t('todoCreator')}: ${first.creator}` : null,
+      added.length > 1 ? `… +${added.length - 1}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const note = new Notification(title, { body });
+    note.onclick = () => {
+      try {
+        if (typeof window !== 'undefined' && typeof window.focus === 'function') window.focus();
+      } catch {
+        /* ignore */
+      }
+      if (typeof onOpenTodos === 'function') onOpenTodos();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function SparkButton(props) {
   const t = props?.t ?? ((key) => key);
   const wide = props?.wide !== false;
-  // The sidebar is where the eye lands, so the update notice lives here too:
-  // a red dot (and the word "update" when there is room) until the new version
-  // is running. It never blocks, it only makes the release impossible to miss.
+  // REQ-020: full-width workbench card in wide sidebar, compact icon + badge in
+  // collapsed rail. Update notice and todo badge coexist side by side.
   const [needsUpdate, setNeedsUpdate] = useState(null);
   const todosSlice = useSlice('todos');
+  const seenIdsRef = useRef(null);
+  const lastCheckAtRef = useRef(0);
+
+  const openPanel = (targetTab = null) => {
+    if (targetTab) actions.openTab(targetTab);
+    setOpen(true);
+    // Request desktop notification permission lazily inside a user click gesture.
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default' && typeof Notification.requestPermission === 'function') {
+        void Notification.requestPermission().catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
   useEffect(() => {
     let alive = true;
-    const check = async () => {
+    const check = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckAtRef.current < 1500) return;
+      lastCheckAtRef.current = now;
       try {
         const res = await api('/spark-dash/api/plugin');
         if (!alive) return;
@@ -46,10 +106,19 @@ export function SparkButton(props) {
         const sum = await api('/spark-dash/api/todos/summary');
         if (!alive) return;
         if (sum?.ok) {
+          const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
+          const topOpen = Array.isArray(sum.topOpen) ? sum.topOpen : [];
+          const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen);
+          seenIdsRef.current = nextIds;
+          if (added.length > 0) {
+            notifyNewTodos(added, t, () => openPanel('todos'));
+          }
           store.set('todos', {
             summary: {
               myOpenCount: Number(sum.myOpenCount ?? 0),
               myOverdueCount: Number(sum.myOverdueCount ?? 0),
+              myOpenIds: nextIds,
+              topOpen,
               createdOpenCount: Number(sum.createdOpenCount ?? 0),
               totalOpenCount: sum.totalOpenCount ?? null,
               canViewAll: Boolean(sum.canViewAll),
@@ -61,70 +130,80 @@ export function SparkButton(props) {
         /* todo badge is best-effort */
       }
     };
-    void check();
-    const timer = window.setInterval(check, 60_000);
+    void check(true);
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) void check(true);
+    }, 20_000);
+    const onFocus = () => void check(false);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) void check(false);
+    };
+    if (typeof window.addEventListener === 'function') window.addEventListener('focus', onFocus);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVis);
+    }
     return () => {
       alive = false;
       window.clearInterval(timer);
+      if (typeof window.removeEventListener === 'function') window.removeEventListener('focus', onFocus);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVis);
+      }
     };
   }, []);
-  const openTodos = Number(todosSlice?.summary?.myOpenCount ?? 0);
-  const overdueTodos = Number(todosSlice?.summary?.myOverdueCount ?? 0);
+
+  const summary = todosSlice?.summary ?? {};
+  const openTodos = Number(summary.myOpenCount ?? 0);
+  const overdueTodos = Number(summary.myOverdueCount ?? 0);
+  const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
   const todoBadgeText = openTodos > 99 ? '99+' : String(openTodos);
-  const showTodoBadge = !needsUpdate && openTodos > 0;
-  const label = needsUpdate
+  const updateLabel = needsUpdate
     ? needsUpdate.pending
       ? t('badgeRestart')
       : `${t('badgeUpdate')} ${needsUpdate.to ?? ''}`.trim()
     : null;
-  const titleText = needsUpdate
-    ? needsUpdate.pending
-      ? `${label}：更新已装好，${quitHint(t)}后重新打开即可生效`
-      : `${t('title')} — ${label}`
-    : openTodos > 0
-      ? `${t('title')} — ${openTodos} ${t('todoBadgeHint')}`
-      : t('title');
-  return h(
-    'button',
-    {
-      type: 'button',
-      onClick: () => setOpen(true),
-      title: titleText,
-      'aria-label': titleText,
-      style: {
-        ...S.btn,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        padding: wide ? '4px 10px' : '4px 6px',
-        minWidth: wide ? undefined : 28,
-        position: 'relative',
-        ...(needsUpdate ? { borderColor: C.bad, color: C.bad } : null),
+  const tooltipParts = [t('title')];
+  if (openTodos > 0) {
+    tooltipParts.push(
+      `${openTodos} ${t('todoBadgeHint')}${overdueTodos > 0 ? `（${t('todoOverdue')} ${overdueTodos}）` : ''}`
+    );
+    if (topOpen[0]?.title) tooltipParts.push(topOpen[0].title);
+  }
+  if (updateLabel) {
+    tooltipParts.push(
+      needsUpdate.pending ? `${updateLabel}：更新已装好，${quitHint(t)}后重新打开即可生效` : updateLabel
+    );
+  }
+  const titleText = tooltipParts.join(' — ');
+
+  // Collapsed rail (`wide=false`): compact square icon button with red numeric badge.
+  if (!wide) {
+    return h(
+      'button',
+      {
+        type: 'button',
+        className: 'sd-btn',
+        onClick: () => openPanel(openTodos > 0 ? 'todos' : null),
+        title: titleText,
+        'aria-label': titleText,
+        style: {
+          ...S.btn,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '4px 6px',
+          minWidth: 28,
+          height: 28,
+          position: 'relative',
+          ...(needsUpdate ? { borderColor: C.bad, color: C.bad } : null),
+        },
       },
-    },
-    h('span', { 'aria-hidden': true, style: { fontSize: 13 } }, '⚡'),
-    wide ? h('span', null, t('open')) : null,
-    needsUpdate
-      ? h('span', {
-          title: label,
-          style: {
-            position: 'absolute',
-            top: -4,
-            right: -4,
-            minWidth: 8,
-            height: 8,
-            borderRadius: '50%',
-            background: C.bad,
-            boxShadow: `0 0 0 2px ${C.bg ?? 'transparent'}`,
-          },
-        })
-      : showTodoBadge
+      h('span', { 'aria-hidden': true, style: { fontSize: 13 } }, '⚡'),
+      openTodos > 0
         ? h(
             'span',
             {
               className: 'sd-num',
-              title: `${openTodos} ${t('todoBadgeHint')}`,
               style: {
                 position: 'absolute',
                 top: -5,
@@ -133,10 +212,10 @@ export function SparkButton(props) {
                 height: 16,
                 padding: '0 4px',
                 borderRadius: 99,
-                background: overdueTodos > 0 ? C.bad : C.primaryFill,
+                background: C.bad,
                 color: C.onPrimary,
                 fontSize: 10,
-                fontWeight: 600,
+                fontWeight: 700,
                 lineHeight: '16px',
                 textAlign: 'center',
                 boxSizing: 'border-box',
@@ -145,7 +224,191 @@ export function SparkButton(props) {
             todoBadgeText
           )
         : null,
-    wide && needsUpdate ? h('span', { style: { fontSize: 11, fontWeight: 600, color: C.bad } }, label) : null
+      needsUpdate
+        ? h('span', {
+            title: updateLabel,
+            style: {
+              position: 'absolute',
+              top: -3,
+              left: openTodos > 0 ? -3 : undefined,
+              right: openTodos > 0 ? undefined : -3,
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: C.warn,
+            },
+          })
+        : null
+    );
+  }
+
+  // Wide sidebar (`wide=true`): full-width lightweight workbench card.
+  return h(
+    'div',
+    {
+      className: 'sd-card',
+      style: {
+        width: '100%',
+        boxSizing: 'border-box',
+        border: `1px solid ${needsUpdate ? C.bad : C.line2}`,
+        borderRadius: 10,
+        background: C.layer1,
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+      },
+    },
+    h(
+      'button',
+      {
+        type: 'button',
+        className: 'sd-btn',
+        onClick: () => openPanel(null),
+        title: titleText,
+        'aria-label': titleText,
+        style: {
+          width: '100%',
+          boxSizing: 'border-box',
+          border: 'none',
+          background: 'transparent',
+          color: C.text,
+          font: 'inherit',
+          fontSize: 12.5,
+          fontWeight: 600,
+          padding: '7px 10px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          cursor: 'pointer',
+          textAlign: 'left',
+        },
+      },
+      h('span', { 'aria-hidden': true, style: { fontSize: 13, flex: 'none' } }, '⚡'),
+      h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t('open')),
+      needsUpdate
+        ? h(
+            'span',
+            {
+              title: updateLabel,
+              style: {
+                ...S.pill(C.warn),
+                fontSize: 10,
+                fontWeight: 600,
+                padding: '0 5px',
+                lineHeight: '16px',
+                flex: 'none',
+              },
+            },
+            updateLabel
+          )
+        : null,
+      openTodos > 0
+        ? h(
+            'span',
+            {
+              className: 'sd-num',
+              title: `${openTodos} ${t('todoBadgeHint')}${overdueTodos > 0 ? ` · ${t('todoOverdue')} ${overdueTodos}` : ''}`,
+              style: {
+                minWidth: 18,
+                height: 18,
+                padding: '0 5px',
+                borderRadius: 99,
+                background: C.bad,
+                color: C.onPrimary,
+                fontSize: 10.5,
+                fontWeight: 700,
+                lineHeight: '18px',
+                textAlign: 'center',
+                flex: 'none',
+                boxSizing: 'border-box',
+              },
+            },
+            todoBadgeText
+          )
+        : null
+    ),
+    openTodos > 0 && topOpen.length > 0
+      ? h(
+          'button',
+          {
+            type: 'button',
+            className: 'sd-btn',
+            onClick: () => openPanel('todos'),
+            title: t('sidebarOpenTodos'),
+            'aria-label': t('sidebarOpenTodos'),
+            style: {
+              width: '100%',
+              boxSizing: 'border-box',
+              border: 'none',
+              borderTop: `1px solid ${C.line}`,
+              background: 'transparent',
+              color: C.dim,
+              font: 'inherit',
+              fontSize: 11.5,
+              padding: '6px 10px 7px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              cursor: 'pointer',
+              textAlign: 'left',
+            },
+          },
+          topOpen.map((item) =>
+            h(
+              'div',
+              {
+                key: item.id,
+                style: {
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  width: '100%',
+                  minWidth: 0,
+                },
+              },
+              h('span', {
+                'aria-hidden': true,
+                style: {
+                  width: 5,
+                  height: 5,
+                  borderRadius: '50%',
+                  flex: 'none',
+                  background: item.overdue || item.priority === 'high' ? C.bad : C.brand,
+                },
+              }),
+              h(
+                'span',
+                {
+                  style: {
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    color: C.text,
+                  },
+                },
+                item.project_name ? `[${item.project_name}] ${item.title}` : item.title
+              ),
+              item.due_date
+                ? h(
+                    'span',
+                    {
+                      className: 'sd-num',
+                      style: {
+                        flex: 'none',
+                        fontSize: 10,
+                        color: item.overdue ? C.bad : C.tertiary,
+                        fontWeight: item.overdue ? 600 : 400,
+                      },
+                    },
+                    item.due_date.slice(5)
+                  )
+                : null
+            )
+          )
+        )
+      : null
   );
 }
 
