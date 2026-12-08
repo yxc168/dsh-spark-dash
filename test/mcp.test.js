@@ -141,6 +141,7 @@ test("remote MCP endpoint enforces SHA-256 bearer auth, rotation/revocation, pro
       "team_todo_list",
       "team_todo_create",
       "team_todo_update",
+      "team_attachment_read",
     ]);
 
     assert.deepEqual(out.projNames, ["三只松鼠合肥"], "MCP team_projects enforces project isolation");

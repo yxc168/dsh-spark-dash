@@ -137,9 +137,9 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
       ["todo", ["bob", { action: "update", id: 1, title: "篡改标题" }]],
       ["todo", ["bob", { action: "delete", id: 1 }]],
       ["todo", ["bob", { action: "update", id: 1, status: "in_progress" }]],
-      ["todo", ["bob", { action: "update", id: 1, status: "done" }]],
+      ["todo", ["bob", { action: "update", id: 1, status: "done", reply_text: "已盘点完成" }]],
       ["todo", ["bob", { action: "update", id: 1, assignee: "carol" }]],
-      ["todo", ["alice", { action: "update", id: 1, title: "盘点合肥仓库存（修订）", status: "open" }]],
+      ["todo", ["alice", { action: "update", id: 1, title: "盘点合肥仓库存（修订）", assignee: "carol", status: "open" }]],
       ["todo", ["alice", { action: "delete", id: 1 }]],
       ["audit"],
     ]);
@@ -163,10 +163,10 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
     assert.ok(bobDoneOk.body.todo.completed_at > 0, "completing stamps completed_at");
     assert.equal(bobDoneOk.body.summary.myOpenCount, 0, "completed task leaves open count");
 
-    assert.equal(bobReassignOk.status, 200, "assignee can reassign");
-    assert.equal(bobReassignOk.body.todo.assignee, "carol");
+    assert.equal(bobReassignOk.status, 403, "employee cannot directly reassign without transfer confirmation (REQ-022)");
 
-    assert.equal(aliceEditOk.status, 200, "creator can edit and reopen");
+    assert.equal(aliceEditOk.status, 200, "creator can edit, reassign and reopen");
+    assert.equal(aliceEditOk.body.todo.assignee, "carol");
     assert.equal(aliceEditOk.body.todo.title, "盘点合肥仓库存（修订）");
     assert.equal(aliceEditOk.body.todo.completed_at, null, "reopening clears completed_at");
 
@@ -243,8 +243,8 @@ test("default sorting places overdue first, then due date asc, priority high>nor
     assert.ok([t1, t2, t3, t4, t5, t6, t7].every((r) => r.status === 200));
 
     const [, , , , listed] = state.run([
-      ["todo", ["alice", { action: "update", id: 1, status: "done" }]],
-      ["todo", ["alice", { action: "update", id: 2, status: "done" }]],
+      ["todo", ["alice", { action: "update", id: 1, status: "done", reply_text: "done1" }]],
+      ["todo", ["alice", { action: "update", id: 2, status: "done", reply_text: "done2" }]],
       ["set_timestamps", [1, 1000, 2000]],
       ["set_timestamps", [2, 1000, 3000]],
       ["todo", ["alice", { action: "list", scope: "mine", status: "all" }]],

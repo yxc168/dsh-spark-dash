@@ -295,7 +295,7 @@ test("gateway account note, /v1/op/members directory+CST date, keyword/assignee 
 test("registerTeamTools registers into a minimal tools registry", () => {
   const names = [];
   registerTeamTools({ tools: { register: (t) => names.push(t.name) } });
-  assert.deepEqual(names, ["team_projects", "team_members", "team_todo_list", "team_todo_create", "team_todo_update"]);
+  assert.deepEqual(names, ["team_projects", "team_members", "team_todo_list", "team_todo_create", "team_todo_update", "team_attachment_read"]);
 });
 
 test("team_projects and project-aware todo tools pass project context cleanly", async () => {
@@ -344,87 +344,70 @@ test("team_projects and project-aware todo tools pass project context cleanly", 
   assert.equal(calls.find((c) => c.body.action === "list").body.project, "合肥仓");
 });
 
-test("REQ-021 teamTools support depends_on_index batch creation, upstream replies, reply_text & synced_ref", async () => {
+test("REQ-022 teamTools support attachments, transfer state machine, synced_ref & team_attachment_read", async () => {
   const calls = [];
-  let nextId = 50;
   const tools = Object.fromEntries(
     buildTeamTools({
       sessionInfo: () => ({ token: "sess-1", username: "bob", role: "member" }),
       gatewayConfig: () => ({ admin: false, mode: "member" }),
       gatewayCall: async (route, body) => {
         calls.push({ route, body });
-        if (route === "/v1/op/todos" && body.action === "create") {
-          if (body.dryRun) {
-            return { ok: true, dryRun: true, preview: { title: body.title, assignee: body.assignee, priority: body.priority, description: "", project_id: 1, project_name: "松鼠合肥" } };
-          }
-          const id = nextId++;
-          return { ok: true, todo: { id, title: body.title, assignee: body.assignee, creator: "bob", priority: body.priority, status: "open", project_id: 1, project_name: "松鼠合肥", depends_on: body.depends_on ?? null } };
-        }
         if (route === "/v1/op/todos" && body.action === "list") {
           return {
             ok: true,
             todos: [
               {
                 id: 52,
-                title: "下游任务",
+                title: "核对仓库台账",
                 assignee: "bob",
                 creator: "owner",
                 priority: "high",
-                status: "open",
-                depends_on: 51,
-                blocked: false,
-                upstream_overdue: false,
-                upstream: { id: 51, title: "收集数据", assignee: "alice", status: "done", reply_text: "原始表格数据", reply_summary: "汇总摘要" },
-                synced_ref: "REQ-021",
+                status: "in_progress",
+                reply_text: "已上传附件表格",
+                reply_summary: "完成一半",
+                attachments: [{ id: 7, filename: "台账.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 2048, uploaded_by: "bob" }],
+                transfer_to: "carol",
+                transfer_by: "bob",
+                transfer_note: "请协助复核",
+                synced_ref: "REQ-022",
               },
             ],
             summary: { myOpenCount: 1, myOverdueCount: 0 },
           };
         }
+        if (route === "/v1/op/todos" && ["transfer", "accept_transfer", "reject_transfer", "cancel_transfer"].includes(body.action)) {
+          return { ok: true, todo: { id: body.id, title: "核对仓库台账", assignee: "bob", creator: "owner", priority: "high", status: "open", transfer_to: body.to || null } };
+        }
+        if (route === "/v1/op/todos/attachments" && body.action === "read") {
+          return { ok: true, id: body.id, filename: "台账.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 2048, kind: "xlsx", truncated: false, content: "=== Sheet1 ===\nA店\t120", download_path: "/v1/op/todos/attachments/7" };
+        }
         if (route === "/v1/op/todos" && body.action === "update") {
-          return { ok: true, todo: { id: body.id, title: "下游任务", assignee: "bob", creator: "owner", priority: "high", status: body.status || "open", depends_on: body.depends_on ?? null, reply_text: body.reply_text || "", synced_ref: body.synced_ref || null } };
+          return { ok: true, todo: { id: body.id, title: "核对仓库台账", assignee: "bob", creator: "owner", priority: "high", status: body.status || "done", reply_text: body.reply_text || "", synced_ref: body.synced_ref || null } };
         }
         return { ok: true };
       },
     }).map((t) => [t.name, t])
   );
 
-  // Batch create with depends_on_index (out of order -> topological order!)
-  const pre = await tools.team_todo_create.execute({
-    project: "松鼠合肥",
-    items: [
-      { title: "第二步", assignee: "bob", depends_on_index: 1 },
-      { title: "第一步", assignee: "alice" },
-    ],
-  });
-  assert.equal(pre.ok, true);
-  assert.equal(pre.dryRun, true);
-  assert.equal(pre.preview[0].depends_on_index, 1);
-  assert.ok(tools.team_todo_create.output.render({}, pre)[0].text.includes("依赖第 2 条"));
-
-  const created = await tools.team_todo_create.execute({
-    project: "松鼠合肥",
-    confirmed: true,
-    items: [
-      { title: "第二步", assignee: "bob", depends_on_index: 1 },
-      { title: "第一步", assignee: "alice" },
-    ],
-  });
-  assert.equal(created.ok, true);
-  assert.equal(created.created[1].id, 50, "upstream created first");
-  assert.equal(created.created[0].depends_on, 50, "downstream linked to newly created upstream id");
-
   const listed = await tools.team_todo_list.execute({ scope: "mine", unsynced_only: true });
   assert.equal(listed.ok, true);
-  assert.equal(listed.todos[0].upstream.reply_text, "原始表格数据");
+  assert.equal(listed.todos[0].attachments.length, 1);
   const renderedList = tools.team_todo_list.output.render({}, listed)[0].text;
-  assert.ok(renderedList.includes("前置回执：汇总摘要 | 原始表格数据"));
-  assert.ok(renderedList.includes("已同步 REQ-021"));
+  assert.ok(renderedList.includes("附件：#7 台账.xlsx"));
+  assert.ok(renderedList.includes("待确认转交：→ carol"));
+  assert.ok(renderedList.includes("已同步 REQ-022"));
 
-  const updated = await tools.team_todo_update.execute({ id: 52, reply_text: "完成回执", depends_on: null, synced_ref: "REQ-022" });
-  assert.equal(updated.ok, true);
-  const updCall = calls.find((c) => c.body.action === "update");
-  assert.equal(updCall.body.reply_text, "完成回执");
-  assert.equal(updCall.body.depends_on, null);
-  assert.equal(updCall.body.synced_ref, "REQ-022");
+  const xfer = await tools.team_todo_update.execute({ id: 52, transfer_to: "carol", transfer_note: "请复核" });
+  assert.equal(xfer.ok, true);
+  assert.equal(calls.find((c) => c.body.action === "transfer").body.to, "carol");
+
+  const acc = await tools.team_todo_update.execute({ id: 52, transfer_action: "accept" });
+  assert.equal(acc.ok, true);
+  assert.ok(calls.some((c) => c.body.action === "accept_transfer"));
+
+  const att = await tools.team_attachment_read.execute({ id: 7 });
+  assert.equal(att.ok, true);
+  assert.equal(att.kind, "xlsx");
+  assert.ok(att.content.includes("A店\t120"));
+  assert.ok(tools.team_attachment_read.output.render({}, att)[0].text.includes("台账.xlsx"));
 });

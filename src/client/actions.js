@@ -286,6 +286,7 @@ export const actions = {
     await post('/spark-dash/api/auth', { action: 'logout' }).catch(() => null);
     store.set('todos', {
       rows: [],
+      incomingTransfers: [],
       members: [],
       directory: [],
       projects: [],
@@ -293,7 +294,22 @@ export const actions = {
       nlText: '',
       nlError: null,
       drafts: [],
-      summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      summary: {
+        myOpenCount: 0,
+        myOverdueCount: 0,
+        incomingTransferCount: 0,
+        myBadgeCount: 0,
+        myOpenIds: [],
+        incomingTransferIds: [],
+        incomingTransfers: [],
+        myCreatedDoneIds: [],
+        myCreatedDoneTop: [],
+        topOpen: [],
+        createdOpenCount: 0,
+        totalOpenCount: null,
+        canViewAll: false,
+        username: null,
+      },
     });
     store.set('mcp', { active: false, prefix: '', createdAt: null, lastUsedAt: null, revealedToken: null, note: null });
     await actions.loadAuth();
@@ -750,10 +766,13 @@ export const actions = {
           summary: {
             myOpenCount: Number(res.myOpenCount ?? 0),
             myOverdueCount: Number(res.myOverdueCount ?? 0),
-            myBlockedCount: Number(res.myBlockedCount ?? 0),
+            incomingTransferCount: Number(res.incomingTransferCount ?? 0),
+            myBadgeCount: Number(res.myBadgeCount ?? ((res.myOpenCount ?? 0) + (res.incomingTransferCount ?? 0))),
             myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
-            myReadyIds: Array.isArray(res.myReadyIds) ? res.myReadyIds : [],
-            myUnlockedIds: Array.isArray(res.myUnlockedIds) ? res.myUnlockedIds : [],
+            incomingTransferIds: Array.isArray(res.incomingTransferIds) ? res.incomingTransferIds : [],
+            incomingTransfers: Array.isArray(res.incomingTransfers) ? res.incomingTransfers : [],
+            myCreatedDoneIds: Array.isArray(res.myCreatedDoneIds) ? res.myCreatedDoneIds : [],
+            myCreatedDoneTop: Array.isArray(res.myCreatedDoneTop) ? res.myCreatedDoneTop : [],
             topOpen: Array.isArray(res.topOpen) ? res.topOpen : [],
             createdOpenCount: Number(res.createdOpenCount ?? 0),
             totalOpenCount: res.totalOpenCount ?? null,
@@ -806,6 +825,7 @@ export const actions = {
       if (res?.ok) {
         store.set('todos', {
           rows: res.todos ?? [],
+          incomingTransfers: Array.isArray(res.incomingTransfers) ? res.incomingTransfers : [],
           ...(res.summary ? { summary: res.summary } : null),
           busy: false,
           error: null,
@@ -843,14 +863,13 @@ export const actions = {
           project_id: todo.project_id != null ? String(todo.project_id) : '',
           priority: todo.priority ?? 'normal',
           due_date: todo.due_date ?? '',
-          depends_on: todo.depends_on != null ? String(todo.depends_on) : '',
         },
       });
     } else {
       store.set('todos', {
         composerOpen: true,
         note: null,
-        form: { id: null, title: '', description: '', assignee: defaultAssignee, project_id: defaultPid, priority: 'normal', due_date: '', depends_on: '' },
+        form: { id: null, title: '', description: '', assignee: defaultAssignee, project_id: defaultPid, priority: 'normal', due_date: '' },
       });
     }
   },
@@ -887,7 +906,6 @@ export const actions = {
         project_id: item.project_id != null ? String(item.project_id) : '',
         priority: item.priority ?? 'normal',
         due_date: item.due_date ?? '',
-        depends_on_index: Number.isInteger(item.depends_on_index) ? item.depends_on_index : null,
         issues: Array.isArray(item.issues) ? item.issues : [],
         error: null,
       }));
@@ -918,16 +936,7 @@ export const actions = {
 
   removeTodoDraft(index) {
     const current = store.get('todos');
-    const next = (current.drafts ?? [])
-      .filter((_, idx) => idx !== index)
-      .map((draft) => {
-        const dep = draft.depends_on_index;
-        if (!Number.isInteger(dep)) return draft;
-        if (dep === index) return { ...draft, depends_on_index: null };
-        if (dep > index) return { ...draft, depends_on_index: dep - 1 };
-        return draft;
-      });
-    store.set('todos', { drafts: next });
+    store.set('todos', { drafts: (current.drafts ?? []).filter((_, idx) => idx !== index) });
   },
 
   clearTodoDrafts() {
@@ -938,37 +947,11 @@ export const actions = {
     const { drafts } = store.get('todos');
     if (!drafts || drafts.length === 0) return;
     store.set('todos', { publishingDrafts: true, note: null });
-    // Topological order so depends_on_index references resolve to freshly created IDs.
-    const order = [];
-    const visitState = new Map();
-    const visit = (i) => {
-      if (visitState.get(i) === 1) return;
-      if (visitState.get(i) === 0) return;
-      visitState.set(i, 0);
-      const dep = drafts[i]?.depends_on_index;
-      if (Number.isInteger(dep) && dep >= 0 && dep < drafts.length && dep !== i) visit(dep);
-      visitState.set(i, 1);
-      order.push(i);
-    };
-    for (let i = 0; i < drafts.length; i += 1) visit(i);
-
-    const createdIdByIdx = new Map();
     const remaining = [];
     let publishedCount = 0;
     let lastSummary = null;
     try {
-      for (const i of order) {
-        const draft = drafts[i];
-        const depIdx = draft.depends_on_index;
-        let resolvedDep = draft.depends_on ? Number(draft.depends_on) : null;
-        if (Number.isInteger(depIdx) && depIdx >= 0 && depIdx < drafts.length && depIdx !== i) {
-          const upId = createdIdByIdx.get(depIdx);
-          if (!upId) {
-            remaining.push({ ...draft, error: '前置条目未发布成功，已跳过本条' });
-            continue;
-          }
-          resolvedDep = upId;
-        }
+      for (const draft of drafts) {
         const res = await post('/spark-dash/api/todos', {
           action: 'create',
           title: String(draft.title ?? '').trim(),
@@ -977,13 +960,11 @@ export const actions = {
           priority: draft.priority || 'normal',
           due_date: draft.due_date || '',
           ...(draft.project_id ? { project_id: Number(draft.project_id) } : null),
-          ...(resolvedDep ? { depends_on: resolvedDep } : null),
         });
         if (!res?.ok) {
           remaining.push({ ...draft, error: res?.error ?? 'failed' });
         } else {
           publishedCount += 1;
-          if (res.todo?.id) createdIdByIdx.set(i, Number(res.todo.id));
           if (res.summary) lastSummary = res.summary;
         }
       }
@@ -1022,7 +1003,6 @@ export const actions = {
     store.set('todos', { saving: true, note: null });
     try {
       const projectField = form.project_id ? Number(form.project_id) : null;
-      const dependsField = form.depends_on ? Number(form.depends_on) : null;
       const payload = form.id
         ? {
             action: 'update',
@@ -1031,7 +1011,6 @@ export const actions = {
             description: form.description,
             assignee: form.assignee,
             project_id: projectField,
-            depends_on: dependsField,
             priority: form.priority,
             due_date: form.due_date,
           }
@@ -1041,7 +1020,6 @@ export const actions = {
             description: form.description,
             assignee: form.assignee,
             ...(projectField ? { project_id: projectField } : null),
-            ...(dependsField ? { depends_on: dependsField } : null),
             priority: form.priority,
             due_date: form.due_date,
           };
@@ -1092,29 +1070,14 @@ export const actions = {
     }
   },
 
-  async clearTodoDependency(id) {
-    store.set('todos', { saving: true, note: null });
-    try {
-      const res = await post('/spark-dash/api/todos', { action: 'update', id, depends_on: null });
-      if (!res?.ok) {
-        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
-        return;
-      }
-      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
-      await actions.loadTodos();
-    } catch (e) {
-      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
-    }
-  },
-
-  async submitTodoReply(id, replyText, markDone = true) {
+  async submitTodoReply(id, replyText, mode = 'complete') {
     store.set('todos', { saving: true, note: null });
     try {
       const res = await post('/spark-dash/api/todos', {
         action: 'reply',
         id,
         reply_text: String(replyText ?? ''),
-        mark_done: Boolean(markDone),
+        mode,
       });
       if (!res?.ok) {
         store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
@@ -1126,6 +1089,123 @@ export const actions = {
     } catch (e) {
       store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
       return false;
+    }
+  },
+
+  async uploadTodoAttachment(todoId, file) {
+    if (!file) return false;
+    if (file.size > 20 * 1024 * 1024) {
+      store.set('todos', { note: { tone: 'bad', text: '单个附件不能超过 20MB' } });
+      return false;
+    }
+    store.set('todos', { saving: true, note: null });
+    try {
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result ?? '');
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+      const res = await post('/spark-dash/api/todos/attachments', {
+        action: 'upload',
+        todo_id: todoId,
+        filename: file.name || 'attachment.bin',
+        mime: file.type || '',
+        content_base64: base64,
+      });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '上传失败' } });
+        return false;
+      }
+      store.set('todos', { saving: false });
+      await actions.loadTodos();
+      return true;
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+      return false;
+    }
+  },
+
+  async deleteTodoAttachment(attId) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos/attachments', { action: 'delete', id: attId });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '删除失败' } });
+        return false;
+      }
+      store.set('todos', { saving: false });
+      await actions.loadTodos();
+      return true;
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+      return false;
+    }
+  },
+
+  async transferTodo(id, to, note = '') {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'transfer', id, to, note });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '转交失败' } });
+        return false;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+      return true;
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+      return false;
+    }
+  },
+
+  async cancelTodoTransfer(id) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'cancel_transfer', id });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '撤回失败' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async acceptTodoTransfer(id) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'accept_transfer', id });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '接收失败' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async rejectTodoTransfer(id, note = '') {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'reject_transfer', id, note });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? '退回失败' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
     }
   },
 

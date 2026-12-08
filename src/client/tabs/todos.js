@@ -1,8 +1,10 @@
 /**
- * Team Todos (REQ-015): lightweight single-assignee task board.
- *
- * Scopes: "Assigned to me", "Created by me", and "Team all" (gated by
- * `todos.view_all`, and hidden when the owner previews the member view).
+ * Team Todos (REQ-015, REQ-017, REQ-019, REQ-022):
+ * - AI natural-language one-liner dispatch + manual fallback
+ * - Employee actions strictly simplified to "回执" (text + multi-attachments,
+ *   "稍后继续" -> in_progress, "完成任务" requiring text or >=1 attachment)
+ *   and two-step "转交" (target colleague accepts or returns)
+ * - Creator/admin retain edit, delete (two-step confirm), and reopen
  */
 import { h, useState } from '../core.js';
 import { C, Card, Field, S } from '../ui.js';
@@ -26,6 +28,13 @@ const formatStamp = (sec) => {
   }
 };
 
+const formatSize = (bytes) => {
+  const n = Number(bytes ?? 0);
+  if (n < 1024) return `${n}B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+};
+
 function segStyle(active) {
   return {
     ...S.btn,
@@ -40,8 +49,6 @@ function visibleProjects(todos, viewer) {
   if (!viewer?.member) return all;
   const me = todos.summary?.username;
   if (!me) return all;
-  // In admin member-preview mode, narrow projects to those where the user is
-  // explicitly listed as a project member, mirroring a regular member's view.
   return all.filter((p) => (p.members ?? []).some((m) => m.username === me));
 }
 
@@ -62,6 +69,184 @@ function memberOptions(todos, projectId = '') {
     username: entry.username,
     label: entry.note ? `${entry.username}（${entry.note}）` : entry.username,
   }));
+}
+
+function AttachmentList({ attachments, canDeleteAtt, saving, t, actions }) {
+  const list = Array.isArray(attachments) ? attachments : [];
+  if (list.length === 0) return null;
+  return h(
+    'div',
+    { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+    list.map((att) =>
+      h(
+        'span',
+        {
+          key: att.id,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '3px 8px',
+            borderRadius: 6,
+            border: `1px solid ${C.line}`,
+            background: C.layer1,
+            fontSize: 11.5,
+            color: C.text,
+          },
+        },
+        h(
+          'a',
+          {
+            href: `/spark-dash/api/todos/attachments/download?id=${encodeURIComponent(att.id)}`,
+            download: att.filename,
+            style: { color: C.brand, textDecoration: 'none', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+            title: `${att.filename} (${formatSize(att.size)})`,
+          },
+          `📎 ${att.filename}`
+        ),
+        h('span', { className: 'sd-num', style: { color: C.tertiary, fontSize: 11 } }, formatSize(att.size)),
+        canDeleteAtt(att)
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                disabled: saving,
+                onClick: () => void actions.deleteTodoAttachment(att.id),
+                style: { ...S.btn, padding: '1px 6px', fontSize: 10.5 },
+              },
+              t('todoRemoveAttachment')
+            )
+          : null
+      )
+    )
+  );
+}
+
+function IncomingTransfersBanner({ transfers, t, saving, actions }) {
+  const list = Array.isArray(transfers) ? transfers : [];
+  const [rejectId, setRejectId] = useState(null);
+  const [rejectNote, setRejectNote] = useState('');
+  if (list.length === 0) return null;
+
+  return h(
+    Card,
+    {
+      title: `${t('todoTransferIncomingTitle')} (${list.length})`,
+      style: { marginBottom: 12, borderColor: C.warn },
+      children: list.map((item) =>
+        h(
+          'div',
+          {
+            key: item.id,
+            style: {
+              padding: '8px 10px',
+              borderRadius: 8,
+              border: `1px solid ${C.line}`,
+              background: C.layer2,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: '1 1 220px' } },
+              h('span', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, item.title),
+              item.project_name ? h('span', { style: S.pill(C.brand) }, item.project_name) : null,
+              h('span', { style: S.pill(C.warn) }, `${item.transfer_by || item.assignee} → ${item.transfer_to}`)
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 6, flex: 'none' } },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'sd-btn sd-btn-primary',
+                  style: S.primary,
+                  disabled: saving,
+                  onClick: () => void actions.acceptTodoTransfer(item.id),
+                },
+                t('todoTransferAccept')
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'sd-btn',
+                  style: S.btn,
+                  disabled: saving,
+                  onClick: () => {
+                    if (rejectId === item.id) {
+                      void actions.rejectTodoTransfer(item.id, rejectNote);
+                      setRejectId(null);
+                      setRejectNote('');
+                    } else {
+                      setRejectId(item.id);
+                      setRejectNote('');
+                    }
+                  },
+                },
+                t('todoTransferReject')
+              )
+            )
+          ),
+          item.transfer_note
+            ? h('div', { style: { fontSize: 12, color: C.dim } }, `${t('todoTransferNote')}: ${item.transfer_note}`)
+            : null,
+          (item.attachments ?? []).length > 0
+            ? h(AttachmentList, { attachments: item.attachments, canDeleteAtt: () => false, saving, t, actions })
+            : null,
+          rejectId === item.id
+            ? h(
+                'div',
+                { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                h('input', {
+                  type: 'text',
+                  className: 'sd-input',
+                  placeholder: t('todoTransferRejectNote'),
+                  value: rejectNote,
+                  onChange: (event) => setRejectNote(event.target.value),
+                  style: { ...S.input, flex: '1 1 200px', fontSize: 12 },
+                }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'sd-btn',
+                    style: S.danger,
+                    disabled: saving,
+                    onClick: () => {
+                      void actions.rejectTodoTransfer(item.id, rejectNote);
+                      setRejectId(null);
+                      setRejectNote('');
+                    },
+                  },
+                  t('todoTransferReject')
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'sd-btn',
+                    style: S.btn,
+                    onClick: () => {
+                      setRejectId(null);
+                      setRejectNote('');
+                    },
+                  },
+                  t('cancel')
+                )
+              )
+            : null
+        )
+      ),
+    }
+  );
 }
 
 function TodoDraftsPreview({ t, todos, projects, actions }) {
@@ -95,7 +280,6 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
           h(
             'div',
             { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-            h('span', { className: 'sd-num', style: { fontSize: 11.5, fontWeight: 600, color: C.dim, flex: 'none' } }, `#${idx + 1}`),
             h('input', {
               type: 'text',
               className: 'sd-input',
@@ -165,32 +349,7 @@ function TodoDraftsPreview({ t, todos, projects, actions }) {
               value: draft.due_date ?? '',
               onChange: (event) => actions.updateTodoDraft(idx, { due_date: event.target.value }),
               style: { ...S.input, width: 'auto', minWidth: 135 },
-            }),
-            drafts.length > 1
-              ? h(
-                  'select',
-                  {
-                    className: 'sd-input',
-                    'aria-label': t('todoDependsOn'),
-                    value: Number.isInteger(draft.depends_on_index) ? String(draft.depends_on_index) : '',
-                    onChange: (event) => {
-                      const v = event.target.value;
-                      actions.updateTodoDraft(idx, { depends_on_index: v === '' ? null : Number(v) });
-                    },
-                    style: { ...S.input, width: 'auto', minWidth: 130 },
-                  },
-                  h('option', { value: '' }, t('todoDraftDepNone')),
-                  drafts.map((other, otherIdx) =>
-                    otherIdx === idx
-                      ? null
-                      : h(
-                          'option',
-                          { key: other._key ?? otherIdx, value: String(otherIdx) },
-                          `${t('todoDraftDepItem')}${otherIdx + 1}: ${(other.title || '').slice(0, 18)}`
-                        )
-                  )
-                )
-              : null
+            })
           ),
           h('input', {
             type: 'text',
@@ -310,9 +469,6 @@ function TodoComposer({ t, todos, projects, actions }) {
   const form = todos.form;
   const activeProjects = (projects ?? []).filter((p) => p.status !== 'archived');
   const members = memberOptions(todos, form.project_id);
-  const depCandidates = (todos.rows ?? []).filter(
-    (r) => r.id !== form.id && String(r.project_id ?? '') === String(form.project_id ?? '')
-  );
   const canSubmit = Boolean(String(form.title ?? '').trim()) && Boolean(String(form.assignee ?? '').trim()) && !todos.saving;
 
   return h(
@@ -394,27 +550,7 @@ function TodoComposer({ t, todos, projects, actions }) {
               value: form.due_date ?? '',
               onChange: (event) => actions.setTodoForm({ due_date: event.target.value }),
             })
-          ),
-          depCandidates.length > 0
-            ? h(
-                'label',
-                { style: { ...S.field, flex: '1 1 180px', minWidth: 150, marginBottom: 8 } },
-                h('span', { style: S.label }, t('todoDependsOn')),
-                h(
-                  'select',
-                  {
-                    className: 'sd-input',
-                    style: S.input,
-                    value: form.depends_on ?? '',
-                    onChange: (event) => actions.setTodoForm({ depends_on: event.target.value }),
-                  },
-                  h('option', { value: '' }, t('todoDependsNone')),
-                  depCandidates.map((item) =>
-                    h('option', { key: item.id, value: String(item.id) }, `#${item.id} ${item.title} (${item.assignee})`)
-                  )
-                )
-              )
-            : null
+          )
         ),
         h(
           'label',
@@ -458,23 +594,44 @@ function TodoComposer({ t, todos, projects, actions }) {
   );
 }
 
-function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions }) {
+function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? '');
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTo, setTransferTo] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+
   const done = todo.status === 'done';
-  const nextStatus = todo.status === 'open' ? 'in_progress' : todo.status === 'in_progress' ? 'done' : 'open';
-  const statusActionLabel =
-    todo.status === 'open' ? t('todoStart') : todo.status === 'in_progress' ? t('todoComplete') : t('todoReopen');
-  const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary);
-  const hasUpstreamReply = Boolean(todo.upstream && (todo.upstream.reply_text || todo.upstream.reply_summary));
+  const attachments = Array.isArray(todo.attachments) ? todo.attachments : [];
+  const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary || attachments.length > 0);
+  const canCompleteNow = Boolean(String(replyDraft ?? '').trim()) || attachments.length > 0;
+  const canDeleteAtt = (att) => (!done && (att.uploaded_by === me || todo.canEdit)) || Boolean(todo.canEdit);
+
+  // Transfer candidates: narrow to project members, exclude self, and for non-creator/non-manager exclude creator.
+  const transferCandidates = (members ?? []).filter(
+    (m) => m.username !== todo.assignee && (todo.canEdit || m.username !== todo.creator)
+  );
+
   const openReplyBox = () => {
     setReplyDraft(todo.reply_text ?? '');
+    setTransferOpen(false);
     setReplyOpen((v) => !v);
   };
-  const submitReply = async (markDone) => {
-    if (!String(replyDraft ?? '').trim()) return;
-    const ok = await actions.submitTodoReply(todo.id, replyDraft, markDone);
+  const openTransferBox = () => {
+    setReplyOpen(false);
+    setTransferTo(transferCandidates[0]?.username ?? '');
+    setTransferNote('');
+    setTransferOpen((v) => !v);
+  };
+  const submitReply = async (mode) => {
+    if (mode === 'complete' && !canCompleteNow) return;
+    const ok = await actions.submitTodoReply(todo.id, replyDraft, mode);
     if (ok) setReplyOpen(false);
+  };
+  const submitTransfer = async () => {
+    if (!transferTo) return;
+    const ok = await actions.transferTodo(todo.id, transferTo, transferNote);
+    if (ok) setTransferOpen(false);
   };
 
   return h(
@@ -482,7 +639,7 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
     {
       className: 'sd-card',
       style: {
-        border: `1px solid ${todo.overdue || todo.upstream_overdue ? C.bad : C.line2}`,
+        border: `1px solid ${todo.overdue ? C.bad : C.line2}`,
         borderRadius: 10,
         padding: '10px 12px',
         background: C.layer1,
@@ -527,12 +684,15 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
           h('span', { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
           h('span', { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
           todo.overdue ? h('span', { style: S.pill(C.bad) }, t('todoOverdue')) : null,
-          todo.blocked && todo.upstream
-            ? h('span', { style: S.pill(C.warn) }, `${t('todoWaitingUpstream')}：#${todo.upstream.id} ${todo.upstream.title} (${todo.upstream.assignee})`)
+          todo.transfer_to
+            ? h('span', { style: S.pill(C.warn) }, `${t('todoTransferPending')} ${todo.transfer_to}`)
             : null,
-          todo.upstream_overdue ? h('span', { style: S.pill(C.bad) }, t('todoUpstreamOverdue')) : null,
-          !todo.blocked && todo.upstream && todo.upstream.status === 'done'
-            ? h('span', { style: S.pill(C.okc) }, `${t('todoUpstreamDone')}：#${todo.upstream.id}`)
+          !todo.transfer_to && todo.transfer_rejected_by
+            ? h(
+                'span',
+                { style: S.pill(C.dim) },
+                `${todo.transfer_rejected_by} ${t('todoTransferRejectedBy')}${todo.transfer_reject_note ? `：${todo.transfer_reject_note}` : ''}`
+              )
             : null,
           todo.synced_ref
             ? h('span', { style: S.pill(C.dim) }, `${t('todoSyncedBadge')} ${todo.synced_ref}`)
@@ -555,46 +715,20 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
       h(
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 'none' } },
-        todo.canStatus
+        todo.canReply
           ? h(
               'button',
               {
                 type: 'button',
-                className: todo.status === 'in_progress' ? 'sd-btn sd-btn-primary' : 'sd-btn',
-                style: todo.status === 'in_progress' ? S.primary : S.btn,
-                disabled: saving,
-                onClick: () => void actions.updateTodoStatus(todo.id, nextStatus),
-              },
-              statusActionLabel
-            )
-          : null,
-        todo.canStatus && todo.status === 'open'
-          ? h(
-              'button',
-              {
-                type: 'button',
-                className: 'sd-btn',
-                style: S.btn,
-                disabled: saving,
-                onClick: () => void actions.updateTodoStatus(todo.id, 'done'),
-              },
-              t('todoComplete')
-            )
-          : null,
-        todo.canStatus
-          ? h(
-              'button',
-              {
-                type: 'button',
-                className: 'sd-btn',
-                style: S.btn,
+                className: !done ? 'sd-btn sd-btn-primary' : 'sd-btn',
+                style: !done ? S.primary : S.btn,
                 disabled: saving,
                 onClick: openReplyBox,
               },
               done || hasOwnReply ? t('todoReplyEdit') : t('todoReplyAction')
             )
           : null,
-        todo.canStatus && todo.blocked
+        todo.canTransfer && transferCandidates.length > 0
           ? h(
               'button',
               {
@@ -602,27 +736,35 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
                 className: 'sd-btn',
                 style: S.btn,
                 disabled: saving,
-                onClick: () => void actions.clearTodoDependency(todo.id),
+                onClick: openTransferBox,
               },
-              t('todoUnlockDependency')
+              t('todoTransferAction')
             )
           : null,
-        todo.canReassign && members.length > 1
+        todo.canCancelTransfer
           ? h(
-              'select',
+              'button',
               {
-                className: 'sd-input',
-                'aria-label': t('todoReassign'),
-                title: t('todoReassign'),
+                type: 'button',
+                className: 'sd-btn',
+                style: S.btn,
                 disabled: saving,
-                value: todo.assignee,
-                onChange: (event) => {
-                  const next = event.target.value;
-                  if (next && next !== todo.assignee) void actions.reassignTodo(todo.id, next);
-                },
-                style: { ...S.btn, width: 'auto', padding: '4px 6px', fontSize: 11.5 },
+                onClick: () => void actions.cancelTodoTransfer(todo.id),
               },
-              members.map((m) => h('option', { key: m.username, value: m.username }, `${t('todoReassign')} → ${m.label}`))
+              t('todoTransferCancel')
+            )
+          : null,
+        todo.canReopen
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'sd-btn',
+                style: S.btn,
+                disabled: saving,
+                onClick: () => void actions.updateTodoStatus(todo.id, 'open'),
+              },
+              t('todoReopen')
             )
           : null,
         todo.canEdit
@@ -653,6 +795,64 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
           : null
       )
     ),
+    transferOpen
+      ? h(
+          'div',
+          {
+            style: {
+              marginTop: 4,
+              padding: 8,
+              borderRadius: 8,
+              border: `1px solid ${C.line}`,
+              background: C.layer2,
+              display: 'flex',
+              gap: 6,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+            },
+          },
+          h(
+            'select',
+            {
+              className: 'sd-input',
+              'aria-label': t('todoTransferTarget'),
+              value: transferTo,
+              onChange: (event) => setTransferTo(event.target.value),
+              style: { ...S.input, width: 'auto', minWidth: 140 },
+            },
+            transferCandidates.map((m) => h('option', { key: m.username, value: m.username }, m.label))
+          ),
+          h('input', {
+            type: 'text',
+            className: 'sd-input',
+            placeholder: t('todoTransferNote'),
+            value: transferNote,
+            onChange: (event) => setTransferNote(event.target.value),
+            style: { ...S.input, flex: '1 1 180px', fontSize: 12 },
+          }),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'sd-btn sd-btn-primary',
+              style: S.primary,
+              disabled: saving || !transferTo,
+              onClick: () => void submitTransfer(),
+            },
+            t('todoTransferSend')
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'sd-btn',
+              style: S.btn,
+              onClick: () => setTransferOpen(false),
+            },
+            t('cancel')
+          )
+        )
+      : null,
     replyOpen
       ? h(
           'div',
@@ -665,7 +865,7 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
               background: C.layer2,
               display: 'flex',
               flexDirection: 'column',
-              gap: 6,
+              gap: 8,
             },
           },
           h('textarea', {
@@ -678,6 +878,36 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
           }),
           h(
             'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            h(
+              'label',
+              {
+                className: 'sd-btn',
+                style: { ...S.btn, cursor: saving ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 },
+              },
+              saving ? t('todoUploading') : `📎 ${t('todoUploadAttachment')}`,
+              h('input', {
+                type: 'file',
+                multiple: true,
+                disabled: saving,
+                style: { display: 'none' },
+                onChange: async (event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  for (const file of files) {
+                    await actions.uploadTodoAttachment(todo.id, file);
+                  }
+                },
+              })
+            ),
+            h('span', { style: { fontSize: 11.5, color: C.tertiary } }, `${t('todoAttachments')} (${attachments.length}/10 · ≤20MB)`)
+          ),
+          h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions }),
+          !done && !canCompleteNow
+            ? h('div', { style: { fontSize: 11.5, color: C.warn } }, t('todoReplyRequireHint'))
+            : null,
+          h(
+            'div',
             { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
             !done
               ? h(
@@ -686,10 +916,10 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
                     type: 'button',
                     className: 'sd-btn sd-btn-primary',
                     style: S.primary,
-                    disabled: saving || !String(replyDraft ?? '').trim(),
-                    onClick: () => void submitReply(true),
+                    disabled: saving || !canCompleteNow,
+                    onClick: () => void submitReply('complete'),
                   },
-                  t('todoReplySubmitDone')
+                  t('todoReplyComplete')
                 )
               : null,
             h(
@@ -698,10 +928,10 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
                 type: 'button',
                 className: done ? 'sd-btn sd-btn-primary' : 'sd-btn',
                 style: done ? S.primary : S.btn,
-                disabled: saving || !String(replyDraft ?? '').trim(),
-                onClick: () => void submitReply(false),
+                disabled: saving,
+                onClick: () => void submitReply('continue'),
               },
-              t('todoReplySaveOnly')
+              done ? t('todoSave') : t('todoReplyContinue')
             ),
             h(
               'button',
@@ -716,7 +946,7 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
           )
         )
       : null,
-    expanded || hasOwnReply || hasUpstreamReply
+    expanded || hasOwnReply
       ? h(
           'div',
           {
@@ -731,33 +961,6 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
           },
           expanded && todo.description
             ? h('div', { style: { fontSize: 12.5, color: C.text, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, todo.description)
-            : null,
-          hasUpstreamReply
-            ? h(
-                'div',
-                {
-                  style: {
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    border: `1px solid ${C.line}`,
-                    background: C.layer2,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  },
-                },
-                h(
-                  'div',
-                  { style: { fontSize: 11.5, fontWeight: 600, color: C.dim } },
-                  `${t('todoUpstreamReplyLabel')}（#${todo.upstream.id} ${todo.upstream.title} · ${todo.upstream.replied_by || todo.upstream.assignee}）`
-                ),
-                todo.upstream.reply_summary
-                  ? h('div', { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t('todoSummaryLabel')}：${todo.upstream.reply_summary}`)
-                  : null,
-                todo.upstream.reply_text
-                  ? h('div', { style: { fontSize: 12, color: C.dim, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, todo.upstream.reply_text)
-                  : null
-              )
             : null,
           hasOwnReply
             ? h(
@@ -789,6 +992,9 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
                   : null,
                 todo.reply_text
                   ? h('div', { style: { fontSize: 12, color: C.text, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, todo.reply_text)
+                  : null,
+                !replyOpen && attachments.length > 0
+                  ? h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions })
                   : null
               )
             : null,
@@ -815,17 +1021,18 @@ function TodosBody({ ctx }) {
   const [expandedId, setExpandedId] = useState(null);
   const [askDeleteId, setAskDeleteId] = useState(null);
 
-  // Respect member preview mode: hide team-wide view whenever the viewer lacks
-  // `todos.view_all` or is previewing as a member.
   const canViewAll = permits(viewer, 'todos.view_all') && !viewer.member;
   const activeScope = todos.scope === 'all' && !canViewAll ? 'mine' : todos.scope;
   const projList = visibleProjects(todos, viewer);
+  const me = todos.summary?.username || '';
   const myOpen = Number(todos.summary?.myOpenCount ?? 0);
+  const incomingCount = Number(todos.summary?.incomingTransferCount ?? (todos.incomingTransfers ?? []).length);
+  const myMineBadge = myOpen + incomingCount;
   const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
   const totalOpen = todos.summary?.totalOpenCount;
 
   const scopes = [
-    { id: 'mine', label: myOpen > 0 ? `${t('todoScopeMine')} (${myOpen})` : t('todoScopeMine') },
+    { id: 'mine', label: myMineBadge > 0 ? `${t('todoScopeMine')} (${myMineBadge})` : t('todoScopeMine') },
     { id: 'created', label: createdOpen > 0 ? `${t('todoScopeCreated')} (${createdOpen})` : t('todoScopeCreated') },
     ...(canViewAll
       ? [{ id: 'all', label: totalOpen != null && totalOpen > 0 ? `${t('todoScopeAll')} (${totalOpen})` : t('todoScopeAll') }]
@@ -845,6 +1052,9 @@ function TodosBody({ ctx }) {
     h(TodoNlBar, { t, todos, actions }),
     h(TodoDraftsPreview, { t, todos, projects: projList, actions }),
     todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions }) : null,
+    activeScope === 'mine' && todos.status !== 'done'
+      ? h(IncomingTransfersBanner, { transfers: todos.incomingTransfers, t, saving: Boolean(todos.saving), actions })
+      : null,
     h(
       'div',
       { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 } },
@@ -913,6 +1123,7 @@ function TodosBody({ ctx }) {
               h(TodoRow, {
                 key: todo.id,
                 todo,
+                me,
                 t,
                 members: memberOptions(todos, todo.project_id != null ? String(todo.project_id) : ''),
                 saving: Boolean(todos.saving),

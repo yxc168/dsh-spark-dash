@@ -1089,14 +1089,14 @@ test("sidebar card expands top 2 todos in wide mode, coexists with update badge,
 });
 
 /**
- * REQ-021: todos tab renders soft-lock upstream badges, upstream overdue warning,
- * manual unlock button, reply box / upstream reply display, synced_ref badge,
- * batch draft dependency selector, and sidebar unlocked notification detection.
+ * REQ-022: todos tab removes dependency/start/direct-complete buttons, shows
+ * employee-only reply & transfer controls, renders incoming transfer banner
+ * and attachments, and detects incoming transfer / creator completion alerts.
  */
-test("REQ-021 todos tab renders soft dependencies, upstream overdue, replies & unlocked notifications", async () => {
+test("REQ-022 todos tab simplifies employee buttons, renders reply attachments & transfer banner", async () => {
   const definition = await loadClient();
   const mod = definition.factory((name) => (name === "react" ? React : undefined));
-  const { tabs, store, detectUnlockedTodos } = mod.__internals;
+  const { tabs, store, detectIncomingTransfers, detectCreatorCompletedTodos } = mod.__internals;
   const actions = new Proxy({}, { get: () => async () => ({}) });
 
   store.reset();
@@ -1104,88 +1104,81 @@ test("REQ-021 todos tab renders soft dependencies, upstream overdue, replies & u
     scope: "mine",
     status: "open",
     projectFilter: "",
-    projects: [{ id: 1, name: "松鼠合肥", org_name: "仓际云仓", status: "active", members: [{ username: "alice", note: "" }, { username: "bob", note: "" }] }],
-    members: ["alice", "bob"],
-    directory: [{ username: "alice", note: "" }, { username: "bob", note: "" }],
-    summary: { myOpenCount: 2, myOverdueCount: 0, myBlockedCount: 1, myOpenIds: [2, 3], myReadyIds: [3], myUnlockedIds: [3], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: "bob" },
-    drafts: [
-      { _key: "d1", title: "收集数据", assignee: "alice", project_id: "1", priority: "normal", due_date: "", depends_on_index: null, issues: [] },
-      { _key: "d2", title: "开发接口", assignee: "bob", project_id: "1", priority: "high", due_date: "", depends_on_index: 0, issues: [] },
+    projects: [{ id: 1, name: "松鼠合肥", org_name: "仓际云仓", status: "active", members: [{ username: "alice", note: "" }, { username: "bob", note: "" }, { username: "carol", note: "" }] }],
+    members: ["alice", "bob", "carol"],
+    directory: [{ username: "alice", note: "" }, { username: "bob", note: "" }, { username: "carol", note: "" }],
+    incomingTransfers: [
+      {
+        id: 9,
+        title: "待接收的对账任务",
+        creator: "owner",
+        assignee: "alice",
+        transfer_by: "alice",
+        transfer_to: "bob",
+        transfer_note: "我明天休假，麻烦接一下",
+        project_id: 1,
+        project_name: "松鼠合肥",
+        attachments: [{ id: 1, filename: "11月账单.xlsx", size: 4096, uploaded_by: "alice" }],
+      },
     ],
+    summary: { myOpenCount: 1, myOverdueCount: 0, incomingTransferCount: 1, myBadgeCount: 2, myOpenIds: [2], incomingTransferIds: [9], incomingTransfers: [], myCreatedDoneIds: [], myCreatedDoneTop: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: "bob" },
+    drafts: [],
     rows: [
       {
         id: 2,
-        title: "等待前置的任务",
+        title: "核对11月松鼠账单",
         description: "",
         creator: "owner",
         assignee: "bob",
         priority: "high",
-        status: "open",
+        status: "in_progress",
         due_date: "2026-12-20",
         project_id: 1,
         project_name: "松鼠合肥",
-        depends_on: 1,
-        blocked: true,
-        upstream_overdue: true,
-        upstream: { id: 1, title: "收集门店表", assignee: "alice", status: "open", overdue: true, reply_text: "", reply_summary: "" },
-        reply_text: "",
-        reply_summary: "",
-        synced_ref: null,
-        overdue: false,
-        canStatus: true,
-        canReassign: true,
-        canEdit: false,
-        canDelete: false,
-      },
-      {
-        id: 3,
-        title: "前置已完成的任务",
-        description: "",
-        creator: "owner",
-        assignee: "bob",
-        priority: "normal",
-        status: "open",
-        due_date: null,
-        project_id: 1,
-        project_name: "松鼠合肥",
-        depends_on: 10,
-        blocked: false,
-        upstream_overdue: false,
-        upstream: { id: 10, title: "调研需求", assignee: "alice", status: "done", overdue: false, reply_text: "A店100单\tB店200单", reply_summary: "两店共300单", replied_by: "alice" },
-        reply_text: "已接手开发中",
+        reply_text: "已核对 80%",
         reply_summary: "",
         replied_by: "bob",
-        synced_ref: "REQ-021",
+        attachments: [{ id: 2, filename: "明细.csv", size: 1024, uploaded_by: "bob" }],
+        transfer_to: null,
+        transfer_rejected_by: "carol",
+        transfer_reject_note: "不在负责范围",
+        synced_ref: "REQ-022",
         overdue: false,
         canStatus: true,
-        canReassign: true,
+        canReply: true,
+        canTransfer: true,
+        canCancelTransfer: false,
+        canDecideTransfer: false,
+        canReassign: false,
         canEdit: false,
         canDelete: false,
+        canReopen: false,
       },
     ],
   });
 
   const viewer = { member: true, admin: false, roles: ["member"], caps: ["tab.todos"] };
   const text = JSON.stringify(render(tabs.ALL_TABS.todos.render({ t: (k) => k, store, actions, viewer, host: "spark" })));
-  assert.ok(text.includes("todoWaitingUpstream"), "shows soft-lock waiting badge");
-  assert.ok(text.includes("收集门店表"), "shows upstream task title");
-  assert.ok(text.includes("todoUpstreamOverdue"), "propagates upstream overdue red badge");
-  assert.ok(text.includes("todoUnlockDependency"), "exposes manual clear-dependency button");
-  assert.ok(text.includes("todoReplyAction"), "exposes reply & finish button");
-  assert.ok(text.includes("todoUpstreamDone"), "shows upstream-done badge");
-  assert.ok(text.includes("todoUpstreamReplyLabel"), "renders upstream reply box");
-  assert.ok(text.includes("两店共300单"), "renders upstream reply summary");
-  assert.ok(text.includes("A店100单"), "renders upstream verbatim reply");
-  assert.ok(text.includes("已接手开发中"), "renders own reply");
-  assert.ok(text.includes("REQ-021"), "renders synced_ref badge");
-  assert.ok(text.includes("todoDraftDepItem"), "draft preview exposes dependency selector");
+  assert.ok(!text.includes("todoStart"), "standalone Start button is removed");
+  assert.ok(!text.includes("todoComplete"), "standalone direct Complete button is removed");
+  assert.ok(!text.includes("todoWaitingUpstream"), "dependency badges are removed");
+  assert.ok(text.includes("todoReplyEdit"), "reply button is shown");
+  assert.ok(text.includes("todoTransferAction"), "transfer button is shown for assignee");
+  assert.ok(!text.includes("todoEdit"), "plain employee cannot see edit button");
+  assert.ok(!text.includes("todoDelete"), "plain employee cannot see delete button");
+  assert.ok(text.includes("todoTransferIncomingTitle"), "incoming transfer banner renders at top of mine scope");
+  assert.ok(text.includes("待接收的对账任务"), "incoming transfer title shown");
+  assert.ok(text.includes("todoTransferAccept"), "accept transfer button shown");
+  assert.ok(text.includes("todoTransferReject"), "reject transfer button shown");
+  assert.ok(text.includes("11月账单.xlsx"), "attachment link shown on transfer");
+  assert.ok(text.includes("明细.csv"), "attachment link shown on todo reply");
+  assert.ok(text.includes("不在负责范围"), "rejected transfer reason shown");
 
-  // Unlocked notification detection skips first load and fires on new unlocked id
-  assert.deepEqual(detectUnlockedTodos(null, [3], []), [], "first load never notifies unlocked");
-  assert.deepEqual(detectUnlockedTodos([3], [3], []), [], "unchanged unlocked ids do not notify");
-  const unlocked = detectUnlockedTodos([], [3], [{ id: 3, title: "前置已完成的任务", upstream_title: "调研需求", upstream_assignee: "alice" }]);
-  assert.equal(unlocked.length, 1);
-  assert.equal(unlocked[0].upstream_title, "调研需求");
+  // Incremental notification detectors skip first load (null) and detect deltas
+  assert.deepEqual(detectIncomingTransfers(null, [9], []), []);
+  assert.equal(detectIncomingTransfers([], [9], [{ id: 9, title: "转交任务", transfer_by: "alice" }]).length, 1);
+  assert.deepEqual(detectCreatorCompletedTodos(null, [20], []), []);
+  assert.equal(detectCreatorCompletedTodos([], [20], [{ id: 20, title: "已完结", assignee: "bob" }]).length, 1);
 
   store.reset();
 });

@@ -23,8 +23,22 @@ export function AccountChip({ auth, t, onOpen }) {
   );
 }
 
-import { detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos } from './notifications.js';
-export { detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos };
+import {
+  detectNewTodos,
+  notifyNewTodos,
+  detectIncomingTransfers,
+  notifyIncomingTransfers,
+  detectCreatorCompletedTodos,
+  notifyCreatorCompletedTodos,
+} from './notifications.js';
+export {
+  detectNewTodos,
+  notifyNewTodos,
+  detectIncomingTransfers,
+  notifyIncomingTransfers,
+  detectCreatorCompletedTodos,
+  notifyCreatorCompletedTodos,
+};
 
 export function SparkButton(props) {
   const t = props?.t ?? ((key) => key);
@@ -34,7 +48,8 @@ export function SparkButton(props) {
   const [needsUpdate, setNeedsUpdate] = useState(null);
   const todosSlice = useSlice('todos');
   const seenIdsRef = useRef(null);
-  const seenUnlockedRef = useRef(null);
+  const seenTransferIdsRef = useRef(null);
+  const seenDoneCreatedIdsRef = useRef(null);
   const lastCheckAtRef = useRef(0);
 
   const openPanel = (targetTab = null) => {
@@ -69,25 +84,35 @@ export function SparkButton(props) {
         if (!alive) return;
         if (sum?.ok) {
           const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
-          const nextUnlockedIds = Array.isArray(sum.myUnlockedIds) ? sum.myUnlockedIds : [];
+          const nextTransferIds = Array.isArray(sum.incomingTransferIds) ? sum.incomingTransferIds : [];
+          const nextDoneCreatedIds = Array.isArray(sum.myCreatedDoneIds) ? sum.myCreatedDoneIds : [];
           const topOpen = Array.isArray(sum.topOpen) ? sum.topOpen : [];
+          const incomingTransfers = Array.isArray(sum.incomingTransfers) ? sum.incomingTransfers : [];
+          const doneCreatedTop = Array.isArray(sum.myCreatedDoneTop) ? sum.myCreatedDoneTop : [];
           const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen);
-          const newlyUnlocked = detectUnlockedTodos(seenUnlockedRef.current, nextUnlockedIds, topOpen);
+          const newTransfers = detectIncomingTransfers(seenTransferIdsRef.current, nextTransferIds, incomingTransfers);
+          const newDone = detectCreatorCompletedTodos(seenDoneCreatedIdsRef.current, nextDoneCreatedIds, doneCreatedTop);
           seenIdsRef.current = nextIds;
-          seenUnlockedRef.current = nextUnlockedIds;
-          if (added.length > 0) {
+          seenTransferIdsRef.current = nextTransferIds;
+          seenDoneCreatedIdsRef.current = nextDoneCreatedIds;
+          if (newTransfers.length > 0) {
+            notifyIncomingTransfers(newTransfers, t, () => openPanel('todos'));
+          } else if (added.length > 0) {
             notifyNewTodos(added, t, () => openPanel('todos'));
-          } else if (newlyUnlocked.length > 0) {
-            notifyUnlockedTodos(newlyUnlocked, t, () => openPanel('todos'));
+          } else if (newDone.length > 0) {
+            notifyCreatorCompletedTodos(newDone, t, () => openPanel('todos'));
           }
           store.set('todos', {
             summary: {
               myOpenCount: Number(sum.myOpenCount ?? 0),
               myOverdueCount: Number(sum.myOverdueCount ?? 0),
-              myBlockedCount: Number(sum.myBlockedCount ?? 0),
+              incomingTransferCount: Number(sum.incomingTransferCount ?? nextTransferIds.length),
+              myBadgeCount: Number(sum.myBadgeCount ?? ((sum.myOpenCount ?? 0) + nextTransferIds.length)),
               myOpenIds: nextIds,
-              myReadyIds: Array.isArray(sum.myReadyIds) ? sum.myReadyIds : [],
-              myUnlockedIds: nextUnlockedIds,
+              incomingTransferIds: nextTransferIds,
+              incomingTransfers,
+              myCreatedDoneIds: nextDoneCreatedIds,
+              myCreatedDoneTop: doneCreatedTop,
               topOpen,
               createdOpenCount: Number(sum.createdOpenCount ?? 0),
               totalOpenCount: sum.totalOpenCount ?? null,
@@ -123,7 +148,8 @@ export function SparkButton(props) {
   }, []);
 
   const summary = todosSlice?.summary ?? {};
-  const openTodos = Number(summary.myOpenCount ?? 0);
+  const incomingTransferCount = Number(summary.incomingTransferCount ?? 0);
+  const openTodos = Number(summary.myBadgeCount ?? ((summary.myOpenCount ?? 0) + incomingTransferCount));
   const overdueTodos = Number(summary.myOverdueCount ?? 0);
   const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
   const todoBadgeText = openTodos > 99 ? '99+' : String(openTodos);
@@ -343,7 +369,7 @@ export function SparkButton(props) {
                   height: 5,
                   borderRadius: '50%',
                   flex: 'none',
-                  background: item.overdue || item.upstream_overdue || item.priority === 'high' ? C.bad : item.blocked ? C.warn : C.brand,
+                  background: item.overdue || item.priority === 'high' ? C.bad : C.brand,
                 },
               }),
               h(
@@ -355,10 +381,10 @@ export function SparkButton(props) {
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    color: item.blocked ? C.dim : C.text,
+                    color: C.text,
                   },
                 },
-                `${item.blocked ? '⏳ ' : ''}${item.project_name ? `[${item.project_name}] ${item.title}` : item.title}`
+                item.project_name ? `[${item.project_name}] ${item.title}` : item.title
               ),
               item.due_date
                 ? h(
@@ -803,7 +829,7 @@ export function SparkPage(props) {
           ? []
           : railTabs
         ).map(({ id }) => {
-          const openTodos = id === 'todos' ? Number(todos.summary?.myOpenCount ?? 0) : 0;
+          const openTodos = id === 'todos' ? Number(todos.summary?.myBadgeCount ?? ((todos.summary?.myOpenCount ?? 0) + (todos.summary?.incomingTransferCount ?? 0))) : 0;
           const overdueTodos = id === 'todos' ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
           return h(
             'button',

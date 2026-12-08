@@ -63,8 +63,10 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/gateway/admin",
       // REQ-005: the company site cards, one list on the gateway.
       "/spark-dash/api/sites",
-      // REQ-015: team todos & active member directory.
+      // REQ-015 / REQ-022: team todos, attachments & active member directory.
       "/spark-dash/api/todos",
+      "/spark-dash/api/todos/attachments",
+      "/spark-dash/api/todos/attachments/download",
       "/spark-dash/api/todos/parse",
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",

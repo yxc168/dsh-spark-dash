@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.41.0";
+  var BUNDLE = "0.42.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -221,25 +221,34 @@
       todoDraftSelectAssignee: "Select assignee\u2026",
       todoSwitchManual: "Switch to manual form",
       sidebarNewTodoTitle: "New team todo",
-      sidebarUnlockedTodoTitle: "Upstream finished \u2014 task unlocked",
+      sidebarTransferTodoTitle: "Incoming task transfer",
+      sidebarCompletedTodoTitle: "Todo completed with reply",
       sidebarOpenTodos: "Open todos",
-      todoDependsOn: "Depends on",
-      todoDependsNone: "No dependency",
-      todoWaitingUpstream: "Waiting on",
-      todoUpstreamOverdue: "Upstream overdue",
-      todoUpstreamDone: "Upstream done",
-      todoUnlockDependency: "Clear dependency",
-      todoReplyAction: "Reply & finish",
+      todoReplyAction: "Reply",
       todoReplyEdit: "Edit reply",
-      todoReplyPlaceholder: "Paste conclusion, Excel table, numbers, or links (verbatim, up to 8000 chars)\u2026",
-      todoReplySubmitDone: "Submit reply & finish",
-      todoReplySaveOnly: "Save reply only",
+      todoReplyPlaceholder: "Enter reply text, results, links, or paste tables (up to 8000 chars)\u2026",
+      todoReplyContinue: "Save & continue later",
+      todoReplyComplete: "Complete task",
+      todoReplyRequireHint: "Enter reply text or upload at least 1 attachment before completing.",
       todoReplyLabel: "Reply",
-      todoUpstreamReplyLabel: "Upstream reply",
       todoSummaryLabel: "Summary",
+      todoAttachments: "Attachments",
+      todoUploadAttachment: "Upload attachment",
+      todoUploading: "Uploading\u2026",
+      todoDownload: "Download",
+      todoRemoveAttachment: "Remove",
+      todoTransferAction: "Transfer",
+      todoTransferTarget: "Transfer to colleague",
+      todoTransferNote: "Transfer note (optional)",
+      todoTransferSend: "Send transfer request",
+      todoTransferPending: "Awaiting acceptance by",
+      todoTransferCancel: "Cancel transfer",
+      todoTransferIncomingTitle: "Pending task transfers to you",
+      todoTransferAccept: "Accept",
+      todoTransferReject: "Return",
+      todoTransferRejectNote: "Reason for returning (optional)",
+      todoTransferRejectedBy: "Returned by",
       todoSyncedBadge: "Synced",
-      todoDraftDepNone: "No dependency",
-      todoDraftDepItem: "Depends on #",
       mcpAccess: "MCP Access (Antigravity / ZCode / Hermes / MiMo)",
       mcpAccessHint: "Connect any MCP-compatible AI agent to your authorized projects and todos using a personal Bearer token. The server stores only its SHA-256 hash.",
       mcpExpand: "Show MCP setup",
@@ -619,25 +628,34 @@
       todoDraftSelectAssignee: "\u8BF7\u9009\u62E9\u8D1F\u8D23\u4EBA\u2026",
       todoSwitchManual: "\u5207\u6362\u624B\u52A8\u586B\u5199",
       sidebarNewTodoTitle: "\u6536\u5230\u65B0\u7684\u56E2\u961F\u5F85\u529E",
-      sidebarUnlockedTodoTitle: "\u524D\u7F6E\u5DF2\u5B8C\u6210\uFF0C\u4EFB\u52A1\u5DF2\u89E3\u9501",
+      sidebarTransferTodoTitle: "\u6536\u5230\u5F85\u786E\u8BA4\u7684\u8F6C\u4EA4\u4EFB\u52A1",
+      sidebarCompletedTodoTitle: "\u5F85\u529E\u5DF2\u5B8C\u6210\u5E76\u63D0\u4EA4\u56DE\u6267",
       sidebarOpenTodos: "\u67E5\u770B\u5F85\u529E",
-      todoDependsOn: "\u524D\u7F6E\u4F9D\u8D56",
-      todoDependsNone: "\u65E0\u524D\u7F6E\u4F9D\u8D56",
-      todoWaitingUpstream: "\u7B49\u5F85\u524D\u7F6E",
-      todoUpstreamOverdue: "\u524D\u7F6E\u5DF2\u903E\u671F",
-      todoUpstreamDone: "\u524D\u7F6E\u5DF2\u5B8C\u6210",
-      todoUnlockDependency: "\u89E3\u9664\u4F9D\u8D56",
-      todoReplyAction: "\u56DE\u6267\u5E76\u5B8C\u6210",
-      todoReplyEdit: "\u8865\u5145/\u7F16\u8F91\u56DE\u6267",
+      todoReplyAction: "\u56DE\u6267",
+      todoReplyEdit: "\u8865\u5145\u56DE\u6267",
       todoReplyPlaceholder: "\u586B\u5199\u7ED3\u8BBA\u3001\u6570\u636E\u3001\u94FE\u63A5\u6216\u76F4\u63A5\u7C98\u8D34 Excel \u8868\u683C\uFF08100% \u539F\u6837\u7559\u6863\uFF0C\u22648000 \u5B57\uFF09\u2026",
-      todoReplySubmitDone: "\u63D0\u4EA4\u56DE\u6267\u5E76\u5B8C\u6210",
-      todoReplySaveOnly: "\u4EC5\u4FDD\u5B58\u56DE\u6267",
+      todoReplyContinue: "\u7A0D\u540E\u7EE7\u7EED",
+      todoReplyComplete: "\u5B8C\u6210\u4EFB\u52A1",
+      todoReplyRequireHint: "\u5B8C\u6210\u4EFB\u52A1\u524D\u987B\u81F3\u5C11\u586B\u5199\u56DE\u6267\u6587\u5B57\u6216\u4E0A\u4F20 1 \u4E2A\u9644\u4EF6\u3002",
       todoReplyLabel: "\u56DE\u6267",
-      todoUpstreamReplyLabel: "\u524D\u7F6E\u56DE\u6267",
       todoSummaryLabel: "\u6458\u8981",
+      todoAttachments: "\u9644\u4EF6",
+      todoUploadAttachment: "\u4E0A\u4F20\u9644\u4EF6",
+      todoUploading: "\u4E0A\u4F20\u4E2D\u2026",
+      todoDownload: "\u4E0B\u8F7D",
+      todoRemoveAttachment: "\u5220\u9664",
+      todoTransferAction: "\u8F6C\u4EA4",
+      todoTransferTarget: "\u8F6C\u4EA4\u7ED9\u540C\u4E8B",
+      todoTransferNote: "\u8F6C\u4EA4\u8BF4\u660E\uFF08\u9009\u586B\uFF09",
+      todoTransferSend: "\u53D1\u8D77\u8F6C\u4EA4",
+      todoTransferPending: "\u5F85\u786E\u8BA4\u63A5\u6536",
+      todoTransferCancel: "\u64A4\u56DE\u8F6C\u4EA4",
+      todoTransferIncomingTitle: "\u5F85\u4F60\u786E\u8BA4\u63A5\u6536\u7684\u8F6C\u4EA4\u4EFB\u52A1",
+      todoTransferAccept: "\u786E\u8BA4\u63A5\u6536",
+      todoTransferReject: "\u9000\u56DE\u8F6C\u4EA4",
+      todoTransferRejectNote: "\u9000\u56DE\u539F\u56E0\uFF08\u9009\u586B\uFF09",
+      todoTransferRejectedBy: "\u5DF2\u9000\u56DE\u8F6C\u4EA4",
       todoSyncedBadge: "\u5DF2\u540C\u6B65",
-      todoDraftDepNone: "\u65E0\u524D\u7F6E\u4F9D\u8D56",
-      todoDraftDepItem: "\u4F9D\u8D56\u7B2C ",
       mcpAccess: "MCP \u63A5\u5165\uFF08Antigravity / ZCode / Hermes / MiMo\uFF09",
       mcpAccessHint: "\u4F7F\u7528\u4E2A\u4EBA Bearer Token \u8BA9\u4EFB\u610F\u652F\u6301\u8FDC\u7A0B MCP \u7684 Agent \u76F4\u8FDE\u4F60\u88AB\u6388\u6743\u7684\u9879\u76EE\u4E0E\u5F85\u529E\uFF1B\u670D\u52A1\u7AEF\u4EC5\u5B58 SHA-256 \u54C8\u5E0C\uFF0C\u53EF\u968F\u65F6\u8F6E\u6362\u6216\u540A\u9500\u3002",
       mcpExpand: "\u5C55\u5F00 MCP \u63A5\u5165",
@@ -1499,10 +1517,26 @@
     /** Team todos (REQ-015, REQ-017): single-assignee tasks backed by gateway SQLite. */
     todos: {
       rows: [],
+      incomingTransfers: [],
       members: [],
       directory: [],
       projects: [],
-      summary: { myOpenCount: 0, myOverdueCount: 0, myBlockedCount: 0, myOpenIds: [], myReadyIds: [], myUnlockedIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      summary: {
+        myOpenCount: 0,
+        myOverdueCount: 0,
+        incomingTransferCount: 0,
+        myBadgeCount: 0,
+        myOpenIds: [],
+        incomingTransferIds: [],
+        incomingTransfers: [],
+        myCreatedDoneIds: [],
+        myCreatedDoneTop: [],
+        topOpen: [],
+        createdOpenCount: 0,
+        totalOpenCount: null,
+        canViewAll: false,
+        username: null
+      },
       scope: "mine",
       status: "open",
       projectFilter: "",
@@ -1511,7 +1545,7 @@
       error: null,
       note: null,
       composerOpen: false,
-      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "", depends_on: "" },
+      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "" },
       // REQ-019: in-panel natural-language one-liner dispatch
       nlText: "",
       nlBusy: false,
@@ -1842,6 +1876,7 @@
       await post("/spark-dash/api/auth", { action: "logout" }).catch(() => null);
       store.set("todos", {
         rows: [],
+        incomingTransfers: [],
         members: [],
         directory: [],
         projects: [],
@@ -1849,7 +1884,22 @@
         nlText: "",
         nlError: null,
         drafts: [],
-        summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
+        summary: {
+          myOpenCount: 0,
+          myOverdueCount: 0,
+          incomingTransferCount: 0,
+          myBadgeCount: 0,
+          myOpenIds: [],
+          incomingTransferIds: [],
+          incomingTransfers: [],
+          myCreatedDoneIds: [],
+          myCreatedDoneTop: [],
+          topOpen: [],
+          createdOpenCount: 0,
+          totalOpenCount: null,
+          canViewAll: false,
+          username: null
+        }
       });
       store.set("mcp", { active: false, prefix: "", createdAt: null, lastUsedAt: null, revealedToken: null, note: null });
       await actions.loadAuth();
@@ -2268,10 +2318,13 @@
             summary: {
               myOpenCount: Number(res.myOpenCount ?? 0),
               myOverdueCount: Number(res.myOverdueCount ?? 0),
-              myBlockedCount: Number(res.myBlockedCount ?? 0),
+              incomingTransferCount: Number(res.incomingTransferCount ?? 0),
+              myBadgeCount: Number(res.myBadgeCount ?? (res.myOpenCount ?? 0) + (res.incomingTransferCount ?? 0)),
               myOpenIds: Array.isArray(res.myOpenIds) ? res.myOpenIds : [],
-              myReadyIds: Array.isArray(res.myReadyIds) ? res.myReadyIds : [],
-              myUnlockedIds: Array.isArray(res.myUnlockedIds) ? res.myUnlockedIds : [],
+              incomingTransferIds: Array.isArray(res.incomingTransferIds) ? res.incomingTransferIds : [],
+              incomingTransfers: Array.isArray(res.incomingTransfers) ? res.incomingTransfers : [],
+              myCreatedDoneIds: Array.isArray(res.myCreatedDoneIds) ? res.myCreatedDoneIds : [],
+              myCreatedDoneTop: Array.isArray(res.myCreatedDoneTop) ? res.myCreatedDoneTop : [],
               topOpen: Array.isArray(res.topOpen) ? res.topOpen : [],
               createdOpenCount: Number(res.createdOpenCount ?? 0),
               totalOpenCount: res.totalOpenCount ?? null,
@@ -2316,6 +2369,7 @@
         if (res?.ok) {
           store.set("todos", {
             rows: res.todos ?? [],
+            incomingTransfers: Array.isArray(res.incomingTransfers) ? res.incomingTransfers : [],
             ...res.summary ? { summary: res.summary } : null,
             busy: false,
             error: null
@@ -2348,15 +2402,14 @@
             assignee: todo.assignee ?? defaultAssignee,
             project_id: todo.project_id != null ? String(todo.project_id) : "",
             priority: todo.priority ?? "normal",
-            due_date: todo.due_date ?? "",
-            depends_on: todo.depends_on != null ? String(todo.depends_on) : ""
+            due_date: todo.due_date ?? ""
           }
         });
       } else {
         store.set("todos", {
           composerOpen: true,
           note: null,
-          form: { id: null, title: "", description: "", assignee: defaultAssignee, project_id: defaultPid, priority: "normal", due_date: "", depends_on: "" }
+          form: { id: null, title: "", description: "", assignee: defaultAssignee, project_id: defaultPid, priority: "normal", due_date: "" }
         });
       }
     },
@@ -2390,7 +2443,6 @@
           project_id: item.project_id != null ? String(item.project_id) : "",
           priority: item.priority ?? "normal",
           due_date: item.due_date ?? "",
-          depends_on_index: Number.isInteger(item.depends_on_index) ? item.depends_on_index : null,
           issues: Array.isArray(item.issues) ? item.issues : [],
           error: null
         }));
@@ -2418,14 +2470,7 @@
     },
     removeTodoDraft(index) {
       const current = store.get("todos");
-      const next = (current.drafts ?? []).filter((_, idx) => idx !== index).map((draft) => {
-        const dep = draft.depends_on_index;
-        if (!Number.isInteger(dep)) return draft;
-        if (dep === index) return { ...draft, depends_on_index: null };
-        if (dep > index) return { ...draft, depends_on_index: dep - 1 };
-        return draft;
-      });
-      store.set("todos", { drafts: next });
+      store.set("todos", { drafts: (current.drafts ?? []).filter((_, idx) => idx !== index) });
     },
     clearTodoDrafts() {
       store.set("todos", { drafts: [], nlError: null });
@@ -2434,35 +2479,11 @@
       const { drafts } = store.get("todos");
       if (!drafts || drafts.length === 0) return;
       store.set("todos", { publishingDrafts: true, note: null });
-      const order = [];
-      const visitState = /* @__PURE__ */ new Map();
-      const visit = (i) => {
-        if (visitState.get(i) === 1) return;
-        if (visitState.get(i) === 0) return;
-        visitState.set(i, 0);
-        const dep = drafts[i]?.depends_on_index;
-        if (Number.isInteger(dep) && dep >= 0 && dep < drafts.length && dep !== i) visit(dep);
-        visitState.set(i, 1);
-        order.push(i);
-      };
-      for (let i = 0; i < drafts.length; i += 1) visit(i);
-      const createdIdByIdx = /* @__PURE__ */ new Map();
       const remaining = [];
       let publishedCount = 0;
       let lastSummary = null;
       try {
-        for (const i of order) {
-          const draft = drafts[i];
-          const depIdx = draft.depends_on_index;
-          let resolvedDep = draft.depends_on ? Number(draft.depends_on) : null;
-          if (Number.isInteger(depIdx) && depIdx >= 0 && depIdx < drafts.length && depIdx !== i) {
-            const upId = createdIdByIdx.get(depIdx);
-            if (!upId) {
-              remaining.push({ ...draft, error: "\u524D\u7F6E\u6761\u76EE\u672A\u53D1\u5E03\u6210\u529F\uFF0C\u5DF2\u8DF3\u8FC7\u672C\u6761" });
-              continue;
-            }
-            resolvedDep = upId;
-          }
+        for (const draft of drafts) {
           const res = await post("/spark-dash/api/todos", {
             action: "create",
             title: String(draft.title ?? "").trim(),
@@ -2470,14 +2491,12 @@
             assignee: String(draft.assignee ?? "").trim(),
             priority: draft.priority || "normal",
             due_date: draft.due_date || "",
-            ...draft.project_id ? { project_id: Number(draft.project_id) } : null,
-            ...resolvedDep ? { depends_on: resolvedDep } : null
+            ...draft.project_id ? { project_id: Number(draft.project_id) } : null
           });
           if (!res?.ok) {
             remaining.push({ ...draft, error: res?.error ?? "failed" });
           } else {
             publishedCount += 1;
-            if (res.todo?.id) createdIdByIdx.set(i, Number(res.todo.id));
             if (res.summary) lastSummary = res.summary;
           }
         }
@@ -2510,7 +2529,6 @@
       store.set("todos", { saving: true, note: null });
       try {
         const projectField = form.project_id ? Number(form.project_id) : null;
-        const dependsField = form.depends_on ? Number(form.depends_on) : null;
         const payload = form.id ? {
           action: "update",
           id: form.id,
@@ -2518,7 +2536,6 @@
           description: form.description,
           assignee: form.assignee,
           project_id: projectField,
-          depends_on: dependsField,
           priority: form.priority,
           due_date: form.due_date
         } : {
@@ -2527,7 +2544,6 @@
           description: form.description,
           assignee: form.assignee,
           ...projectField ? { project_id: projectField } : null,
-          ...dependsField ? { depends_on: dependsField } : null,
           priority: form.priority,
           due_date: form.due_date
         };
@@ -2575,28 +2591,14 @@
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
     },
-    async clearTodoDependency(id) {
-      store.set("todos", { saving: true, note: null });
-      try {
-        const res = await post("/spark-dash/api/todos", { action: "update", id, depends_on: null });
-        if (!res?.ok) {
-          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
-          return;
-        }
-        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
-        await actions.loadTodos();
-      } catch (e) {
-        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
-      }
-    },
-    async submitTodoReply(id, replyText, markDone = true) {
+    async submitTodoReply(id, replyText, mode = "complete") {
       store.set("todos", { saving: true, note: null });
       try {
         const res = await post("/spark-dash/api/todos", {
           action: "reply",
           id,
           reply_text: String(replyText ?? ""),
-          mark_done: Boolean(markDone)
+          mode
         });
         if (!res?.ok) {
           store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
@@ -2608,6 +2610,117 @@
       } catch (e) {
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
         return false;
+      }
+    },
+    async uploadTodoAttachment(todoId, file) {
+      if (!file) return false;
+      if (file.size > 20 * 1024 * 1024) {
+        store.set("todos", { note: { tone: "bad", text: "\u5355\u4E2A\u9644\u4EF6\u4E0D\u80FD\u8D85\u8FC7 20MB" } });
+        return false;
+      }
+      store.set("todos", { saving: true, note: null });
+      try {
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = String(reader.result ?? "");
+            const comma = result.indexOf(",");
+            resolve(comma >= 0 ? result.slice(comma + 1) : result);
+          };
+          reader.onerror = () => reject(new Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
+          reader.readAsDataURL(file);
+        });
+        const res = await post("/spark-dash/api/todos/attachments", {
+          action: "upload",
+          todo_id: todoId,
+          filename: file.name || "attachment.bin",
+          mime: file.type || "",
+          content_base64: base64
+        });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u4E0A\u4F20\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async deleteTodoAttachment(attId) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos/attachments", { action: "delete", id: attId });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u5220\u9664\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async transferTodo(id, to, note = "") {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "transfer", id, to, note });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u8F6C\u4EA4\u5931\u8D25" } });
+          return false;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+        return true;
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+        return false;
+      }
+    },
+    async cancelTodoTransfer(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "cancel_transfer", id });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u64A4\u56DE\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async acceptTodoTransfer(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "accept_transfer", id });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u63A5\u6536\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async rejectTodoTransfer(id, note = "") {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "reject_transfer", id, note });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "\u9000\u56DE\u5931\u8D25" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
     },
     async deleteTodo(id) {
@@ -4215,6 +4328,12 @@
       return "";
     }
   };
+  var formatSize = (bytes) => {
+    const n = Number(bytes ?? 0);
+    if (n < 1024) return `${n}B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  };
   function segStyle(active) {
     return {
       ...S.btn,
@@ -4246,6 +4365,173 @@
       label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
     }));
   }
+  function AttachmentList({ attachments, canDeleteAtt, saving, t, actions: actions2 }) {
+    const list = Array.isArray(attachments) ? attachments : [];
+    if (list.length === 0) return null;
+    return h(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" } },
+      list.map(
+        (att) => h(
+          "span",
+          {
+            key: att.id,
+            style: {
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "3px 8px",
+              borderRadius: 6,
+              border: `1px solid ${C.line}`,
+              background: C.layer1,
+              fontSize: 11.5,
+              color: C.text
+            }
+          },
+          h(
+            "a",
+            {
+              href: `/spark-dash/api/todos/attachments/download?id=${encodeURIComponent(att.id)}`,
+              download: att.filename,
+              style: { color: C.brand, textDecoration: "none", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+              title: `${att.filename} (${formatSize(att.size)})`
+            },
+            `\u{1F4CE} ${att.filename}`
+          ),
+          h("span", { className: "sd-num", style: { color: C.tertiary, fontSize: 11 } }, formatSize(att.size)),
+          canDeleteAtt(att) ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              disabled: saving,
+              onClick: () => void actions2.deleteTodoAttachment(att.id),
+              style: { ...S.btn, padding: "1px 6px", fontSize: 10.5 }
+            },
+            t("todoRemoveAttachment")
+          ) : null
+        )
+      )
+    );
+  }
+  function IncomingTransfersBanner({ transfers, t, saving, actions: actions2 }) {
+    const list = Array.isArray(transfers) ? transfers : [];
+    const [rejectId, setRejectId] = useState(null);
+    const [rejectNote, setRejectNote] = useState("");
+    if (list.length === 0) return null;
+    return h(
+      Card,
+      {
+        title: `${t("todoTransferIncomingTitle")} (${list.length})`,
+        style: { marginBottom: 12, borderColor: C.warn },
+        children: list.map(
+          (item) => h(
+            "div",
+            {
+              key: item.id,
+              style: {
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: `1px solid ${C.line}`,
+                background: C.layer2,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6
+              }
+            },
+            h(
+              "div",
+              { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" } },
+              h(
+                "div",
+                { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flex: "1 1 220px" } },
+                h("span", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, item.title),
+                item.project_name ? h("span", { style: S.pill(C.brand) }, item.project_name) : null,
+                h("span", { style: S.pill(C.warn) }, `${item.transfer_by || item.assignee} \u2192 ${item.transfer_to}`)
+              ),
+              h(
+                "div",
+                { style: { display: "flex", gap: 6, flex: "none" } },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "sd-btn sd-btn-primary",
+                    style: S.primary,
+                    disabled: saving,
+                    onClick: () => void actions2.acceptTodoTransfer(item.id)
+                  },
+                  t("todoTransferAccept")
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "sd-btn",
+                    style: S.btn,
+                    disabled: saving,
+                    onClick: () => {
+                      if (rejectId === item.id) {
+                        void actions2.rejectTodoTransfer(item.id, rejectNote);
+                        setRejectId(null);
+                        setRejectNote("");
+                      } else {
+                        setRejectId(item.id);
+                        setRejectNote("");
+                      }
+                    }
+                  },
+                  t("todoTransferReject")
+                )
+              )
+            ),
+            item.transfer_note ? h("div", { style: { fontSize: 12, color: C.dim } }, `${t("todoTransferNote")}: ${item.transfer_note}`) : null,
+            (item.attachments ?? []).length > 0 ? h(AttachmentList, { attachments: item.attachments, canDeleteAtt: () => false, saving, t, actions: actions2 }) : null,
+            rejectId === item.id ? h(
+              "div",
+              { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
+              h("input", {
+                type: "text",
+                className: "sd-input",
+                placeholder: t("todoTransferRejectNote"),
+                value: rejectNote,
+                onChange: (event) => setRejectNote(event.target.value),
+                style: { ...S.input, flex: "1 1 200px", fontSize: 12 }
+              }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.danger,
+                  disabled: saving,
+                  onClick: () => {
+                    void actions2.rejectTodoTransfer(item.id, rejectNote);
+                    setRejectId(null);
+                    setRejectNote("");
+                  }
+                },
+                t("todoTransferReject")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  onClick: () => {
+                    setRejectId(null);
+                    setRejectNote("");
+                  }
+                },
+                t("cancel")
+              )
+            ) : null
+          )
+        )
+      }
+    );
+  }
   function TodoDraftsPreview({ t, todos, projects, actions: actions2 }) {
     const drafts = todos.drafts ?? [];
     if (drafts.length === 0) return null;
@@ -4276,7 +4562,6 @@
             h(
               "div",
               { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
-              h("span", { className: "sd-num", style: { fontSize: 11.5, fontWeight: 600, color: C.dim, flex: "none" } }, `#${idx + 1}`),
               h("input", {
                 type: "text",
                 className: "sd-input",
@@ -4344,28 +4629,7 @@
                 value: draft.due_date ?? "",
                 onChange: (event) => actions2.updateTodoDraft(idx, { due_date: event.target.value }),
                 style: { ...S.input, width: "auto", minWidth: 135 }
-              }),
-              drafts.length > 1 ? h(
-                "select",
-                {
-                  className: "sd-input",
-                  "aria-label": t("todoDependsOn"),
-                  value: Number.isInteger(draft.depends_on_index) ? String(draft.depends_on_index) : "",
-                  onChange: (event) => {
-                    const v = event.target.value;
-                    actions2.updateTodoDraft(idx, { depends_on_index: v === "" ? null : Number(v) });
-                  },
-                  style: { ...S.input, width: "auto", minWidth: 130 }
-                },
-                h("option", { value: "" }, t("todoDraftDepNone")),
-                drafts.map(
-                  (other, otherIdx) => otherIdx === idx ? null : h(
-                    "option",
-                    { key: other._key ?? otherIdx, value: String(otherIdx) },
-                    `${t("todoDraftDepItem")}${otherIdx + 1}: ${(other.title || "").slice(0, 18)}`
-                  )
-                )
-              ) : null
+              })
             ),
             h("input", {
               type: "text",
@@ -4481,9 +4745,6 @@
     const form = todos.form;
     const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
     const members = memberOptions(todos, form.project_id);
-    const depCandidates = (todos.rows ?? []).filter(
-      (r) => r.id !== form.id && String(r.project_id ?? "") === String(form.project_id ?? "")
-    );
     const canSubmit = Boolean(String(form.title ?? "").trim()) && Boolean(String(form.assignee ?? "").trim()) && !todos.saving;
     return h(
       Card,
@@ -4560,25 +4821,7 @@
                 value: form.due_date ?? "",
                 onChange: (event) => actions2.setTodoForm({ due_date: event.target.value })
               })
-            ),
-            depCandidates.length > 0 ? h(
-              "label",
-              { style: { ...S.field, flex: "1 1 180px", minWidth: 150, marginBottom: 8 } },
-              h("span", { style: S.label }, t("todoDependsOn")),
-              h(
-                "select",
-                {
-                  className: "sd-input",
-                  style: S.input,
-                  value: form.depends_on ?? "",
-                  onChange: (event) => actions2.setTodoForm({ depends_on: event.target.value })
-                },
-                h("option", { value: "" }, t("todoDependsNone")),
-                depCandidates.map(
-                  (item) => h("option", { key: item.id, value: String(item.id) }, `#${item.id} ${item.title} (${item.assignee})`)
-                )
-              )
-            ) : null
+            )
           ),
           h(
             "label",
@@ -4621,29 +4864,47 @@
       }
     );
   }
-  function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
+  function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
     const [replyOpen, setReplyOpen] = useState(false);
     const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? "");
+    const [transferOpen, setTransferOpen] = useState(false);
+    const [transferTo, setTransferTo] = useState("");
+    const [transferNote, setTransferNote] = useState("");
     const done = todo.status === "done";
-    const nextStatus = todo.status === "open" ? "in_progress" : todo.status === "in_progress" ? "done" : "open";
-    const statusActionLabel = todo.status === "open" ? t("todoStart") : todo.status === "in_progress" ? t("todoComplete") : t("todoReopen");
-    const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary);
-    const hasUpstreamReply = Boolean(todo.upstream && (todo.upstream.reply_text || todo.upstream.reply_summary));
+    const attachments = Array.isArray(todo.attachments) ? todo.attachments : [];
+    const hasOwnReply = Boolean(todo.reply_text || todo.reply_summary || attachments.length > 0);
+    const canCompleteNow = Boolean(String(replyDraft ?? "").trim()) || attachments.length > 0;
+    const canDeleteAtt = (att) => !done && (att.uploaded_by === me || todo.canEdit) || Boolean(todo.canEdit);
+    const transferCandidates = (members ?? []).filter(
+      (m) => m.username !== todo.assignee && (todo.canEdit || m.username !== todo.creator)
+    );
     const openReplyBox = () => {
       setReplyDraft(todo.reply_text ?? "");
+      setTransferOpen(false);
       setReplyOpen((v) => !v);
     };
-    const submitReply = async (markDone) => {
-      if (!String(replyDraft ?? "").trim()) return;
-      const ok = await actions2.submitTodoReply(todo.id, replyDraft, markDone);
+    const openTransferBox = () => {
+      setReplyOpen(false);
+      setTransferTo(transferCandidates[0]?.username ?? "");
+      setTransferNote("");
+      setTransferOpen((v) => !v);
+    };
+    const submitReply = async (mode) => {
+      if (mode === "complete" && !canCompleteNow) return;
+      const ok = await actions2.submitTodoReply(todo.id, replyDraft, mode);
       if (ok) setReplyOpen(false);
+    };
+    const submitTransfer = async () => {
+      if (!transferTo) return;
+      const ok = await actions2.transferTodo(todo.id, transferTo, transferNote);
+      if (ok) setTransferOpen(false);
     };
     return h(
       "div",
       {
         className: "sd-card",
         style: {
-          border: `1px solid ${todo.overdue || todo.upstream_overdue ? C.bad : C.line2}`,
+          border: `1px solid ${todo.overdue ? C.bad : C.line2}`,
           borderRadius: 10,
           padding: "10px 12px",
           background: C.layer1,
@@ -4686,9 +4947,12 @@
             h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
             h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
             todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null,
-            todo.blocked && todo.upstream ? h("span", { style: S.pill(C.warn) }, `${t("todoWaitingUpstream")}\uFF1A#${todo.upstream.id} ${todo.upstream.title} (${todo.upstream.assignee})`) : null,
-            todo.upstream_overdue ? h("span", { style: S.pill(C.bad) }, t("todoUpstreamOverdue")) : null,
-            !todo.blocked && todo.upstream && todo.upstream.status === "done" ? h("span", { style: S.pill(C.okc) }, `${t("todoUpstreamDone")}\uFF1A#${todo.upstream.id}`) : null,
+            todo.transfer_to ? h("span", { style: S.pill(C.warn) }, `${t("todoTransferPending")} ${todo.transfer_to}`) : null,
+            !todo.transfer_to && todo.transfer_rejected_by ? h(
+              "span",
+              { style: S.pill(C.dim) },
+              `${todo.transfer_rejected_by} ${t("todoTransferRejectedBy")}${todo.transfer_reject_note ? `\uFF1A${todo.transfer_reject_note}` : ""}`
+            ) : null,
             todo.synced_ref ? h("span", { style: S.pill(C.dim) }, `${t("todoSyncedBadge")} ${todo.synced_ref}`) : null
           ),
           h(
@@ -4706,65 +4970,49 @@
         h(
           "div",
           { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flex: "none" } },
-          todo.canStatus ? h(
+          todo.canReply ? h(
             "button",
             {
               type: "button",
-              className: todo.status === "in_progress" ? "sd-btn sd-btn-primary" : "sd-btn",
-              style: todo.status === "in_progress" ? S.primary : S.btn,
-              disabled: saving,
-              onClick: () => void actions2.updateTodoStatus(todo.id, nextStatus)
-            },
-            statusActionLabel
-          ) : null,
-          todo.canStatus && todo.status === "open" ? h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn",
-              style: S.btn,
-              disabled: saving,
-              onClick: () => void actions2.updateTodoStatus(todo.id, "done")
-            },
-            t("todoComplete")
-          ) : null,
-          todo.canStatus ? h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn",
-              style: S.btn,
+              className: !done ? "sd-btn sd-btn-primary" : "sd-btn",
+              style: !done ? S.primary : S.btn,
               disabled: saving,
               onClick: openReplyBox
             },
             done || hasOwnReply ? t("todoReplyEdit") : t("todoReplyAction")
           ) : null,
-          todo.canStatus && todo.blocked ? h(
+          todo.canTransfer && transferCandidates.length > 0 ? h(
             "button",
             {
               type: "button",
               className: "sd-btn",
               style: S.btn,
               disabled: saving,
-              onClick: () => void actions2.clearTodoDependency(todo.id)
+              onClick: openTransferBox
             },
-            t("todoUnlockDependency")
+            t("todoTransferAction")
           ) : null,
-          todo.canReassign && members.length > 1 ? h(
-            "select",
+          todo.canCancelTransfer ? h(
+            "button",
             {
-              className: "sd-input",
-              "aria-label": t("todoReassign"),
-              title: t("todoReassign"),
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
               disabled: saving,
-              value: todo.assignee,
-              onChange: (event) => {
-                const next = event.target.value;
-                if (next && next !== todo.assignee) void actions2.reassignTodo(todo.id, next);
-              },
-              style: { ...S.btn, width: "auto", padding: "4px 6px", fontSize: 11.5 }
+              onClick: () => void actions2.cancelTodoTransfer(todo.id)
             },
-            members.map((m) => h("option", { key: m.username, value: m.username }, `${t("todoReassign")} \u2192 ${m.label}`))
+            t("todoTransferCancel")
+          ) : null,
+          todo.canReopen ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: saving,
+              onClick: () => void actions2.updateTodoStatus(todo.id, "open")
+            },
+            t("todoReopen")
           ) : null,
           todo.canEdit ? h(
             "button",
@@ -4790,6 +5038,62 @@
           ) : null
         )
       ),
+      transferOpen ? h(
+        "div",
+        {
+          style: {
+            marginTop: 4,
+            padding: 8,
+            borderRadius: 8,
+            border: `1px solid ${C.line}`,
+            background: C.layer2,
+            display: "flex",
+            gap: 6,
+            flexWrap: "wrap",
+            alignItems: "center"
+          }
+        },
+        h(
+          "select",
+          {
+            className: "sd-input",
+            "aria-label": t("todoTransferTarget"),
+            value: transferTo,
+            onChange: (event) => setTransferTo(event.target.value),
+            style: { ...S.input, width: "auto", minWidth: 140 }
+          },
+          transferCandidates.map((m) => h("option", { key: m.username, value: m.username }, m.label))
+        ),
+        h("input", {
+          type: "text",
+          className: "sd-input",
+          placeholder: t("todoTransferNote"),
+          value: transferNote,
+          onChange: (event) => setTransferNote(event.target.value),
+          style: { ...S.input, flex: "1 1 180px", fontSize: 12 }
+        }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn sd-btn-primary",
+            style: S.primary,
+            disabled: saving || !transferTo,
+            onClick: () => void submitTransfer()
+          },
+          t("todoTransferSend")
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: S.btn,
+            onClick: () => setTransferOpen(false)
+          },
+          t("cancel")
+        )
+      ) : null,
       replyOpen ? h(
         "div",
         {
@@ -4801,7 +5105,7 @@
             background: C.layer2,
             display: "flex",
             flexDirection: "column",
-            gap: 6
+            gap: 8
           }
         },
         h("textarea", {
@@ -4814,6 +5118,34 @@
         }),
         h(
           "div",
+          { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+          h(
+            "label",
+            {
+              className: "sd-btn",
+              style: { ...S.btn, cursor: saving ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 4 }
+            },
+            saving ? t("todoUploading") : `\u{1F4CE} ${t("todoUploadAttachment")}`,
+            h("input", {
+              type: "file",
+              multiple: true,
+              disabled: saving,
+              style: { display: "none" },
+              onChange: async (event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                for (const file of files) {
+                  await actions2.uploadTodoAttachment(todo.id, file);
+                }
+              }
+            })
+          ),
+          h("span", { style: { fontSize: 11.5, color: C.tertiary } }, `${t("todoAttachments")} (${attachments.length}/10 \xB7 \u226420MB)`)
+        ),
+        h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions: actions2 }),
+        !done && !canCompleteNow ? h("div", { style: { fontSize: 11.5, color: C.warn } }, t("todoReplyRequireHint")) : null,
+        h(
+          "div",
           { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
           !done ? h(
             "button",
@@ -4821,10 +5153,10 @@
               type: "button",
               className: "sd-btn sd-btn-primary",
               style: S.primary,
-              disabled: saving || !String(replyDraft ?? "").trim(),
-              onClick: () => void submitReply(true)
+              disabled: saving || !canCompleteNow,
+              onClick: () => void submitReply("complete")
             },
-            t("todoReplySubmitDone")
+            t("todoReplyComplete")
           ) : null,
           h(
             "button",
@@ -4832,10 +5164,10 @@
               type: "button",
               className: done ? "sd-btn sd-btn-primary" : "sd-btn",
               style: done ? S.primary : S.btn,
-              disabled: saving || !String(replyDraft ?? "").trim(),
-              onClick: () => void submitReply(false)
+              disabled: saving,
+              onClick: () => void submitReply("continue")
             },
-            t("todoReplySaveOnly")
+            done ? t("todoSave") : t("todoReplyContinue")
           ),
           h(
             "button",
@@ -4849,7 +5181,7 @@
           )
         )
       ) : null,
-      expanded || hasOwnReply || hasUpstreamReply ? h(
+      expanded || hasOwnReply ? h(
         "div",
         {
           style: {
@@ -4862,27 +5194,6 @@
           }
         },
         expanded && todo.description ? h("div", { style: { fontSize: 12.5, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.description) : null,
-        hasUpstreamReply ? h(
-          "div",
-          {
-            style: {
-              padding: "6px 8px",
-              borderRadius: 6,
-              border: `1px solid ${C.line}`,
-              background: C.layer2,
-              display: "flex",
-              flexDirection: "column",
-              gap: 4
-            }
-          },
-          h(
-            "div",
-            { style: { fontSize: 11.5, fontWeight: 600, color: C.dim } },
-            `${t("todoUpstreamReplyLabel")}\uFF08#${todo.upstream.id} ${todo.upstream.title} \xB7 ${todo.upstream.replied_by || todo.upstream.assignee}\uFF09`
-          ),
-          todo.upstream.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t("todoSummaryLabel")}\uFF1A${todo.upstream.reply_summary}`) : null,
-          todo.upstream.reply_text ? h("div", { style: { fontSize: 12, color: C.dim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.upstream.reply_text) : null
-        ) : null,
         hasOwnReply ? h(
           "div",
           {
@@ -4906,7 +5217,8 @@
             ].filter(Boolean).join(" \xB7 ")
           ),
           todo.reply_summary ? h("div", { style: { fontSize: 12, color: C.text, fontWeight: 500 } }, `${t("todoSummaryLabel")}\uFF1A${todo.reply_summary}`) : null,
-          todo.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.reply_text) : null
+          todo.reply_text ? h("div", { style: { fontSize: 12, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.reply_text) : null,
+          !replyOpen && attachments.length > 0 ? h(AttachmentList, { attachments, canDeleteAtt, saving, t, actions: actions2 }) : null
         ) : null,
         expanded ? h(
           "div",
@@ -4927,11 +5239,14 @@
     const canViewAll = permits(viewer, "todos.view_all") && !viewer.member;
     const activeScope = todos.scope === "all" && !canViewAll ? "mine" : todos.scope;
     const projList = visibleProjects(todos, viewer);
+    const me = todos.summary?.username || "";
     const myOpen = Number(todos.summary?.myOpenCount ?? 0);
+    const incomingCount = Number(todos.summary?.incomingTransferCount ?? (todos.incomingTransfers ?? []).length);
+    const myMineBadge = myOpen + incomingCount;
     const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
     const totalOpen = todos.summary?.totalOpenCount;
     const scopes = [
-      { id: "mine", label: myOpen > 0 ? `${t("todoScopeMine")} (${myOpen})` : t("todoScopeMine") },
+      { id: "mine", label: myMineBadge > 0 ? `${t("todoScopeMine")} (${myMineBadge})` : t("todoScopeMine") },
       { id: "created", label: createdOpen > 0 ? `${t("todoScopeCreated")} (${createdOpen})` : t("todoScopeCreated") },
       ...canViewAll ? [{ id: "all", label: totalOpen != null && totalOpen > 0 ? `${t("todoScopeAll")} (${totalOpen})` : t("todoScopeAll") }] : []
     ];
@@ -4947,6 +5262,7 @@
       h(TodoNlBar, { t, todos, actions: actions2 }),
       h(TodoDraftsPreview, { t, todos, projects: projList, actions: actions2 }),
       todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions: actions2 }) : null,
+      activeScope === "mine" && todos.status !== "done" ? h(IncomingTransfersBanner, { transfers: todos.incomingTransfers, t, saving: Boolean(todos.saving), actions: actions2 }) : null,
       h(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
@@ -5007,6 +5323,7 @@
           (todo) => h(TodoRow, {
             key: todo.id,
             todo,
+            me,
             t,
             members: memberOptions(todos, todo.project_id != null ? String(todo.project_id) : ""),
             saving: Boolean(todos.saving),
@@ -5054,61 +5371,70 @@
     const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
     return addedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, creator: "" });
   }
+  function detectIncomingTransfers(prevIds, nextIds, incomingTransfers = []) {
+    if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
+    const known = new Set(prevIds.map(Number));
+    const addedIds = nextIds.map(Number).filter((id) => !known.has(id));
+    if (addedIds.length === 0) return [];
+    const byId = new Map((incomingTransfers ?? []).map((item) => [Number(item.id), item]));
+    return addedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, transfer_by: "" });
+  }
+  function detectCreatorCompletedTodos(prevIds, nextIds, doneTop = []) {
+    if (!Array.isArray(prevIds) || !Array.isArray(nextIds)) return [];
+    const known = new Set(prevIds.map(Number));
+    const doneIds = nextIds.map(Number).filter((id) => !known.has(id));
+    if (doneIds.length === 0) return [];
+    const byId = new Map((doneTop ?? []).map((item) => [Number(item.id), item]));
+    return doneIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, assignee: "" });
+  }
+  function fireDesktopNote(title, body, onOpenTodos) {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+    try {
+      const note = new Notification(title, { body });
+      note.onclick = () => {
+        try {
+          if (typeof window !== "undefined" && typeof window.focus === "function") window.focus();
+        } catch {
+        }
+        if (typeof onOpenTodos === "function") onOpenTodos();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
   function notifyNewTodos(added, t, onOpenTodos) {
     if (!Array.isArray(added) || added.length === 0) return false;
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
-    try {
-      const first = added[0];
-      const title = added.length === 1 ? `${t("sidebarNewTodoTitle")}\uFF1A${first.title}` : `${t("sidebarNewTodoTitle")}\uFF08${added.length}\uFF09`;
-      const body = [
-        first.title,
-        first.creator ? `${t("todoCreator")}: ${first.creator}` : null,
-        added.length > 1 ? `\u2026 +${added.length - 1}` : null
-      ].filter(Boolean).join(" \xB7 ");
-      const note = new Notification(title, { body });
-      note.onclick = () => {
-        try {
-          if (typeof window !== "undefined" && typeof window.focus === "function") window.focus();
-        } catch {
-        }
-        if (typeof onOpenTodos === "function") onOpenTodos();
-      };
-      return true;
-    } catch {
-      return false;
-    }
+    const first = added[0];
+    const title = added.length === 1 ? `${t("sidebarNewTodoTitle")}\uFF1A${first.title}` : `${t("sidebarNewTodoTitle")}\uFF08${added.length}\uFF09`;
+    const body = [
+      first.title,
+      first.creator ? `${t("todoCreator")}: ${first.creator}` : null,
+      added.length > 1 ? `\u2026 +${added.length - 1}` : null
+    ].filter(Boolean).join(" \xB7 ");
+    return fireDesktopNote(title, body, onOpenTodos);
   }
-  function detectUnlockedTodos(prevUnlockedIds, nextUnlockedIds, topOpen = []) {
-    if (!Array.isArray(prevUnlockedIds) || !Array.isArray(nextUnlockedIds)) return [];
-    const known = new Set(prevUnlockedIds.map(Number));
-    const unlockedIds = nextUnlockedIds.map(Number).filter((id) => !known.has(id));
-    if (unlockedIds.length === 0) return [];
-    const byId = new Map((topOpen ?? []).map((item) => [Number(item.id), item]));
-    return unlockedIds.map((id) => byId.get(id) ?? { id, title: `#${id}`, upstream_title: "", upstream_assignee: "" });
+  function notifyIncomingTransfers(transfers, t, onOpenTodos) {
+    if (!Array.isArray(transfers) || transfers.length === 0) return false;
+    const first = transfers[0];
+    const title = transfers.length === 1 ? `${t("sidebarTransferTodoTitle")}\uFF1A${first.title}` : `${t("sidebarTransferTodoTitle")}\uFF08${transfers.length}\uFF09`;
+    const body = [
+      first.transfer_by ? `${first.transfer_by}` : null,
+      first.transfer_note || first.title,
+      transfers.length > 1 ? `\u2026 +${transfers.length - 1}` : null
+    ].filter(Boolean).join(" \xB7 ");
+    return fireDesktopNote(title, body, onOpenTodos);
   }
-  function notifyUnlockedTodos(unlocked, t, onOpenTodos) {
-    if (!Array.isArray(unlocked) || unlocked.length === 0) return false;
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
-    try {
-      const first = unlocked[0];
-      const title = unlocked.length === 1 ? `${t("sidebarUnlockedTodoTitle")}\uFF1A${first.title}` : `${t("sidebarUnlockedTodoTitle")}\uFF08${unlocked.length}\uFF09`;
-      const body = [
-        first.upstream_title ? `${t("todoUpstreamDone")}: ${first.upstream_title}` : first.title,
-        first.upstream_assignee ? first.upstream_assignee : null,
-        unlocked.length > 1 ? `\u2026 +${unlocked.length - 1}` : null
-      ].filter(Boolean).join(" \xB7 ");
-      const note = new Notification(title, { body });
-      note.onclick = () => {
-        try {
-          if (typeof window !== "undefined" && typeof window.focus === "function") window.focus();
-        } catch {
-        }
-        if (typeof onOpenTodos === "function") onOpenTodos();
-      };
-      return true;
-    } catch {
-      return false;
-    }
+  function notifyCreatorCompletedTodos(completed, t, onOpenTodos) {
+    if (!Array.isArray(completed) || completed.length === 0) return false;
+    const first = completed[0];
+    const title = completed.length === 1 ? `${t("sidebarCompletedTodoTitle")}\uFF1A${first.title}` : `${t("sidebarCompletedTodoTitle")}\uFF08${completed.length}\uFF09`;
+    const body = [
+      first.assignee ? `${first.assignee}` : null,
+      first.reply_summary || first.reply_text_preview || first.title,
+      completed.length > 1 ? `\u2026 +${completed.length - 1}` : null
+    ].filter(Boolean).join(" \xB7 ");
+    return fireDesktopNote(title, body, onOpenTodos);
   }
 
   // src/client/panel.js
@@ -5135,7 +5461,8 @@
     const [needsUpdate, setNeedsUpdate] = useState(null);
     const todosSlice = useSlice("todos");
     const seenIdsRef = useRef(null);
-    const seenUnlockedRef = useRef(null);
+    const seenTransferIdsRef = useRef(null);
+    const seenDoneCreatedIdsRef = useRef(null);
     const lastCheckAtRef = useRef(0);
     const openPanel = (targetTab = null) => {
       if (targetTab) actions.openTab(targetTab);
@@ -5166,25 +5493,35 @@
           if (!alive) return;
           if (sum?.ok) {
             const nextIds = Array.isArray(sum.myOpenIds) ? sum.myOpenIds : [];
-            const nextUnlockedIds = Array.isArray(sum.myUnlockedIds) ? sum.myUnlockedIds : [];
+            const nextTransferIds = Array.isArray(sum.incomingTransferIds) ? sum.incomingTransferIds : [];
+            const nextDoneCreatedIds = Array.isArray(sum.myCreatedDoneIds) ? sum.myCreatedDoneIds : [];
             const topOpen2 = Array.isArray(sum.topOpen) ? sum.topOpen : [];
+            const incomingTransfers = Array.isArray(sum.incomingTransfers) ? sum.incomingTransfers : [];
+            const doneCreatedTop = Array.isArray(sum.myCreatedDoneTop) ? sum.myCreatedDoneTop : [];
             const added = detectNewTodos(seenIdsRef.current, nextIds, topOpen2);
-            const newlyUnlocked = detectUnlockedTodos(seenUnlockedRef.current, nextUnlockedIds, topOpen2);
+            const newTransfers = detectIncomingTransfers(seenTransferIdsRef.current, nextTransferIds, incomingTransfers);
+            const newDone = detectCreatorCompletedTodos(seenDoneCreatedIdsRef.current, nextDoneCreatedIds, doneCreatedTop);
             seenIdsRef.current = nextIds;
-            seenUnlockedRef.current = nextUnlockedIds;
-            if (added.length > 0) {
+            seenTransferIdsRef.current = nextTransferIds;
+            seenDoneCreatedIdsRef.current = nextDoneCreatedIds;
+            if (newTransfers.length > 0) {
+              notifyIncomingTransfers(newTransfers, t, () => openPanel("todos"));
+            } else if (added.length > 0) {
               notifyNewTodos(added, t, () => openPanel("todos"));
-            } else if (newlyUnlocked.length > 0) {
-              notifyUnlockedTodos(newlyUnlocked, t, () => openPanel("todos"));
+            } else if (newDone.length > 0) {
+              notifyCreatorCompletedTodos(newDone, t, () => openPanel("todos"));
             }
             store.set("todos", {
               summary: {
                 myOpenCount: Number(sum.myOpenCount ?? 0),
                 myOverdueCount: Number(sum.myOverdueCount ?? 0),
-                myBlockedCount: Number(sum.myBlockedCount ?? 0),
+                incomingTransferCount: Number(sum.incomingTransferCount ?? nextTransferIds.length),
+                myBadgeCount: Number(sum.myBadgeCount ?? (sum.myOpenCount ?? 0) + nextTransferIds.length),
                 myOpenIds: nextIds,
-                myReadyIds: Array.isArray(sum.myReadyIds) ? sum.myReadyIds : [],
-                myUnlockedIds: nextUnlockedIds,
+                incomingTransferIds: nextTransferIds,
+                incomingTransfers,
+                myCreatedDoneIds: nextDoneCreatedIds,
+                myCreatedDoneTop: doneCreatedTop,
                 topOpen: topOpen2,
                 createdOpenCount: Number(sum.createdOpenCount ?? 0),
                 totalOpenCount: sum.totalOpenCount ?? null,
@@ -5218,7 +5555,8 @@
       };
     }, []);
     const summary = todosSlice?.summary ?? {};
-    const openTodos = Number(summary.myOpenCount ?? 0);
+    const incomingTransferCount = Number(summary.incomingTransferCount ?? 0);
+    const openTodos = Number(summary.myBadgeCount ?? (summary.myOpenCount ?? 0) + incomingTransferCount);
     const overdueTodos = Number(summary.myOverdueCount ?? 0);
     const topOpen = Array.isArray(summary.topOpen) ? summary.topOpen.slice(0, 2) : [];
     const todoBadgeText = openTodos > 99 ? "99+" : String(openTodos);
@@ -5421,7 +5759,7 @@
                 height: 5,
                 borderRadius: "50%",
                 flex: "none",
-                background: item.overdue || item.upstream_overdue || item.priority === "high" ? C.bad : item.blocked ? C.warn : C.brand
+                background: item.overdue || item.priority === "high" ? C.bad : C.brand
               }
             }),
             h(
@@ -5433,10 +5771,10 @@
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  color: item.blocked ? C.dim : C.text
+                  color: C.text
                 }
               },
-              `${item.blocked ? "\u23F3 " : ""}${item.project_name ? `[${item.project_name}] ${item.title}` : item.title}`
+              item.project_name ? `[${item.project_name}] ${item.title}` : item.title
             ),
             item.due_date ? h(
               "span",
@@ -5799,7 +6137,7 @@
           "div",
           { style: S.tabs },
           (needsAuth ? [] : railTabs).map(({ id }) => {
-            const openTodos = id === "todos" ? Number(todos.summary?.myOpenCount ?? 0) : 0;
+            const openTodos = id === "todos" ? Number(todos.summary?.myBadgeCount ?? (todos.summary?.myOpenCount ?? 0) + (todos.summary?.incomingTransferCount ?? 0)) : 0;
             const overdueTodos = id === "todos" ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
             return h(
               "button",
@@ -5860,7 +6198,7 @@
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos, detectUnlockedTodos, notifyUnlockedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS }, store, usageSparkline, permits, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));
