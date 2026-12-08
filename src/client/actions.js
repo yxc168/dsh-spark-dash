@@ -295,6 +295,7 @@ export const actions = {
       drafts: [],
       summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     });
+    store.set('mcp', { active: false, prefix: '', createdAt: null, lastUsedAt: null, revealedToken: null, note: null });
     await actions.loadAuth();
   },
 
@@ -590,6 +591,69 @@ export const actions = {
       store.set('feedback', { list: res.ok ? res.reports ?? [] : [] });
     } catch {
       store.set('feedback', { list: [] });
+    }
+  },
+
+  /** Personal MCP token management (REQ-018): status / rotate / revoke. */
+  async loadMcpToken() {
+    try {
+      const res = await api('/spark-dash/api/mcp/token');
+      if (res?.ok) {
+        store.set('mcp', {
+          active: Boolean(res.active),
+          prefix: res.prefix ?? '',
+          createdAt: res.createdAt ?? null,
+          lastUsedAt: res.lastUsedAt ?? null,
+          url: res.url ?? 'https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp',
+        });
+      }
+    } catch {
+      /* ignore when signed out */
+    }
+  },
+
+  async rotateMcpToken() {
+    store.set('mcp', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/mcp/token', { action: 'rotate' });
+      if (!res?.ok) {
+        store.set('mcp', { busy: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('mcp', {
+        busy: false,
+        active: true,
+        prefix: res.prefix ?? '',
+        createdAt: res.createdAt ?? null,
+        lastUsedAt: null,
+        url: res.url ?? 'https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp',
+        revealedToken: res.token ?? null,
+        note: { tone: 'ok', text: translate('mcpTokenIssued') },
+      });
+    } catch (e) {
+      store.set('mcp', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async revokeMcpToken() {
+    store.set('mcp', { busy: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/mcp/token', { action: 'revoke' });
+      if (!res?.ok) {
+        store.set('mcp', { busy: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('mcp', {
+        busy: false,
+        active: false,
+        prefix: '',
+        createdAt: null,
+        lastUsedAt: null,
+        revealedToken: null,
+        note: { tone: 'ok', text: translate('mcpTokenRevoked') },
+      });
+    } catch (e) {
+      store.set('mcp', { busy: false, note: { tone: 'bad', text: message(e) } });
     }
   },
 

@@ -70,6 +70,8 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/members",
       // REQ-017: authorized projects directory.
       "/spark-dash/api/projects",
+      // REQ-018: personal MCP token management.
+      "/spark-dash/api/mcp/token",
       "/spark-dash/api/usage",
       "/spark-dash/api/metrics",
       "/spark-dash/api/restart",
@@ -106,6 +108,7 @@ test("the routes that must exist for the new requirements are all there", async 
       "/spark-dash/api/todos/summary",
       "/spark-dash/api/members",
       "/spark-dash/api/projects",
+      "/spark-dash/api/mcp/token",
     ]) {
       assert.ok(paths.includes(route), `${route} exists`);
     }

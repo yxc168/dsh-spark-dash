@@ -73,6 +73,158 @@ function PasswordSection({ t, accounts, actions, session }) {
   return sectionEl(t('changePassword'), h(PasswordFields, { t, accounts, actions }), noteLine(accounts.pwNote, { marginTop: 6 }));
 }
 
+/** Personal remote MCP token & setup accordion (REQ-018), available to both members and admins. */
+function McpAccessSection({ t, actions }) {
+  const mcp = useSlice('mcp');
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState('');
+  const url = mcp.url || 'https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp';
+  const sample = JSON.stringify(
+    {
+      mcpServers: {
+        'spark-team': {
+          url,
+          headers: { Authorization: 'Bearer <YOUR_MCP_TOKEN>' },
+        },
+      },
+    },
+    null,
+    2
+  );
+  const copyText = (tag, value) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(value);
+      }
+      setCopied(tag);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return h(
+    Card,
+    {
+      title: t('mcpAccess'),
+      badge: h(
+        'span',
+        { style: S.pill(mcp.active ? C.okc : C.dim) },
+        mcp.active ? `${t('mcpTokenActive')}${mcp.prefix ? ` · ${mcp.prefix}` : ''}` : t('mcpTokenNone')
+      ),
+      description: t('mcpAccessHint'),
+      style: { marginTop: 12, marginBottom: 14 },
+      children: open
+        ? [
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              h('span', { style: S.key }, t('mcpEndpoint')),
+              h('code', { style: { ...S.mono, background: C.layer2, padding: '2px 6px', borderRadius: 4 } }, url)
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'sd-btn sd-btn-primary',
+                  style: S.primary,
+                  disabled: Boolean(mcp.busy),
+                  onClick: () => void actions.rotateMcpToken(),
+                },
+                mcp.active ? t('mcpTokenRotate') : t('mcpTokenGenerate')
+              ),
+              mcp.active
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'sd-btn',
+                      style: S.danger,
+                      disabled: Boolean(mcp.busy),
+                      onClick: () => void actions.revokeMcpToken(),
+                    },
+                    t('mcpTokenRevoke')
+                  )
+                : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'sd-btn',
+                  style: S.btn,
+                  onClick: () => copyText('cfg', sample),
+                },
+                copied === 'cfg' ? t('mcpCopied') : t('mcpCopyConfig')
+              )
+            ),
+            mcp.revealedToken
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${C.warn}`,
+                      background: C.layer2,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    },
+                  },
+                  h('div', { style: { fontSize: 11.5, color: C.warn, fontWeight: 600 } }, t('mcpTokenOnceWarn')),
+                  h(
+                    'div',
+                    { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                    h('code', { style: { ...S.mono, wordBreak: 'break-all', flex: 1 } }, mcp.revealedToken),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'sd-btn',
+                        style: S.btn,
+                        onClick: () => copyText('tok', mcp.revealedToken),
+                      },
+                      copied === 'tok' ? t('mcpCopied') : t('mcpCopyToken')
+                    )
+                  )
+                )
+              : null,
+            noteLine(mcp.note, { fontSize: 12 }),
+            h('div', { style: { ...S.label, marginTop: 4 } }, t('mcpConfigSample')),
+            h(
+              'pre',
+              {
+                style: {
+                  ...S.mono,
+                  margin: 0,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  background: C.layer2,
+                  overflowX: 'auto',
+                  fontSize: 11.5,
+                  lineHeight: 1.5,
+                },
+              },
+              sample
+            ),
+          ]
+        : null,
+      footer: h(
+        'button',
+        {
+          type: 'button',
+          className: 'sd-btn',
+          style: S.btn,
+          onClick: () => setOpen(!open),
+        },
+        open ? t('mcpCollapse') : t('mcpExpand')
+      ),
+    }
+  );
+}
+
 function SignInSection({ t, auth, actions }) {
   return sectionEl(
     t('signIn'),
@@ -379,6 +531,7 @@ function MemberAccountBody({ ctx }) {
       // action now.
       footer: h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.signOut() }, t('signOut')),
     }),
+    h(McpAccessSection, { t, actions }),
     h('div', { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t('memberAccountHint'))
   );
 }
@@ -633,6 +786,7 @@ function AdminAccountBody({ ctx }) {
       ),
       noteLine(accounts.note, { marginTop: 6 })
     ),
+    h(McpAccessSection, { t, actions }),
     h(PasswordSection, { t, accounts, actions, session: auth.session })
   );
 }
@@ -649,6 +803,7 @@ export const ACCOUNT = {
   needs: null,
   label: (t) => t('account'),
   enter: (ctx) => {
+    void ctx.actions.loadMcpToken();
     // A member's page is their own identity; the admin lists would 403 and only
     // clutter the audit log.
     if (!ctx.viewer.admin) return;

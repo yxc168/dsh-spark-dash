@@ -685,6 +685,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
   assert.ok(texts.accounts.includes("accountNote"), "the admin account table includes role/alias note column");
   assert.ok(texts.accounts.includes("orgsAndProjects") && texts.accounts.includes("authorizedProjects"), "the admin account tab renders orgs/projects management & authorization chips");
+  assert.ok(texts.accounts.includes("mcpAccess"), "the admin account tab includes MCP access accordion");
   // REQ-003: the owner defines groups and toggles memberships from the row.
   assert.ok(texts.accounts.includes("运维"), "the groups section lists a group");
   assert.ok(texts.accounts.includes("capCardSites"), "a group shows its capability chips");
@@ -705,7 +706,7 @@ test("every tab renders from store data with clean values", async () => {
   // REQ-008: one card for usage, password and sign-out; the admin sections stay
   // out of a member's page (they would 403 and read as breakage).
   const memberAccount = JSON.stringify(render(tabs.ALL_TABS.accounts.render({ ...ctx, viewer: { member: true, admin: false, roles: ["member"] } })));
-  for (const expected of ["tokensMine", "changePassword", "signOut"]) {
+  for (const expected of ["tokensMine", "changePassword", "signOut", "mcpAccess"]) {
     assert.ok(memberAccount.includes(expected), `the member account card holds ${expected}`);
   }
   assert.ok(!memberAccount.includes("createAdmin"), "no admin section on a member's page");

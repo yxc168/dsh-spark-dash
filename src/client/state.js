@@ -88,6 +88,8 @@ export const initialState = {
     form: { id: '', org_id: '', name: '', aliases: '', description: '', status: 'active' },
     note: null,
   },
+  /** Personal MCP token status & one-time reveal (REQ-018). */
+  mcp: { active: false, prefix: '', createdAt: null, lastUsedAt: null, url: 'https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp', revealedToken: null, busy: false, note: null },
   /** Feedback reports. */
   feedback: { list: [], open: false, text: '', busy: false, note: null },
   /** Plugin version and the update/rollback actions. */

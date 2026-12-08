@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.39.0";
+  var BUNDLE = "0.40.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -222,6 +222,24 @@
       todoSwitchManual: "Switch to manual form",
       sidebarNewTodoTitle: "New team todo",
       sidebarOpenTodos: "Open todos",
+      mcpAccess: "MCP Access (Antigravity / ZCode / Hermes / MiMo)",
+      mcpAccessHint: "Connect any MCP-compatible AI agent to your authorized projects and todos using a personal Bearer token. The server stores only its SHA-256 hash.",
+      mcpExpand: "Show MCP setup",
+      mcpCollapse: "Hide MCP setup",
+      mcpEndpoint: "Endpoint URL",
+      mcpTokenStatus: "Personal token",
+      mcpTokenActive: "Active",
+      mcpTokenNone: "Not issued",
+      mcpTokenGenerate: "Generate token",
+      mcpTokenRotate: "Rotate token",
+      mcpTokenRevoke: "Revoke",
+      mcpTokenOnceWarn: "Shown once only \u2014 copy it now. Refreshing or closing hides the plaintext permanently.",
+      mcpTokenIssued: "Token generated \u2014 copy it now.",
+      mcpTokenRevoked: "Token revoked.",
+      mcpCopyToken: "Copy token",
+      mcpCopyConfig: "Copy config",
+      mcpCopied: "Copied",
+      mcpConfigSample: "Config example (replace placeholder with your token)",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -584,6 +602,24 @@
       todoSwitchManual: "\u5207\u6362\u624B\u52A8\u586B\u5199",
       sidebarNewTodoTitle: "\u6536\u5230\u65B0\u7684\u56E2\u961F\u5F85\u529E",
       sidebarOpenTodos: "\u67E5\u770B\u5F85\u529E",
+      mcpAccess: "MCP \u63A5\u5165\uFF08Antigravity / ZCode / Hermes / MiMo\uFF09",
+      mcpAccessHint: "\u4F7F\u7528\u4E2A\u4EBA Bearer Token \u8BA9\u4EFB\u610F\u652F\u6301\u8FDC\u7A0B MCP \u7684 Agent \u76F4\u8FDE\u4F60\u88AB\u6388\u6743\u7684\u9879\u76EE\u4E0E\u5F85\u529E\uFF1B\u670D\u52A1\u7AEF\u4EC5\u5B58 SHA-256 \u54C8\u5E0C\uFF0C\u53EF\u968F\u65F6\u8F6E\u6362\u6216\u540A\u9500\u3002",
+      mcpExpand: "\u5C55\u5F00 MCP \u63A5\u5165",
+      mcpCollapse: "\u6536\u8D77",
+      mcpEndpoint: "\u63A5\u5165\u5730\u5740",
+      mcpTokenStatus: "\u4E2A\u4EBA Token",
+      mcpTokenActive: "\u5DF2\u542F\u7528",
+      mcpTokenNone: "\u672A\u751F\u6210",
+      mcpTokenGenerate: "\u751F\u6210 Token",
+      mcpTokenRotate: "\u8F6E\u6362 Token",
+      mcpTokenRevoke: "\u540A\u9500",
+      mcpTokenOnceWarn: "\u660E\u6587\u4EC5\u672C\u6B21\u5C55\u793A\uFF0C\u8BF7\u7ACB\u5373\u590D\u5236\u4FDD\u5B58\uFF1B\u5173\u95ED\u6216\u5237\u65B0\u540E\u65E0\u6CD5\u518D\u6B21\u67E5\u770B\u3002",
+      mcpTokenIssued: "\u5DF2\u751F\u6210\u65B0 Token\uFF0C\u8BF7\u7ACB\u5373\u590D\u5236\u3002",
+      mcpTokenRevoked: "Token \u5DF2\u540A\u9500\u3002",
+      mcpCopyToken: "\u590D\u5236 Token",
+      mcpCopyConfig: "\u590D\u5236\u914D\u7F6E\u793A\u4F8B",
+      mcpCopied: "\u5DF2\u590D\u5236",
+      mcpConfigSample: "\u6807\u51C6 MCP \u914D\u7F6E\u793A\u4F8B\uFF08\u5C06\u5360\u4F4D\u7B26\u66FF\u6362\u4E3A\u4F60\u7684\u4E2A\u4EBA Token\uFF09",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1478,6 +1514,8 @@
       form: { id: "", org_id: "", name: "", aliases: "", description: "", status: "active" },
       note: null
     },
+    /** Personal MCP token status & one-time reveal (REQ-018). */
+    mcp: { active: false, prefix: "", createdAt: null, lastUsedAt: null, url: "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp", revealedToken: null, busy: false, note: null },
     /** Feedback reports. */
     feedback: { list: [], open: false, text: "", busy: false, note: null },
     /** Plugin version and the update/rollback actions. */
@@ -1777,6 +1815,7 @@
         drafts: [],
         summary: { myOpenCount: 0, myOverdueCount: 0, myOpenIds: [], topOpen: [], createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
       });
+      store.set("mcp", { active: false, prefix: "", createdAt: null, lastUsedAt: null, revealedToken: null, note: null });
       await actions.loadAuth();
     },
     async loadAccounts() {
@@ -2047,6 +2086,65 @@
         store.set("feedback", { list: res.ok ? res.reports ?? [] : [] });
       } catch {
         store.set("feedback", { list: [] });
+      }
+    },
+    /** Personal MCP token management (REQ-018): status / rotate / revoke. */
+    async loadMcpToken() {
+      try {
+        const res = await api("/spark-dash/api/mcp/token");
+        if (res?.ok) {
+          store.set("mcp", {
+            active: Boolean(res.active),
+            prefix: res.prefix ?? "",
+            createdAt: res.createdAt ?? null,
+            lastUsedAt: res.lastUsedAt ?? null,
+            url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp"
+          });
+        }
+      } catch {
+      }
+    },
+    async rotateMcpToken() {
+      store.set("mcp", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/mcp/token", { action: "rotate" });
+        if (!res?.ok) {
+          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("mcp", {
+          busy: false,
+          active: true,
+          prefix: res.prefix ?? "",
+          createdAt: res.createdAt ?? null,
+          lastUsedAt: null,
+          url: res.url ?? "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp",
+          revealedToken: res.token ?? null,
+          note: { tone: "ok", text: translate("mcpTokenIssued") }
+        });
+      } catch (e) {
+        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async revokeMcpToken() {
+      store.set("mcp", { busy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/mcp/token", { action: "revoke" });
+        if (!res?.ok) {
+          store.set("mcp", { busy: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("mcp", {
+          busy: false,
+          active: false,
+          prefix: "",
+          createdAt: null,
+          lastUsedAt: null,
+          revealedToken: null,
+          note: { tone: "ok", text: translate("mcpTokenRevoked") }
+        });
+      } catch (e) {
+        store.set("mcp", { busy: false, note: { tone: "bad", text: message(e) } });
       }
     },
     async checkPlugin() {
@@ -2585,6 +2683,148 @@
     if (!session?.ok) return null;
     return sectionEl(t("changePassword"), h(PasswordFields, { t, accounts, actions: actions2 }), noteLine(accounts.pwNote, { marginTop: 6 }));
   }
+  function McpAccessSection({ t, actions: actions2 }) {
+    const mcp = useSlice("mcp");
+    const [open, setOpen2] = useState(false);
+    const [copied, setCopied] = useState("");
+    const url = mcp.url || "https://ai.cangjiyuncang.cn/spark-dash-gateway/mcp";
+    const sample = JSON.stringify(
+      {
+        mcpServers: {
+          "spark-team": {
+            url,
+            headers: { Authorization: "Bearer <YOUR_MCP_TOKEN>" }
+          }
+        }
+      },
+      null,
+      2
+    );
+    const copyText = (tag, value) => {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(value);
+        }
+        setCopied(tag);
+      } catch {
+      }
+    };
+    return h(
+      Card,
+      {
+        title: t("mcpAccess"),
+        badge: h(
+          "span",
+          { style: S.pill(mcp.active ? C.okc : C.dim) },
+          mcp.active ? `${t("mcpTokenActive")}${mcp.prefix ? ` \xB7 ${mcp.prefix}` : ""}` : t("mcpTokenNone")
+        ),
+        description: t("mcpAccessHint"),
+        style: { marginTop: 12, marginBottom: 14 },
+        children: open ? [
+          h(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+            h("span", { style: S.key }, t("mcpEndpoint")),
+            h("code", { style: { ...S.mono, background: C.layer2, padding: "2px 6px", borderRadius: 4 } }, url)
+          ),
+          h(
+            "div",
+            { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn sd-btn-primary",
+                style: S.primary,
+                disabled: Boolean(mcp.busy),
+                onClick: () => void actions2.rotateMcpToken()
+              },
+              mcp.active ? t("mcpTokenRotate") : t("mcpTokenGenerate")
+            ),
+            mcp.active ? h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: S.danger,
+                disabled: Boolean(mcp.busy),
+                onClick: () => void actions2.revokeMcpToken()
+              },
+              t("mcpTokenRevoke")
+            ) : null,
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: S.btn,
+                onClick: () => copyText("cfg", sample)
+              },
+              copied === "cfg" ? t("mcpCopied") : t("mcpCopyConfig")
+            )
+          ),
+          mcp.revealedToken ? h(
+            "div",
+            {
+              style: {
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: `1px solid ${C.warn}`,
+                background: C.layer2,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6
+              }
+            },
+            h("div", { style: { fontSize: 11.5, color: C.warn, fontWeight: 600 } }, t("mcpTokenOnceWarn")),
+            h(
+              "div",
+              { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+              h("code", { style: { ...S.mono, wordBreak: "break-all", flex: 1 } }, mcp.revealedToken),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "sd-btn",
+                  style: S.btn,
+                  onClick: () => copyText("tok", mcp.revealedToken)
+                },
+                copied === "tok" ? t("mcpCopied") : t("mcpCopyToken")
+              )
+            )
+          ) : null,
+          noteLine(mcp.note, { fontSize: 12 }),
+          h("div", { style: { ...S.label, marginTop: 4 } }, t("mcpConfigSample")),
+          h(
+            "pre",
+            {
+              style: {
+                ...S.mono,
+                margin: 0,
+                padding: "8px 10px",
+                borderRadius: 6,
+                background: C.layer2,
+                overflowX: "auto",
+                fontSize: 11.5,
+                lineHeight: 1.5
+              }
+            },
+            sample
+          )
+        ] : null,
+        footer: h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: S.btn,
+            onClick: () => setOpen2(!open)
+          },
+          open ? t("mcpCollapse") : t("mcpExpand")
+        )
+      }
+    );
+  }
   function SignInSection({ t, auth, actions: actions2 }) {
     return sectionEl(
       t("signIn"),
@@ -2862,6 +3102,7 @@
         // action now.
         footer: h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.signOut() }, t("signOut"))
       }),
+      h(McpAccessSection, { t, actions: actions2 }),
       h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
     );
   }
@@ -3096,6 +3337,7 @@
         ),
         noteLine(accounts.note, { marginTop: 6 })
       ),
+      h(McpAccessSection, { t, actions: actions2 }),
       h(PasswordSection, { t, accounts, actions: actions2, session: auth.session })
     );
   }
@@ -3108,6 +3350,7 @@
     needs: null,
     label: (t) => t("account"),
     enter: (ctx) => {
+      void ctx.actions.loadMcpToken();
       if (!ctx.viewer.admin) return;
       void ctx.actions.loadAccounts();
       void ctx.actions.loadFeedback();

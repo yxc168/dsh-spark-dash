@@ -54,6 +54,10 @@ FEEDBACK = STATE / "feedback"
 USERS = STATE / "users.json"
 INVITES = STATE / "invites.json"
 SESSIONS = STATE / "sessions.json"
+MCP_TOKENS = STATE / "mcp_tokens.json"
+MCP_TOKEN_LOCK = threading.Lock()
+MCP_PROTOCOL_VERSION = "2025-03-26"
+MCP_SERVER_VERSION = "0.40.0"
 PORT = int(os.environ.get("SPARK_DASH_GATEWAY_PORT", "8011"))
 BIND = os.environ.get("SPARK_DASH_GATEWAY_BIND", "127.0.0.1")
 DEFAULT_TTL_DAYS = int(os.environ.get("SPARK_DASH_GATEWAY_TTL_DAYS", "30"))
@@ -807,6 +811,7 @@ def sanitize(value, depth=0):
         text = re.sub(r"[0-9a-fA-F]{32,}", "<redacted-hex>", value)
         text = re.sub(r"(?i)bearer\s+\S+", "Bearer <redacted>", text)
         text = re.sub(r"sk-[A-Za-z0-9]{8,}", "sk-<redacted>", text)
+        text = re.sub(r"sdmcp_[A-Za-z0-9_-]{8,}", "sdmcp_<redacted>", text)
         return text[:4000]
     return value
 
@@ -2127,6 +2132,342 @@ def todo_parse_dispatch(actor: str, user: dict | None, body: dict, llm_caller=No
     return 200, {"ok": True, "items": drafts, "model": result.get("model") or ""}
 
 
+# ── remote MCP server & personal MCP tokens (REQ-018) ──────────────────────
+def _load_mcp_tokens() -> dict:
+    data = _read_json(MCP_TOKENS, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _save_mcp_tokens(data: dict) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    _write_json(MCP_TOKENS, data)
+    try:
+        os.chmod(MCP_TOKENS, 0o600)
+    except Exception:
+        pass
+
+
+def mcp_endpoint_url() -> str:
+    return f"{PUBLIC_CHAT_BASE.rstrip('/')}/mcp"
+
+
+def mcp_token_status(username: str) -> dict:
+    with MCP_TOKEN_LOCK:
+        row = _load_mcp_tokens().get(username)
+    if not isinstance(row, dict) or not row.get("hash"):
+        return {"ok": True, "active": False, "url": mcp_endpoint_url()}
+    return {
+        "ok": True,
+        "active": True,
+        "prefix": row.get("prefix") or "",
+        "createdAt": row.get("createdAt"),
+        "lastUsedAt": row.get("lastUsedAt"),
+        "url": mcp_endpoint_url(),
+    }
+
+
+def mcp_token_rotate(username: str) -> dict:
+    """Issue or rotate the caller's personal MCP token. Only SHA-256 is stored."""
+    plaintext = "sdmcp_" + secrets.token_urlsafe(32)
+    now = int(time.time())
+    prefix = plaintext[:12] + "…"
+    with MCP_TOKEN_LOCK:
+        tokens = _load_mcp_tokens()
+        tokens[username] = {
+            "hash": token_hash(plaintext),
+            "prefix": prefix,
+            "createdAt": now,
+            "lastUsedAt": None,
+        }
+        _save_mcp_tokens(tokens)
+    audit({"kind": "mcp", "op": "token-rotate", "account": username, "result": "ok"})
+    return {
+        "ok": True,
+        "active": True,
+        "token": plaintext,
+        "prefix": prefix,
+        "createdAt": now,
+        "lastUsedAt": None,
+        "url": mcp_endpoint_url(),
+    }
+
+
+def mcp_token_revoke(username: str) -> dict:
+    with MCP_TOKEN_LOCK:
+        tokens = _load_mcp_tokens()
+        existed = username in tokens
+        if existed:
+            tokens.pop(username, None)
+            _save_mcp_tokens(tokens)
+    audit({"kind": "mcp", "op": "token-revoke", "account": username, "existed": existed, "result": "ok"})
+    return {"ok": True, "active": False, "url": mcp_endpoint_url()}
+
+
+def resolve_mcp_bearer(auth_header: str) -> tuple[str, dict] | None:
+    """Authenticate `Authorization: Bearer <token>` against stored SHA-256 hashes."""
+    header = str(auth_header or "").strip()
+    if not header.lower().startswith("bearer "):
+        return None
+    supplied = header[7:].strip()
+    if not supplied:
+        return None
+    supplied_hash = token_hash(supplied)
+    matched_user = None
+    with MCP_TOKEN_LOCK:
+        tokens = _load_mcp_tokens()
+        for uname, row in tokens.items():
+            if isinstance(row, dict) and row.get("hash") and hmac.compare_digest(str(row["hash"]), supplied_hash):
+                matched_user = uname
+                row["lastUsedAt"] = int(time.time())
+                tokens[uname] = row
+                _save_mcp_tokens(tokens)
+                break
+    if not matched_user:
+        return None
+    users = load_users()
+    user = users.get(matched_user)
+    if not isinstance(user, dict) or user.get("status") != "active":
+        return None
+    return matched_user, user
+
+
+MCP_TOOLS = [
+    {
+        "name": "team_projects",
+        "description": "获取当前账号有权限参与的组织与项目列表（含项目 ID、名称、所属组织、别名 aliases、状态及项目成员 username/note）与东八区当前日期星期。",
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}},
+    },
+    {
+        "name": "team_members",
+        "description": "获取当前账号可见的已激活团队成员列表（含账号名 username 与岗位/称呼别名 note；普通成员仅见同项目协作成员）以及东八区当前日期与星期。",
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}},
+    },
+    {
+        "name": "team_todo_list",
+        "description": "查询团队待办事项。可按视角（mine/created/all）、状态（open/done/all）、项目（ID/名称/别名/none）及可选关键词/负责人筛选。",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "scope": {"type": "string", "enum": ["mine", "created", "all"]},
+                "status": {"type": "string", "enum": ["open", "done", "all"]},
+                "project": {"type": "string"},
+                "keyword": {"type": "string"},
+                "assignee": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "team_todo_create",
+        "description": "创建并指派团队待办（支持单条或 items 批量）。【强制安全规则】未获得用户明确确认前禁止传 confirmed=true；默认不传或 false 仅执行干跑校验并返回预览清单不写库。",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "title": {"type": "string"},
+                "assignee": {"type": "string"},
+                "project": {"type": "string"},
+                "description": {"type": "string"},
+                "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+                "due_date": {"type": "string"},
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["title", "assignee"],
+                        "properties": {
+                            "title": {"type": "string"},
+                            "assignee": {"type": "string"},
+                            "project": {"type": "string"},
+                            "description": {"type": "string"},
+                            "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+                            "due_date": {"type": "string"},
+                        },
+                    },
+                },
+                "confirmed": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "team_todo_update",
+        "description": "更新或删除已有团队待办：改状态、转派、修改项目/标题/说明/优先级/截止日，或删除（delete=true 必须配合 confirmed=true）。权限由网关强制校验。",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["id"],
+            "properties": {
+                "id": {"type": "integer"},
+                "status": {"type": "string", "enum": ["open", "in_progress", "done"]},
+                "assignee": {"type": "string"},
+                "project": {"type": "string"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+                "due_date": {"type": "string"},
+                "delete": {"type": "boolean"},
+                "confirmed": {"type": "boolean"},
+            },
+        },
+    },
+]
+
+
+def _mcp_tool_result(data: dict, *, is_error: bool = False, text_summary: str | None = None) -> dict:
+    txt = text_summary if text_summary is not None else json.dumps(data, ensure_ascii=False, indent=2)
+    return {
+        "content": [{"type": "text", "text": txt}],
+        "structuredContent": data,
+        "isError": is_error,
+    }
+
+
+def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> dict:
+    args = args if isinstance(args, dict) else {}
+
+    if not has_capability(actor, user, "tab.todos"):
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "denied", "status": 403, "need": "tab.todos"})
+        return _mcp_tool_result({"ok": False, "status": 403, "error": "this account has no tab.todos"}, is_error=True, text_summary="[403] this account has no tab.todos")
+
+    if name == "team_projects":
+        res = op_projects(actor, user)
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "ok"})
+        return _mcp_tool_result(res)
+
+    if name == "team_members":
+        res = op_members(actor, user)
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "ok"})
+        return _mcp_tool_result(res)
+
+    if name == "team_todo_list":
+        payload = {"action": "list", "scope": args.get("scope") or "mine", "status": args.get("status") or "open"}
+        for k in ("project", "keyword", "assignee"):
+            if args.get(k):
+                payload[k] = args[k]
+        code, res = todo_dispatch(actor, user, payload)
+        if code >= 400:
+            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "error")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'error')}")
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "ok", "count": len(res.get("todos") or [])})
+        return _mcp_tool_result(res)
+
+    if name == "team_todo_create":
+        top_proj = str(args.get("project") or "").strip()
+        if isinstance(args.get("items"), list) and len(args["items"]) > 0:
+            drafts = [
+                {
+                    "title": str((e or {}).get("title") or "").strip(),
+                    "assignee": str((e or {}).get("assignee") or "").strip(),
+                    "description": str((e or {}).get("description") or "").strip(),
+                    "priority": str((e or {}).get("priority") or "normal").strip() or "normal",
+                    "due_date": "" if (e or {}).get("due_date") is None else str((e or {}).get("due_date")).strip(),
+                    "project": top_proj if (e or {}).get("project") is None else str((e or {}).get("project")).strip(),
+                }
+                for e in args["items"]
+            ]
+        elif args.get("title") is not None or args.get("assignee") is not None:
+            drafts = [
+                {
+                    "title": str(args.get("title") or "").strip(),
+                    "assignee": str(args.get("assignee") or "").strip(),
+                    "description": str(args.get("description") or "").strip(),
+                    "priority": str(args.get("priority") or "normal").strip() or "normal",
+                    "due_date": "" if args.get("due_date") is None else str(args.get("due_date")).strip(),
+                    "project": top_proj,
+                }
+            ]
+        else:
+            return _mcp_tool_result({"ok": False, "status": 400, "error": "title+assignee or items required"}, is_error=True)
+
+        confirmed = args.get("confirmed") is True
+        previews = []
+        for idx, draft in enumerate(drafts, start=1):
+            code, chk = todo_dispatch(actor, user, {"action": "create", "dryRun": True, **draft})
+            if code >= 400:
+                audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+                return _mcp_tool_result({"ok": False, "status": code, "error": f"item {idx}: {chk.get('error', 'invalid')}"}, is_error=True, text_summary=f"[{code}] {chk.get('error', 'invalid')}")
+            previews.append(chk.get("preview"))
+        if not confirmed:
+            return _mcp_tool_result(
+                {"ok": True, "dryRun": True, "needsConfirmation": True, "preview": previews, "created": []},
+                text_summary="待确认预览（尚未写入，确认后请传 confirmed=true）：\n" + json.dumps(previews, ensure_ascii=False, indent=2),
+            )
+        created = []
+        for draft in drafts:
+            code, res = todo_dispatch(actor, user, {"action": "create", **draft})
+            if code >= 400:
+                return _mcp_tool_result({"ok": False, "status": code, "created": created, "error": res.get("error", "create failed")}, is_error=True)
+            created.append(res.get("todo"))
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "ok", "created": len(created)})
+        return _mcp_tool_result({"ok": True, "dryRun": False, "needsConfirmation": False, "created": created})
+
+    if name == "team_todo_update":
+        if args.get("delete") is True:
+            todo_id = args.get("id")
+            if args.get("confirmed") is not True:
+                return _mcp_tool_result(
+                    {"ok": True, "action": "delete", "id": todo_id, "dryRun": True, "needsConfirmation": True, "message": f"待确认删除 #{todo_id}，请先征得用户同意后再传 delete=true, confirmed=true"},
+                )
+            code, res = todo_dispatch(actor, user, {"action": "delete", "id": todo_id})
+            if code >= 400:
+                audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+                return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "delete failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'delete failed')}")
+            audit({"kind": "mcp", "op": name, "account": actor, "action": "delete", "result": "ok"})
+            return _mcp_tool_result(res)
+        payload = {"action": "update", "id": args.get("id")}
+        for field in ("status", "assignee", "project", "title", "description", "priority", "due_date"):
+            if field in args and args[field] is not None:
+                payload[field] = args[field]
+        code, res = todo_dispatch(actor, user, payload)
+        if code >= 400:
+            audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
+            return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "update failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'update failed')}")
+        audit({"kind": "mcp", "op": name, "account": actor, "action": "update", "result": "ok"})
+        return _mcp_tool_result(res)
+
+    return _mcp_tool_result({"ok": False, "status": 404, "error": f"unknown tool {name}"}, is_error=True)
+
+
+def mcp_handle_rpc(actor: str, user: dict | None, body) -> tuple[int, dict | None]:
+    """Handle one MCP JSON-RPC 2.0 request over Streamable HTTP."""
+    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or not isinstance(body.get("method"), str):
+        return 400, {"jsonrpc": "2.0", "id": body.get("id") if isinstance(body, dict) else None, "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 request"}}
+    method = body["method"]
+    req_id = body.get("id")
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+
+    if method.startswith("notifications/") or ("id" not in body):
+        return 202, None
+
+    if method == "initialize":
+        client_ver = str(params.get("protocolVersion") or MCP_PROTOCOL_VERSION)
+        proto = client_ver if client_ver in ("2025-03-26", "2024-11-05") else MCP_PROTOCOL_VERSION
+        audit({"kind": "mcp", "op": "initialize", "account": actor, "result": "ok"})
+        return 200, {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": proto,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "spark-dash-gateway", "version": MCP_SERVER_VERSION},
+            },
+        }
+    if method == "ping":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+    if method == "tools/call":
+        tool_name = str(params.get("name") or "").strip()
+        tool_args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        if not tool_name:
+            return 200, {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "missing tool name"}}
+        result = _mcp_execute_tool(actor, user, tool_name, tool_args)
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+    return 200, {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not found: {method}"}}
+
+
 # ── http layer ─────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "spark-dash-gateway/1.0"
@@ -2307,6 +2648,15 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path in ("/mcp", "/v1/mcp"):
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            body_bytes = json.dumps({"ok": False, "error": "use POST for Streamable HTTP MCP"}).encode("utf-8")
+            self.send_header("Content-Length", str(len(body_bytes)))
+            self.end_headers()
+            self.wfile.write(body_bytes)
+            return
         match = re.match(r"^/t/([A-Za-z0-9_-]{16,})/(v1/.*)$", path)
         if match:
             return self._proxy_chat(match.group(1), "/" + match.group(2), {})
@@ -2316,6 +2666,21 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self._body()
         try:
+            if path in ("/mcp", "/v1/mcp"):
+                who = resolve_mcp_bearer(self.headers.get("Authorization") or "")
+                if not who:
+                    audit({"kind": "mcp", "op": "auth", "result": "denied", "status": 401, "ip": self.client_address[0]})
+                    return self._send(
+                        401,
+                        {"jsonrpc": "2.0", "id": body.get("id") if isinstance(body, dict) else None, "error": {"code": -32001, "message": "invalid or missing MCP bearer token"}},
+                    )
+                status_code, rpc_reply = mcp_handle_rpc(who[0], who[1], body)
+                if rpc_reply is None:
+                    self.send_response(status_code)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                return self._send(status_code, rpc_reply)
             match = re.match(r"^/t/([A-Za-z0-9_-]{16,})/(v1/.*)$", path)
             if match:
                 return self._proxy_chat(match.group(1), "/" + match.group(2), body)
@@ -2436,6 +2801,16 @@ class Handler(BaseHTTPRequestHandler):
             save_users(users)
             audit({"kind": "auth", "op": "password-changed", "account": name})
             return self._send(200, {"ok": True})
+        if action == "mcp-token":
+            actor = self._todo_actor()
+            if not actor:
+                return self._send(401, {"ok": False, "error": "not signed in"})
+            sub = str(body.get("action") or "status").strip()
+            if sub == "rotate":
+                return self._send(200, mcp_token_rotate(actor[0]))
+            if sub == "revoke":
+                return self._send(200, mcp_token_revoke(actor[0]))
+            return self._send(200, mcp_token_status(actor[0]))
         return self._send(404, {"ok": False, "error": f"unknown auth action {action}"})
 
     def _register(self, body):
