@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.34.0";
+  var BUNDLE = "0.35.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -53,6 +53,7 @@
       loading: "Loading\u2026",
       error: "Error",
       tabOverview: "Overview",
+      tabTodos: "Todos",
       tabModels: "Models",
       tabServices: "Small models",
       tabAgents: "Agents",
@@ -145,7 +146,41 @@
       groupDelete: "Delete group",
       noGroups: "No group yet.",
       capTabOverview: "Overview",
+      capTabTodos: "Todos (tab)",
+      capTodosViewAll: "Team todos (view & manage all)",
       capTabAgents: "Write to agents (tab)",
+      todoNew: "+ New todo",
+      todoEdit: "Edit",
+      todoSave: "Save",
+      todoCreate: "Create",
+      todoEmpty: "No todo in this view.",
+      todoScopeMine: "Assigned to me",
+      todoScopeCreated: "Created by me",
+      todoScopeAll: "Team all",
+      todoStatusOpen: "Open",
+      todoStatusInProgress: "In progress",
+      todoStatusDone: "Done",
+      todoFilterOpen: "Open",
+      todoFilterDone: "Completed",
+      todoFilterAll: "All",
+      todoPriority: "Priority",
+      todoPriorityHigh: "High",
+      todoPriorityNormal: "Normal",
+      todoPriorityLow: "Low",
+      todoTitle: "Title",
+      todoDescription: "Details (optional)",
+      todoAssignee: "Assignee",
+      todoCreator: "Creator",
+      todoDueDate: "Due date (optional)",
+      todoOverdue: "Overdue",
+      todoStart: "Start",
+      todoComplete: "Done",
+      todoReopen: "Reopen",
+      todoReassign: "Reassign",
+      todoDelete: "Delete",
+      todoDeleteConfirm: "Confirm delete",
+      todoNoMembers: "No active member available.",
+      todoBadgeHint: "open todo(s)",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -340,6 +375,7 @@
       loading: "\u52A0\u8F7D\u4E2D\u2026",
       error: "\u9519\u8BEF",
       tabOverview: "\u6982\u89C8",
+      tabTodos: "\u5F85\u529E",
       tabModels: "\u6A21\u578B",
       tabServices: "\u5C0F\u6A21\u578B",
       tabAgents: "Agent",
@@ -432,7 +468,41 @@
       groupDelete: "\u5220\u9664\u5206\u7EC4",
       noGroups: "\u8FD8\u6CA1\u6709\u5206\u7EC4\u3002",
       capTabOverview: "\u6982\u89C8",
+      capTabTodos: "\u5F85\u529E\uFF08tab\uFF09",
+      capTodosViewAll: "\u56E2\u961F\u5168\u90E8\u5F85\u529E\uFF08\u67E5\u770B\u4E0E\u7BA1\u7406\uFF09",
       capTabAgents: "\u5199\u5165 Agent\uFF08tab\uFF09",
+      todoNew: "+ \u65B0\u5EFA\u5F85\u529E",
+      todoEdit: "\u7F16\u8F91",
+      todoSave: "\u4FDD\u5B58\u4FEE\u6539",
+      todoCreate: "\u521B\u5EFA\u5F85\u529E",
+      todoEmpty: "\u5F53\u524D\u89C6\u56FE\u4E0B\u6CA1\u6709\u5F85\u529E\u3002",
+      todoScopeMine: "\u6307\u6D3E\u7ED9\u6211",
+      todoScopeCreated: "\u6211\u53D1\u8D77\u7684",
+      todoScopeAll: "\u56E2\u961F\u5168\u90E8",
+      todoStatusOpen: "\u5F85\u5904\u7406",
+      todoStatusInProgress: "\u8FDB\u884C\u4E2D",
+      todoStatusDone: "\u5DF2\u5B8C\u6210",
+      todoFilterOpen: "\u672A\u5B8C\u6210",
+      todoFilterDone: "\u5DF2\u5B8C\u6210",
+      todoFilterAll: "\u5168\u90E8",
+      todoPriority: "\u4F18\u5148\u7EA7",
+      todoPriorityHigh: "\u9AD8",
+      todoPriorityNormal: "\u666E\u901A",
+      todoPriorityLow: "\u4F4E",
+      todoTitle: "\u6807\u9898",
+      todoDescription: "\u8BE6\u7EC6\u8BF4\u660E\uFF08\u9009\u586B\uFF09",
+      todoAssignee: "\u8D1F\u8D23\u4EBA",
+      todoCreator: "\u521B\u5EFA\u4EBA",
+      todoDueDate: "\u622A\u6B62\u65E5\u671F\uFF08\u9009\u586B\uFF09",
+      todoOverdue: "\u5DF2\u903E\u671F",
+      todoStart: "\u5F00\u59CB",
+      todoComplete: "\u5B8C\u6210",
+      todoReopen: "\u91CD\u5F00",
+      todoReassign: "\u8F6C\u6D3E",
+      todoDelete: "\u5220\u9664",
+      todoDeleteConfirm: "\u786E\u8BA4\u5220\u9664",
+      todoNoMembers: "\u6682\u65E0\u53EF\u6307\u6D3E\u7684\u5DF2\u6FC0\u6D3B\u6210\u5458\u3002",
+      todoBadgeHint: "\u6761\u672A\u5B8C\u6210\u5F85\u529E",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1233,6 +1303,7 @@
   // src/client/permissions.js
   var PERMISSIONS = {
     "tab.overview": ["member", "admin"],
+    "tab.todos": ["member", "admin"],
     "tab.models": ["admin"],
     "tab.services": ["admin"],
     "tab.agents": ["member", "admin"],
@@ -1240,7 +1311,8 @@
     "card.sites": ["member", "admin"],
     "action.agents.write": ["member", "admin"],
     "action.site.open": ["member", "admin"],
-    "view.overview.metrics": ["admin"]
+    "view.overview.metrics": ["admin"],
+    "todos.view_all": ["admin"]
   };
   var permits = (viewer, need) => {
     const caps = viewer?.caps;
@@ -1271,6 +1343,20 @@
     },
     /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
     sites: { rows: [], busy: false, error: null, form: { key: "", name: "", url: "" }, note: null },
+    /** Team todos (REQ-015): single-assignee tasks backed by gateway SQLite. */
+    todos: {
+      rows: [],
+      members: [],
+      summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+      scope: "mine",
+      status: "open",
+      busy: false,
+      saving: false,
+      error: null,
+      note: null,
+      composerOpen: false,
+      form: { id: null, title: "", description: "", assignee: "", priority: "normal", due_date: "" }
+    },
     /** Small services (OCR, gateways) and the notes their actions return. */
     services: { rows: [], busy: null, error: null, note: null },
     /** Writing the endpoint into the local agents. */
@@ -1575,12 +1661,18 @@
         await actions.loadAuth();
         await actions.loadStatus();
         await actions.checkPlugin();
+        void actions.loadTodoSummary();
       } catch (e) {
         store.set("auth", { busy: false, error: message(e) });
       }
     },
     async signOut() {
       await post("/spark-dash/api/auth", { action: "logout" }).catch(() => null);
+      store.set("todos", {
+        rows: [],
+        members: [],
+        summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
+      });
       await actions.loadAuth();
     },
     async loadAccounts() {
@@ -1801,6 +1893,165 @@
         store.set("sites", { busy: false, note: { tone: "bad", text: message(e) } });
       }
     },
+    /** Team todos (REQ-015): badges, directory, list and mutations. */
+    async loadTodoSummary() {
+      try {
+        const res = await api("/spark-dash/api/todos/summary");
+        if (res?.ok) {
+          store.set("todos", {
+            summary: {
+              myOpenCount: Number(res.myOpenCount ?? 0),
+              myOverdueCount: Number(res.myOverdueCount ?? 0),
+              createdOpenCount: Number(res.createdOpenCount ?? 0),
+              totalOpenCount: res.totalOpenCount ?? null,
+              canViewAll: Boolean(res.canViewAll),
+              username: res.username ?? null
+            }
+          });
+        }
+      } catch {
+      }
+    },
+    async loadMembers() {
+      try {
+        const res = await api("/spark-dash/api/members");
+        if (res?.ok) store.set("todos", { members: res.members ?? [] });
+      } catch {
+      }
+    },
+    async loadTodos(override = {}) {
+      const current = store.get("todos");
+      const scope = override.scope ?? current.scope ?? "mine";
+      const status = override.status ?? current.status ?? "open";
+      store.set("todos", { scope, status, busy: true, error: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "list", scope, status });
+        if (res?.ok) {
+          store.set("todos", {
+            rows: res.todos ?? [],
+            ...res.summary ? { summary: res.summary } : null,
+            busy: false,
+            error: null
+          });
+        } else {
+          store.set("todos", { busy: false, error: res?.error ?? "cannot load todos" });
+        }
+      } catch (e) {
+        store.set("todos", { busy: false, error: message(e) });
+      }
+    },
+    setTodoFilter(patch) {
+      void actions.loadTodos(patch);
+    },
+    openTodoComposer(todo = null) {
+      const current = store.get("todos");
+      const me = current.summary?.username || store.get("auth").session?.session?.username || "";
+      const defaultAssignee = me && current.members.includes(me) ? me : current.members[0] ?? me;
+      if (todo) {
+        store.set("todos", {
+          composerOpen: true,
+          note: null,
+          form: {
+            id: todo.id,
+            title: todo.title ?? "",
+            description: todo.description ?? "",
+            assignee: todo.assignee ?? defaultAssignee,
+            priority: todo.priority ?? "normal",
+            due_date: todo.due_date ?? ""
+          }
+        });
+      } else {
+        store.set("todos", {
+          composerOpen: true,
+          note: null,
+          form: { id: null, title: "", description: "", assignee: defaultAssignee, priority: "normal", due_date: "" }
+        });
+      }
+    },
+    closeTodoComposer() {
+      store.set("todos", { composerOpen: false, note: null });
+    },
+    setTodoForm(patch) {
+      store.set("todos", { form: { ...store.get("todos").form, ...patch } });
+    },
+    async saveTodo() {
+      const { form } = store.get("todos");
+      store.set("todos", { saving: true, note: null });
+      try {
+        const payload = form.id ? {
+          action: "update",
+          id: form.id,
+          title: form.title,
+          description: form.description,
+          assignee: form.assignee,
+          priority: form.priority,
+          due_date: form.due_date
+        } : {
+          action: "create",
+          title: form.title,
+          description: form.description,
+          assignee: form.assignee,
+          priority: form.priority,
+          due_date: form.due_date
+        };
+        const res = await post("/spark-dash/api/todos", payload);
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("todos", {
+          saving: false,
+          composerOpen: false,
+          note: null,
+          ...res.summary ? { summary: res.summary } : null
+        });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async updateTodoStatus(id, status) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "update", id, status });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async reassignTodo(id, assignee) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "update", id, assignee });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async deleteTodo(id) {
+      store.set("todos", { saving: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/todos", { action: "delete", id });
+        if (!res?.ok) {
+          store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("todos", { saving: false, ...res.summary ? { summary: res.summary } : null });
+        await actions.loadTodos();
+      } catch (e) {
+        store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
+      }
+    },
     async loadServices() {
       store.set("services", { busy: "load", error: null });
       try {
@@ -2000,10 +2251,12 @@
   }
   var capLabel = (t, cap) => ({
     "tab.overview": t("capTabOverview"),
+    "tab.todos": t("capTabTodos"),
     "tab.agents": t("capTabAgents"),
     "card.sites": t("capCardSites"),
     "action.agents.write": t("capWriteAgents"),
-    "view.overview.metrics": t("capMetrics")
+    "view.overview.metrics": t("capMetrics"),
+    "todos.view_all": t("capTodosViewAll")
   })[cap] ?? cap;
   var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.6, cursor: "pointer" };
   function GroupsSection({ t, groups, actions: actions2 }) {
@@ -3014,8 +3267,400 @@
     render: (ctx) => h(ServicesBody, { ctx })
   };
 
+  // src/client/tabs/todos.js
+  var priorityTone = (priority) => priority === "high" ? C.bad : priority === "low" ? C.tertiary : C.dim;
+  var priorityText = (priority, t) => priority === "high" ? t("todoPriorityHigh") : priority === "low" ? t("todoPriorityLow") : t("todoPriorityNormal");
+  var statusTone = (status) => status === "done" ? C.okc : status === "in_progress" ? C.brand : C.dim;
+  var statusText = (status, t) => status === "done" ? t("todoStatusDone") : status === "in_progress" ? t("todoStatusInProgress") : t("todoStatusOpen");
+  var formatStamp = (sec) => {
+    if (!sec) return "";
+    try {
+      return new Date(sec * 1e3).toLocaleString();
+    } catch {
+      return "";
+    }
+  };
+  function segStyle(active) {
+    return {
+      ...S.btn,
+      padding: "4px 10px",
+      fontSize: 12,
+      ...active ? { borderColor: C.brand, color: C.text, background: C.layer2, fontWeight: 600 } : null
+    };
+  }
+  function TodoComposer({ t, todos, actions: actions2 }) {
+    const form = todos.form;
+    const members = todos.members ?? [];
+    const canSubmit = Boolean(String(form.title ?? "").trim()) && Boolean(String(form.assignee ?? "").trim()) && !todos.saving;
+    return h(
+      Card,
+      {
+        title: form.id ? t("todoEdit") : t("todoNew"),
+        style: { marginBottom: 12 },
+        children: [
+          h(Field, {
+            label: t("todoTitle"),
+            value: form.title,
+            onChange: (value) => actions2.setTodoForm({ title: value })
+          }),
+          h(
+            "div",
+            { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
+            h(
+              "label",
+              { style: { ...S.field, flex: "1 1 150px", minWidth: 140, marginBottom: 8 } },
+              h("span", { style: S.label }, t("todoAssignee")),
+              members.length === 0 ? h("div", { style: S.dim }, t("todoNoMembers")) : h(
+                "select",
+                {
+                  className: "sd-input",
+                  style: S.input,
+                  value: form.assignee ?? "",
+                  onChange: (event) => actions2.setTodoForm({ assignee: event.target.value })
+                },
+                members.map((name) => h("option", { key: name, value: name }, name))
+              )
+            ),
+            h(
+              "label",
+              { style: { ...S.field, flex: "0 1 130px", minWidth: 110, marginBottom: 8 } },
+              h("span", { style: S.label }, t("todoPriority")),
+              h(
+                "select",
+                {
+                  className: "sd-input",
+                  style: S.input,
+                  value: form.priority ?? "normal",
+                  onChange: (event) => actions2.setTodoForm({ priority: event.target.value })
+                },
+                h("option", { value: "high" }, t("todoPriorityHigh")),
+                h("option", { value: "normal" }, t("todoPriorityNormal")),
+                h("option", { value: "low" }, t("todoPriorityLow"))
+              )
+            ),
+            h(
+              "label",
+              { style: { ...S.field, flex: "0 1 160px", minWidth: 140, marginBottom: 8 } },
+              h("span", { style: S.label }, t("todoDueDate")),
+              h("input", {
+                type: "date",
+                className: "sd-input",
+                style: S.input,
+                value: form.due_date ?? "",
+                onChange: (event) => actions2.setTodoForm({ due_date: event.target.value })
+              })
+            )
+          ),
+          h(
+            "label",
+            { style: { ...S.field, maxWidth: "100%", marginBottom: 6 } },
+            h("span", { style: S.label }, t("todoDescription")),
+            h("textarea", {
+              rows: 3,
+              className: "sd-input",
+              style: { ...S.input, resize: "vertical" },
+              value: form.description ?? "",
+              onChange: (event) => actions2.setTodoForm({ description: event.target.value })
+            })
+          )
+        ],
+        footer: [
+          h(
+            "button",
+            {
+              key: "save",
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              disabled: !canSubmit,
+              onClick: () => void actions2.saveTodo()
+            },
+            form.id ? t("todoSave") : t("todoCreate")
+          ),
+          h(
+            "button",
+            {
+              key: "cancel",
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              onClick: () => actions2.closeTodoComposer()
+            },
+            t("cancel")
+          )
+        ]
+      }
+    );
+  }
+  function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2 }) {
+    const done = todo.status === "done";
+    const nextStatus = todo.status === "open" ? "in_progress" : todo.status === "in_progress" ? "done" : "open";
+    const statusActionLabel = todo.status === "open" ? t("todoStart") : todo.status === "in_progress" ? t("todoComplete") : t("todoReopen");
+    return h(
+      "div",
+      {
+        className: "sd-card",
+        style: {
+          border: `1px solid ${todo.overdue ? C.bad : C.line2}`,
+          borderRadius: 10,
+          padding: "10px 12px",
+          background: C.layer1,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6
+        }
+      },
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" } },
+        h(
+          "div",
+          { style: { flex: "1 1 260px", minWidth: 0 } },
+          h(
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+            h(
+              "button",
+              {
+                type: "button",
+                onClick: onToggleExpand,
+                style: {
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  font: "inherit",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: done ? C.dim : C.text,
+                  textDecoration: done ? "line-through" : "none",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  overflowWrap: "anywhere"
+                }
+              },
+              todo.title
+            ),
+            h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
+            h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
+            todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null
+          ),
+          h(
+            "div",
+            { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontSize: 11.5, color: C.dim } },
+            h("span", null, `${t("todoAssignee")}: ${todo.assignee}`),
+            h("span", null, `${t("todoCreator")}: ${todo.creator}`),
+            todo.due_date ? h(
+              "span",
+              { className: "sd-num", style: { color: todo.overdue ? C.bad : C.dim, fontWeight: todo.overdue ? 600 : 400 } },
+              `${t("todoDueDate").replace(/（.*?）|\(.*?\)/g, "").trim()}: ${todo.due_date}`
+            ) : null
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flex: "none" } },
+          todo.canStatus ? h(
+            "button",
+            {
+              type: "button",
+              className: todo.status === "in_progress" ? "sd-btn sd-btn-primary" : "sd-btn",
+              style: todo.status === "in_progress" ? S.primary : S.btn,
+              disabled: saving,
+              onClick: () => void actions2.updateTodoStatus(todo.id, nextStatus)
+            },
+            statusActionLabel
+          ) : null,
+          todo.canStatus && todo.status === "open" ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: saving,
+              onClick: () => void actions2.updateTodoStatus(todo.id, "done")
+            },
+            t("todoComplete")
+          ) : null,
+          todo.canReassign && members.length > 1 ? h(
+            "select",
+            {
+              className: "sd-input",
+              "aria-label": t("todoReassign"),
+              title: t("todoReassign"),
+              disabled: saving,
+              value: todo.assignee,
+              onChange: (event) => {
+                const next = event.target.value;
+                if (next && next !== todo.assignee) void actions2.reassignTodo(todo.id, next);
+              },
+              style: { ...S.btn, width: "auto", padding: "4px 6px", fontSize: 11.5 }
+            },
+            members.map((name) => h("option", { key: name, value: name }, `${t("todoReassign")} \u2192 ${name}`))
+          ) : null,
+          todo.canEdit ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: saving,
+              onClick: () => actions2.openTodoComposer(todo)
+            },
+            t("todoEdit")
+          ) : null,
+          todo.canDelete ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: askDelete ? S.danger : S.btn,
+              disabled: saving,
+              onClick: onAskDelete
+            },
+            askDelete ? t("todoDeleteConfirm") : t("todoDelete")
+          ) : null
+        )
+      ),
+      expanded ? h(
+        "div",
+        {
+          style: {
+            marginTop: 4,
+            paddingTop: 8,
+            borderTop: `1px solid ${C.line}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4
+          }
+        },
+        todo.description ? h("div", { style: { fontSize: 12.5, color: C.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, todo.description) : h("div", { style: S.dim }, "\u2014"),
+        h(
+          "div",
+          { style: { fontSize: 11, color: C.tertiary } },
+          [
+            todo.created_at ? `${formatStamp(todo.created_at)}` : null,
+            todo.completed_at ? `${t("todoStatusDone")}: ${formatStamp(todo.completed_at)}` : null
+          ].filter(Boolean).join(" \xB7 ")
+        )
+      ) : null
+    );
+  }
+  function TodosBody({ ctx }) {
+    const { t, viewer, actions: actions2 } = ctx;
+    const todos = useSlice("todos");
+    const [expandedId, setExpandedId] = useState(null);
+    const [askDeleteId, setAskDeleteId] = useState(null);
+    const canViewAll = permits(viewer, "todos.view_all") && !viewer.member;
+    const activeScope = todos.scope === "all" && !canViewAll ? "mine" : todos.scope;
+    const myOpen = Number(todos.summary?.myOpenCount ?? 0);
+    const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
+    const totalOpen = todos.summary?.totalOpenCount;
+    const scopes = [
+      { id: "mine", label: myOpen > 0 ? `${t("todoScopeMine")} (${myOpen})` : t("todoScopeMine") },
+      { id: "created", label: createdOpen > 0 ? `${t("todoScopeCreated")} (${createdOpen})` : t("todoScopeCreated") },
+      ...canViewAll ? [{ id: "all", label: totalOpen != null && totalOpen > 0 ? `${t("todoScopeAll")} (${totalOpen})` : t("todoScopeAll") }] : []
+    ];
+    const statuses = [
+      { id: "open", label: t("todoFilterOpen") },
+      { id: "done", label: t("todoFilterDone") },
+      { id: "all", label: t("todoFilterAll") }
+    ];
+    return h(
+      "div",
+      null,
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
+        h(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+          scopes.map(
+            (item) => h(
+              "button",
+              {
+                key: item.id,
+                type: "button",
+                className: "sd-btn",
+                style: segStyle(activeScope === item.id),
+                onClick: () => actions2.setTodoFilter({ scope: item.id })
+              },
+              item.label
+            )
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+          statuses.map(
+            (item) => h(
+              "button",
+              {
+                key: item.id,
+                type: "button",
+                className: "sd-btn",
+                style: segStyle(todos.status === item.id),
+                onClick: () => actions2.setTodoFilter({ status: item.id })
+              },
+              item.label
+            )
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              onClick: () => todos.composerOpen ? actions2.closeTodoComposer() : actions2.openTodoComposer(null)
+            },
+            t("todoNew")
+          )
+        )
+      ),
+      todos.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: todos.note.tone === "ok" ? C.okc : C.bad } }, todos.note.text) : null,
+      todos.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, `${t("error")}: ${todos.error}`) : null,
+      todos.composerOpen ? h(TodoComposer, { t, todos, actions: actions2 }) : null,
+      todos.busy && todos.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : todos.rows.length === 0 ? h("div", { style: { ...S.dim, padding: "18px 4px" } }, t("todoEmpty")) : h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", gap: 8 } },
+        todos.rows.map(
+          (todo) => h(TodoRow, {
+            key: todo.id,
+            todo,
+            t,
+            members: todos.members ?? [],
+            saving: Boolean(todos.saving),
+            expanded: expandedId === todo.id,
+            onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),
+            askDelete: askDeleteId === todo.id,
+            onAskDelete: () => {
+              if (askDeleteId === todo.id) {
+                setAskDeleteId(null);
+                void actions2.deleteTodo(todo.id);
+              } else {
+                setAskDeleteId(todo.id);
+              }
+            },
+            actions: actions2
+          })
+        )
+      )
+    );
+  }
+  var TODOS = {
+    id: "todos",
+    needs: "tab.todos",
+    label: (t) => t("tabTodos"),
+    enter: (ctx) => {
+      const canViewAll = permits(ctx.viewer, "todos.view_all") && !ctx.viewer.member;
+      const currentScope = ctx.store.get("todos").scope;
+      void ctx.actions.loadMembers();
+      void ctx.actions.loadTodos(currentScope === "all" && !canViewAll ? { scope: "mine" } : {});
+    },
+    render: (ctx) => h(TodosBody, { ctx })
+  };
+
   // src/client/tabs/index.js
-  var TABS = [OVERVIEW, MODELS, SERVICES, AGENTS, BENCH];
+  var TABS = [OVERVIEW, TODOS, MODELS, SERVICES, AGENTS, BENCH];
   var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
 
   // src/client/panel.js
@@ -3040,6 +3685,7 @@
     const t = props?.t ?? ((key) => key);
     const wide = props?.wide !== false;
     const [needsUpdate, setNeedsUpdate] = useState(null);
+    const todosSlice = useSlice("todos");
     useEffect(() => {
       let alive = true;
       const check = async () => {
@@ -3050,6 +3696,23 @@
           setNeedsUpdate(wanted ? { to: res.latest ?? res.current, pending: Boolean(res.pendingRestart) } : null);
         } catch {
         }
+        try {
+          const sum = await api("/spark-dash/api/todos/summary");
+          if (!alive) return;
+          if (sum?.ok) {
+            store.set("todos", {
+              summary: {
+                myOpenCount: Number(sum.myOpenCount ?? 0),
+                myOverdueCount: Number(sum.myOverdueCount ?? 0),
+                createdOpenCount: Number(sum.createdOpenCount ?? 0),
+                totalOpenCount: sum.totalOpenCount ?? null,
+                canViewAll: Boolean(sum.canViewAll),
+                username: sum.username ?? null
+              }
+            });
+          }
+        } catch {
+        }
       };
       void check();
       const timer = window.setInterval(check, 6e4);
@@ -3058,14 +3721,19 @@
         window.clearInterval(timer);
       };
     }, []);
+    const openTodos = Number(todosSlice?.summary?.myOpenCount ?? 0);
+    const overdueTodos = Number(todosSlice?.summary?.myOverdueCount ?? 0);
+    const todoBadgeText = openTodos > 99 ? "99+" : String(openTodos);
+    const showTodoBadge = !needsUpdate && openTodos > 0;
     const label = needsUpdate ? needsUpdate.pending ? t("badgeRestart") : `${t("badgeUpdate")} ${needsUpdate.to ?? ""}`.trim() : null;
+    const titleText = needsUpdate ? needsUpdate.pending ? `${label}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : `${t("title")} \u2014 ${label}` : openTodos > 0 ? `${t("title")} \u2014 ${openTodos} ${t("todoBadgeHint")}` : t("title");
     return h(
       "button",
       {
         type: "button",
         onClick: () => setOpen(true),
-        title: needsUpdate ? needsUpdate.pending ? `${label}\uFF1A\u66F4\u65B0\u5DF2\u88C5\u597D\uFF0C${quitHint(t)}\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u751F\u6548` : `${t("title")} \u2014 ${label}` : t("title"),
-        "aria-label": needsUpdate ? `${t("title")} \u2014 ${label}` : t("title"),
+        title: titleText,
+        "aria-label": titleText,
         style: {
           ...S.btn,
           display: "inline-flex",
@@ -3092,7 +3760,30 @@
           background: C.bad,
           boxShadow: `0 0 0 2px ${C.bg ?? "transparent"}`
         }
-      }) : null,
+      }) : showTodoBadge ? h(
+        "span",
+        {
+          className: "sd-num",
+          title: `${openTodos} ${t("todoBadgeHint")}`,
+          style: {
+            position: "absolute",
+            top: -5,
+            right: -5,
+            minWidth: 16,
+            height: 16,
+            padding: "0 4px",
+            borderRadius: 99,
+            background: overdueTodos > 0 ? C.bad : C.primaryFill,
+            color: C.onPrimary,
+            fontSize: 10,
+            fontWeight: 600,
+            lineHeight: "16px",
+            textAlign: "center",
+            boxSizing: "border-box"
+          }
+        },
+        todoBadgeText
+      ) : null,
       wide && needsUpdate ? h("span", { style: { fontSize: 11, fontWeight: 600, color: C.bad } }, label) : null
     );
   }
@@ -3108,6 +3799,7 @@
     const models = useSlice("models");
     const deploy = useSlice("deploy");
     const feedback = useSlice("feedback");
+    const todos = useSlice("todos");
     const gw = gateway;
     const previewMember = gw?.mode !== "member" && ui.preview === "member";
     const memberView = gw?.mode === "member" || previewMember;
@@ -3134,6 +3826,7 @@
     const loadGateway = actions.loadGateway;
     const loadUsage = actions.loadUsage;
     const loadSites = actions.loadSites;
+    const loadTodoSummary = actions.loadTodoSummary;
     const loadAll = actions.loadAll;
     useEffect(() => {
       ensurePanelCss();
@@ -3147,6 +3840,7 @@
       void loadGateway();
       void loadUsage();
       void loadSites();
+      if (permits(viewer, "tab.todos")) void loadTodoSummary();
       const onKey = (event) => {
         if (event.key === "Escape") setOpen(false);
       };
@@ -3435,19 +4129,35 @@
         locked ? null : h(
           "div",
           { style: S.tabs },
-          (needsAuth ? [] : railTabs).map(
-            ({ id }) => h(
+          (needsAuth ? [] : railTabs).map(({ id }) => {
+            const openTodos = id === "todos" ? Number(todos.summary?.myOpenCount ?? 0) : 0;
+            const overdueTodos = id === "todos" ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
+            return h(
               "button",
               {
                 key: id,
                 type: "button",
                 className: "sd-tab",
-                style: S.tab(tab === id),
+                style: { ...S.tab(tab === id), display: "inline-flex", alignItems: "center", gap: 5 },
                 onClick: () => setTab(id)
               },
-              ALL_TABS[id].label(t)
-            )
-          )
+              ALL_TABS[id].label(t),
+              openTodos > 0 ? h(
+                "span",
+                {
+                  className: "sd-num",
+                  style: {
+                    ...S.pill(overdueTodos > 0 ? C.bad : C.brand),
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    lineHeight: "15px",
+                    padding: "0 5px"
+                  }
+                },
+                openTodos > 99 ? "99+" : String(openTodos)
+              ) : null
+            );
+          })
         ),
         h(
           "div",

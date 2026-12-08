@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -66,6 +67,11 @@ CHAT_BASE_URL = os.environ.get("SPARK_DASH_CHAT_BASE_URL", "http://139.196.44.16
 PUBLIC_CHAT_BASE = os.environ.get("SPARK_DASH_PUBLIC_CHAT_BASE", "https://ai.cangjiyuncang.cn/spark-dash-gateway")
 SITES = STATE / "sites.json"
 GROUPS = STATE / "groups.json"
+TODOS_DB = STATE / "todos.db"
+TODOS_LOCK = threading.Lock()
+TODO_PRIORITIES = ("high", "normal", "low")
+TODO_STATUSES = ("open", "in_progress", "done")
+TODO_PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 # The two warehouses the panel shipped with; seeded once so an upgrade changes
 # nothing on screen. From then on the list is data the owner edits in the panel.
 DEFAULT_SITES = [
@@ -550,22 +556,34 @@ def usage_days(row: dict | None, days: int = 7) -> list[dict]:
     return out
 
 
-# ── capability groups (REQ-003) ────────────────────────────────────────────
+# ── capability groups (REQ-003, REQ-015) ───────────────────────────────────
 # One vocabulary, shared with the panel's own permission table. A group may only
 # hold ids from this tuple, so a typo in a group file cannot widen anything.
 CAPABILITIES = (
     "tab.overview",
+    "tab.todos",
     "tab.agents",
     "card.sites",
     "action.agents.write",
     "view.overview.metrics",
+    "todos.view_all",
 )
-MEMBER_CAPS = ("tab.overview", "tab.agents", "card.sites", "action.agents.write")
-DEFAULT_GROUPS = {"groups": {"member": {"name": "成员", "caps": list(MEMBER_CAPS)}}, "accounts": {}}
-# The read operations that need more than "signed in". Everything a member can
-# legitimately ask for is covered by the base group; these are the machine's
-# internals, which a warehouse colleague has no business reading.
-OP_CAPS = {"metrics": "view.overview.metrics", "dashboard": "view.overview.metrics", "sites": "card.sites"}
+MEMBER_CAPS = ("tab.overview", "tab.todos", "tab.agents", "card.sites", "action.agents.write")
+DEFAULT_GROUPS = {
+    "groups": {"member": {"name": "成员", "caps": sorted(MEMBER_CAPS)}},
+    "accounts": {},
+    "migrations": ["tab.todos"],
+}
+# The read/collab operations that need more than "signed in". Everything a member
+# can legitimately ask for is covered by the base group; metrics/dashboard are the
+# machine's internals, and todos require `tab.todos`.
+OP_CAPS = {
+    "metrics": "view.overview.metrics",
+    "dashboard": "view.overview.metrics",
+    "sites": "card.sites",
+    "members": "tab.todos",
+    "todos": "tab.todos",
+}
 
 
 def load_groups() -> dict:
@@ -590,7 +608,17 @@ def load_groups() -> dict:
         clean[str(gid)[:32]] = {"name": str(row.get("name") or gid)[:40], "caps": sorted(set(caps))}
     accounts = data.get("accounts") if isinstance(data.get("accounts"), dict) else {}
     members = {str(name)[:32]: [g for g in (gs or []) if g in clean] for name, gs in accounts.items()}
-    return {"groups": clean, "accounts": {name: gs for name, gs in members.items() if gs}}
+    migrations = [str(m) for m in (data.get("migrations") or []) if isinstance(m, str)]
+    result = {"groups": clean, "accounts": {name: gs for name, gs in members.items() if gs}, "migrations": migrations}
+    # One-time migration for REQ-015: add `tab.todos` to the existing base `member`
+    # group once so colleagues see the new tab after upgrade, while respecting any
+    # later manual edit by the owner.
+    if "tab.todos" not in result["migrations"]:
+        if "member" in result["groups"] and "tab.todos" not in result["groups"]["member"]["caps"]:
+            result["groups"]["member"]["caps"] = sorted(set(result["groups"]["member"]["caps"]) | {"tab.todos"})
+        result["migrations"].append("tab.todos")
+        save_groups(result)
+    return result
 
 
 def save_groups(data: dict) -> None:
@@ -874,6 +902,318 @@ def usage_public(row: dict | None) -> dict:
     }
 
 
+# ── team todos (REQ-015) ───────────────────────────────────────────────────
+def _todos_conn() -> sqlite3.Connection:
+    STATE.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(TODOS_DB), timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS todos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            creator TEXT NOT NULL,
+            assignee TEXT NOT NULL,
+            priority TEXT NOT NULL DEFAULT 'normal',
+            status TEXT NOT NULL DEFAULT 'open',
+            due_date TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            completed_at INTEGER
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_assignee_status ON todos(assignee, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_creator ON todos(creator)")
+    return conn
+
+
+def active_members() -> list[str]:
+    """Approved, active account usernames only — never hashes or tokens."""
+    users = load_users()
+    return sorted(name for name, row in users.items() if isinstance(row, dict) and row.get("status") == "active")
+
+
+def _validate_due_date(raw) -> tuple[str | None, str | None]:
+    if raw is None:
+        return None, None
+    text = str(raw).strip()
+    if not text:
+        return None, None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None, "due_date must be YYYY-MM-DD"
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return None, "due_date is not a valid calendar date"
+    return text, None
+
+
+def _todo_sort_key(row: dict, today: str):
+    done = row["status"] == "done"
+    if done:
+        return (1, 0, "", 0, -(int(row.get("completed_at") or row.get("updated_at") or 0)), -int(row["id"]))
+    due = row.get("due_date") or ""
+    overdue = bool(due) and due < today
+    has_due = 0 if due else 1
+    due_key = due if due else "9999-99-99"
+    rank = TODO_PRIORITY_RANK.get(row.get("priority") or "normal", 1)
+    return (0, 0 if overdue else 1, f"{has_due}:{due_key}", rank, -int(row.get("created_at") or 0), -int(row["id"]))
+
+
+def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today: str) -> dict:
+    item = dict(row)
+    due = item.get("due_date") or None
+    done = item["status"] == "done"
+    is_creator = item["creator"] == actor
+    is_assignee = item["assignee"] == actor
+    return {
+        "id": int(item["id"]),
+        "title": item["title"],
+        "description": item["description"] or "",
+        "creator": item["creator"],
+        "assignee": item["assignee"],
+        "priority": item["priority"],
+        "status": item["status"],
+        "due_date": due,
+        "created_at": int(item["created_at"]),
+        "updated_at": int(item["updated_at"]),
+        "completed_at": int(item["completed_at"]) if item.get("completed_at") is not None else None,
+        "overdue": (not done) and bool(due) and due < today,
+        "canStatus": bool(is_creator or is_assignee or can_view_all),
+        "canReassign": bool(is_creator or is_assignee or can_view_all),
+        "canEdit": bool(is_creator or can_view_all),
+        "canDelete": bool(is_creator or can_view_all),
+    }
+
+
+def todo_summary(actor: str, user: dict | None) -> dict:
+    can_view_all = has_capability(actor, user, "todos.view_all")
+    today = day_stamp()
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            my_open = conn.execute(
+                "SELECT COUNT(*) FROM todos WHERE assignee = ? AND status != 'done'",
+                (actor,),
+            ).fetchone()[0]
+            my_overdue = conn.execute(
+                "SELECT COUNT(*) FROM todos WHERE assignee = ? AND status != 'done' AND due_date IS NOT NULL AND due_date != '' AND due_date < ?",
+                (actor, today),
+            ).fetchone()[0]
+            created_open = conn.execute(
+                "SELECT COUNT(*) FROM todos WHERE creator = ? AND status != 'done'",
+                (actor,),
+            ).fetchone()[0]
+            total_open = (
+                conn.execute("SELECT COUNT(*) FROM todos WHERE status != 'done'").fetchone()[0]
+                if can_view_all
+                else None
+            )
+        finally:
+            conn.close()
+    return {
+        "ok": True,
+        "username": actor,
+        "canViewAll": can_view_all,
+        "myOpenCount": int(my_open),
+        "myOverdueCount": int(my_overdue),
+        "createdOpenCount": int(created_open),
+        "totalOpenCount": int(total_open) if total_open is not None else None,
+    }
+
+
+def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
+    """Handle /v1/op/todos with strict server-side permission and audit checks."""
+    if not has_capability(actor, user, "tab.todos"):
+        audit({"kind": "todo", "op": str(body.get("action") or "list"), "account": actor, "result": "denied", "need": "tab.todos"})
+        return 403, {"ok": False, "error": "this account has no tab.todos"}
+
+    action = str(body.get("action") or "list").strip()
+    can_view_all = has_capability(actor, user, "todos.view_all")
+    today = day_stamp()
+
+    if action == "summary":
+        return 200, todo_summary(actor, user)
+
+    if action == "list":
+        scope = str(body.get("scope") or "mine").strip()
+        if scope not in ("mine", "created", "all"):
+            return 400, {"ok": False, "error": "scope must be mine, created or all"}
+        if scope == "all" and not can_view_all:
+            audit({"kind": "todo", "op": "list", "scope": "all", "account": actor, "result": "denied", "need": "todos.view_all"})
+            return 403, {"ok": False, "error": "this account has no todos.view_all"}
+        status_filter = str(body.get("status") or "open").strip()
+        if status_filter not in ("open", "done", "all"):
+            return 400, {"ok": False, "error": "status must be open, done or all"}
+
+        clauses = []
+        params = []
+        if scope == "mine":
+            clauses.append("assignee = ?")
+            params.append(actor)
+        elif scope == "created":
+            clauses.append("creator = ?")
+            params.append(actor)
+        if status_filter == "open":
+            clauses.append("status != 'done'")
+        elif status_filter == "done":
+            clauses.append("status = 'done'")
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                rows = [dict(r) for r in conn.execute(f"SELECT * FROM todos {where}", params).fetchall()]
+            finally:
+                conn.close()
+        rows.sort(key=lambda r: _todo_sort_key(r, today))
+        items = [_todo_public(r, actor, can_view_all, today) for r in rows]
+        summary = todo_summary(actor, user)
+        return 200, {"ok": True, "todos": items, "summary": summary, "scope": scope, "status": status_filter}
+
+    if action == "create":
+        title = str(body.get("title") or "").strip()
+        if not title:
+            return 400, {"ok": False, "error": "title is required"}
+        if len(title) > 120:
+            return 400, {"ok": False, "error": "title must be at most 120 characters"}
+        description = str(body.get("description") or "").strip()
+        if len(description) > 2000:
+            return 400, {"ok": False, "error": "description must be at most 2000 characters"}
+        assignee = str(body.get("assignee") or "").strip()
+        if not assignee:
+            return 400, {"ok": False, "error": "assignee is required"}
+        if assignee not in active_members():
+            return 400, {"ok": False, "error": f"assignee '{assignee}' is not an active account"}
+        priority = str(body.get("priority") or "normal").strip()
+        if priority not in TODO_PRIORITIES:
+            return 400, {"ok": False, "error": "priority must be high, normal or low"}
+        due_date, due_err = _validate_due_date(body.get("due_date"))
+        if due_err:
+            return 400, {"ok": False, "error": due_err}
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, created_at, updated_at, completed_at)
+                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, NULL)
+                    """,
+                    (title, description, actor, assignee, priority, due_date, now, now),
+                )
+                todo_id = cur.lastrowid
+                conn.commit()
+                row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+            finally:
+                conn.close()
+        audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "priority": priority, "result": "ok"})
+        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+
+    if action == "update":
+        try:
+            todo_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid todo id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                if not row:
+                    return 404, {"ok": False, "error": "todo not found"}
+                existing = dict(row)
+                is_creator = existing["creator"] == actor
+                is_assignee = existing["assignee"] == actor
+                is_manager = can_view_all
+
+                if not (is_creator or is_assignee or is_manager):
+                    audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "result": "denied"})
+                    return 403, {"ok": False, "error": "not allowed to update this todo"}
+
+                content_keys = [k for k in ("title", "description", "priority", "due_date") if k in body]
+                if content_keys and not (is_creator or is_manager):
+                    audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": content_keys, "result": "denied"})
+                    return 403, {"ok": False, "error": "only the creator or an admin can edit this todo"}
+
+                updates = {}
+                if "title" in body:
+                    title = str(body.get("title") or "").strip()
+                    if not title:
+                        return 400, {"ok": False, "error": "title is required"}
+                    if len(title) > 120:
+                        return 400, {"ok": False, "error": "title must be at most 120 characters"}
+                    updates["title"] = title
+                if "description" in body:
+                    desc = str(body.get("description") or "").strip()
+                    if len(desc) > 2000:
+                        return 400, {"ok": False, "error": "description must be at most 2000 characters"}
+                    updates["description"] = desc
+                if "priority" in body:
+                    priority = str(body.get("priority") or "").strip()
+                    if priority not in TODO_PRIORITIES:
+                        return 400, {"ok": False, "error": "priority must be high, normal or low"}
+                    updates["priority"] = priority
+                if "due_date" in body:
+                    due_date, due_err = _validate_due_date(body.get("due_date"))
+                    if due_err:
+                        return 400, {"ok": False, "error": due_err}
+                    updates["due_date"] = due_date
+                if "assignee" in body:
+                    assignee = str(body.get("assignee") or "").strip()
+                    if not assignee or assignee not in active_members():
+                        return 400, {"ok": False, "error": f"assignee '{assignee}' is not an active account"}
+                    updates["assignee"] = assignee
+                if "status" in body:
+                    status = str(body.get("status") or "").strip()
+                    if status not in TODO_STATUSES:
+                        return 400, {"ok": False, "error": "status must be open, in_progress or done"}
+                    updates["status"] = status
+                    if status == "done" and existing["status"] != "done":
+                        updates["completed_at"] = int(time.time())
+                    elif status != "done" and existing["status"] == "done":
+                        updates["completed_at"] = None
+
+                if not updates:
+                    return 200, {"ok": True, "todo": _todo_public(existing, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+
+                updates["updated_at"] = int(time.time())
+                cols = ", ".join(f"{col} = ?" for col in updates)
+                vals = list(updates.values()) + [todo_id]
+                conn.execute(f"UPDATE todos SET {cols} WHERE id = ?", vals)
+                conn.commit()
+                fresh = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+            finally:
+                conn.close()
+        audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": sorted(k for k in updates if k != "updated_at"), "result": "ok"})
+        return 200, {"ok": True, "todo": _todo_public(fresh, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+
+    if action == "delete":
+        try:
+            todo_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid todo id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                if not row:
+                    return 404, {"ok": False, "error": "todo not found"}
+                if row["creator"] != actor and not can_view_all:
+                    audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
+                    return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}
+                conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "ok"})
+        return 200, {"ok": True, "id": todo_id, "summary": todo_summary(actor, user)}
+
+    return 400, {"ok": False, "error": f"unknown todo action {action}"}
+
+
 # ── http layer ─────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "spark-dash-gateway/1.0"
@@ -923,6 +1263,20 @@ class Handler(BaseHTTPRequestHandler):
             return True
         who = self._session()
         return bool(who and who[1].get("role") == "admin")
+
+    def _todo_actor(self):
+        """Resolve the signed-in user for todo/member ops; an admin token on the
+        owner's machine falls back to the first active admin account."""
+        who = self._session()
+        if who:
+            return who[0], who[1]
+        supplied = (self.headers.get("x-spark-dash-admin") or "").strip()
+        if supplied and hmac.compare_digest(supplied, load_admin_token()):
+            users = load_users()
+            for name, row in sorted(users.items()):
+                if isinstance(row, dict) and row.get("role") == "admin" and row.get("status") == "active":
+                    return name, row
+        return None
 
     def _send_raw(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -1075,6 +1429,22 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(401, {"ok": False, "error": "sign in first"})
                     audit({"kind": "read", "op": op, "account": session[0], "result": "ok"})
                     return self._send(200, op_usage(session[0]))
+                if op == "members":
+                    actor = self._todo_actor()
+                    if not actor:
+                        audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    if not has_capability(actor[0], actor[1], "tab.todos"):
+                        audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.todos"})
+                        return self._send(403, {"ok": False, "error": "this account has no tab.todos"})
+                    return self._send(200, {"ok": True, "members": active_members()})
+                if op == "todos":
+                    actor = self._todo_actor()
+                    if not actor:
+                        audit({"kind": "todo", "op": str(body.get("action") or "list"), "result": "denied", "ip": self.client_address[0]})
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    status_code, payload = todo_dispatch(actor[0], actor[1], body)
+                    return self._send(status_code, payload)
                 if op not in OPS:
                     return self._send(404, {"ok": False, "error": f"unknown operation {op}"})
                 session = self._session()

@@ -30,6 +30,7 @@ export function SparkButton(props) {
   // a red dot (and the word "update" when there is room) until the new version
   // is running. It never blocks, it only makes the release impossible to miss.
   const [needsUpdate, setNeedsUpdate] = useState(null);
+  const todosSlice = useSlice('todos');
   useEffect(() => {
     let alive = true;
     const check = async () => {
@@ -41,6 +42,24 @@ export function SparkButton(props) {
       } catch {
         /* the dot is a nicety; a failed probe shows nothing */
       }
+      try {
+        const sum = await api('/spark-dash/api/todos/summary');
+        if (!alive) return;
+        if (sum?.ok) {
+          store.set('todos', {
+            summary: {
+              myOpenCount: Number(sum.myOpenCount ?? 0),
+              myOverdueCount: Number(sum.myOverdueCount ?? 0),
+              createdOpenCount: Number(sum.createdOpenCount ?? 0),
+              totalOpenCount: sum.totalOpenCount ?? null,
+              canViewAll: Boolean(sum.canViewAll),
+              username: sum.username ?? null,
+            },
+          });
+        }
+      } catch {
+        /* todo badge is best-effort */
+      }
     };
     void check();
     const timer = window.setInterval(check, 60_000);
@@ -49,22 +68,29 @@ export function SparkButton(props) {
       window.clearInterval(timer);
     };
   }, []);
+  const openTodos = Number(todosSlice?.summary?.myOpenCount ?? 0);
+  const overdueTodos = Number(todosSlice?.summary?.myOverdueCount ?? 0);
+  const todoBadgeText = openTodos > 99 ? '99+' : String(openTodos);
+  const showTodoBadge = !needsUpdate && openTodos > 0;
   const label = needsUpdate
     ? needsUpdate.pending
       ? t('badgeRestart')
       : `${t('badgeUpdate')} ${needsUpdate.to ?? ''}`.trim()
     : null;
+  const titleText = needsUpdate
+    ? needsUpdate.pending
+      ? `${label}：更新已装好，${quitHint(t)}后重新打开即可生效`
+      : `${t('title')} — ${label}`
+    : openTodos > 0
+      ? `${t('title')} — ${openTodos} ${t('todoBadgeHint')}`
+      : t('title');
   return h(
     'button',
     {
       type: 'button',
       onClick: () => setOpen(true),
-      title: needsUpdate
-        ? needsUpdate.pending
-          ? `${label}：更新已装好，${quitHint(t)}后重新打开即可生效`
-          : `${t('title')} — ${label}`
-        : t('title'),
-      'aria-label': needsUpdate ? `${t('title')} — ${label}` : t('title'),
+      title: titleText,
+      'aria-label': titleText,
       style: {
         ...S.btn,
         display: 'inline-flex',
@@ -93,7 +119,32 @@ export function SparkButton(props) {
             boxShadow: `0 0 0 2px ${C.bg ?? 'transparent'}`,
           },
         })
-      : null,
+      : showTodoBadge
+        ? h(
+            'span',
+            {
+              className: 'sd-num',
+              title: `${openTodos} ${t('todoBadgeHint')}`,
+              style: {
+                position: 'absolute',
+                top: -5,
+                right: -5,
+                minWidth: 16,
+                height: 16,
+                padding: '0 4px',
+                borderRadius: 99,
+                background: overdueTodos > 0 ? C.bad : C.primaryFill,
+                color: C.onPrimary,
+                fontSize: 10,
+                fontWeight: 600,
+                lineHeight: '16px',
+                textAlign: 'center',
+                boxSizing: 'border-box',
+              },
+            },
+            todoBadgeText
+          )
+        : null,
     wide && needsUpdate ? h('span', { style: { fontSize: 11, fontWeight: 600, color: C.bad } }, label) : null
   );
 }
@@ -113,6 +164,7 @@ export function SparkPage(props) {
   const models = useSlice('models');
   const deploy = useSlice('deploy');
   const feedback = useSlice('feedback');
+  const todos = useSlice('todos');
 
   // One object answers "what is this viewer"; the permission table consumes it.
   // The gateway's capability list wins when it is there (REQ-003): the client is
@@ -150,6 +202,7 @@ export function SparkPage(props) {
   const loadGateway = actions.loadGateway;
   const loadUsage = actions.loadUsage;
   const loadSites = actions.loadSites;
+  const loadTodoSummary = actions.loadTodoSummary;
   const loadAll = actions.loadAll;
 
   useEffect(() => {
@@ -171,6 +224,7 @@ export function SparkPage(props) {
     // The company sites are one list on the gateway (REQ-005): read it with the
     // rest of the page so the cards are there before anyone clicks a tab.
     void loadSites();
+    if (permits(viewer, 'tab.todos')) void loadTodoSummary();
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false);
     };
@@ -515,19 +569,37 @@ export function SparkPage(props) {
         (needsAuth
           ? []
           : railTabs
-        ).map(({ id }) =>
-          h(
+        ).map(({ id }) => {
+          const openTodos = id === 'todos' ? Number(todos.summary?.myOpenCount ?? 0) : 0;
+          const overdueTodos = id === 'todos' ? Number(todos.summary?.myOverdueCount ?? 0) : 0;
+          return h(
             'button',
             {
               key: id,
               type: 'button',
               className: 'sd-tab',
-              style: S.tab(tab === id),
+              style: { ...S.tab(tab === id), display: 'inline-flex', alignItems: 'center', gap: 5 },
               onClick: () => setTab(id),
             },
-            ALL_TABS[id].label(t)
-          )
-        )
+            ALL_TABS[id].label(t),
+            openTodos > 0
+              ? h(
+                  'span',
+                  {
+                    className: 'sd-num',
+                    style: {
+                      ...S.pill(overdueTodos > 0 ? C.bad : C.brand),
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      lineHeight: '15px',
+                      padding: '0 5px',
+                    },
+                  },
+                  openTodos > 99 ? '99+' : String(openTodos)
+                )
+              : null
+          );
+        })
       ),
       h(
         'div',

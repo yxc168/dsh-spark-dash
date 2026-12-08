@@ -104,10 +104,12 @@ function SignInSection({ t, auth, actions }) {
 const capLabel = (t, cap) =>
   ({
     'tab.overview': t('capTabOverview'),
+    'tab.todos': t('capTabTodos'),
     'tab.agents': t('capTabAgents'),
     'card.sites': t('capCardSites'),
     'action.agents.write': t('capWriteAgents'),
     'view.overview.metrics': t('capMetrics'),
+    'todos.view_all': t('capTodosViewAll'),
   })[cap] ?? cap;
 
 const chipStyle = (on) => (on ? { ...S.pill(C.brand), cursor: 'pointer' } : { ...S.pill(C.dim), opacity: 0.6, cursor: 'pointer' });

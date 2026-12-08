@@ -6,6 +6,7 @@
 
 export const PERMISSIONS = {
   'tab.overview': ['member', 'admin'],
+  'tab.todos': ['member', 'admin'],
   'tab.models': ['admin'],
   'tab.services': ['admin'],
   'tab.agents': ['member', 'admin'],
@@ -14,6 +15,7 @@ export const PERMISSIONS = {
   'action.agents.write': ['member', 'admin'],
   'action.site.open': ['member', 'admin'],
   'view.overview.metrics': ['admin'],
+  'todos.view_all': ['admin'],
 };
 
 /**

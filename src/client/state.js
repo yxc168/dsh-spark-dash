@@ -34,6 +34,20 @@ export const initialState = {
   },
   /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
   sites: { rows: [], busy: false, error: null, form: { key: '', name: '', url: '' }, note: null },
+  /** Team todos (REQ-015): single-assignee tasks backed by gateway SQLite. */
+  todos: {
+    rows: [],
+    members: [],
+    summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+    scope: 'mine',
+    status: 'open',
+    busy: false,
+    saving: false,
+    error: null,
+    note: null,
+    composerOpen: false,
+    form: { id: null, title: '', description: '', assignee: '', priority: 'normal', due_date: '' },
+  },
   /** Small services (OCR, gateways) and the notes their actions return. */
   services: { rows: [], busy: null, error: null, note: null },
   /** Writing the endpoint into the local agents. */

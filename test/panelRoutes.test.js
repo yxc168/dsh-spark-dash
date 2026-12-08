@@ -63,6 +63,10 @@ test("every route the panel needs is registered exactly once", async () => {
       "/spark-dash/api/gateway/admin",
       // REQ-005: the company site cards, one list on the gateway.
       "/spark-dash/api/sites",
+      // REQ-015: team todos & active member directory.
+      "/spark-dash/api/todos",
+      "/spark-dash/api/todos/summary",
+      "/spark-dash/api/members",
       "/spark-dash/api/usage",
       "/spark-dash/api/metrics",
       "/spark-dash/api/restart",
@@ -90,7 +94,14 @@ test("the routes that must exist for the new requirements are all there", async 
     const paths = routes.map((route) => route.path);
     // REQ-005 site list; REQ-003 groups travel through the admin op, so the admin
     // route and the auth route (which now carries capabilities) must both exist.
-    for (const route of ["/spark-dash/api/sites", "/spark-dash/api/admin", "/spark-dash/api/auth"]) {
+    for (const route of [
+      "/spark-dash/api/sites",
+      "/spark-dash/api/admin",
+      "/spark-dash/api/auth",
+      "/spark-dash/api/todos",
+      "/spark-dash/api/todos/summary",
+      "/spark-dash/api/members",
+    ]) {
       assert.ok(paths.includes(route), `${route} exists`);
     }
   } finally {

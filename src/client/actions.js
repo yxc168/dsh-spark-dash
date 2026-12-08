@@ -276,6 +276,7 @@ export const actions = {
       await actions.loadAuth();
       await actions.loadStatus();
       await actions.checkPlugin();
+      void actions.loadTodoSummary();
     } catch (e) {
       store.set('auth', { busy: false, error: message(e) });
     }
@@ -283,6 +284,11 @@ export const actions = {
 
   async signOut() {
     await post('/spark-dash/api/auth', { action: 'logout' }).catch(() => null);
+    store.set('todos', {
+      rows: [],
+      members: [],
+      summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
+    });
     await actions.loadAuth();
   },
 
@@ -525,6 +531,180 @@ export const actions = {
       else store.set('sites', { busy: false, rows: res.sites ?? [], note: null });
     } catch (e) {
       store.set('sites', { busy: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  /** Team todos (REQ-015): badges, directory, list and mutations. */
+  async loadTodoSummary() {
+    try {
+      const res = await api('/spark-dash/api/todos/summary');
+      if (res?.ok) {
+        store.set('todos', {
+          summary: {
+            myOpenCount: Number(res.myOpenCount ?? 0),
+            myOverdueCount: Number(res.myOverdueCount ?? 0),
+            createdOpenCount: Number(res.createdOpenCount ?? 0),
+            totalOpenCount: res.totalOpenCount ?? null,
+            canViewAll: Boolean(res.canViewAll),
+            username: res.username ?? null,
+          },
+        });
+      }
+    } catch {
+      /* badge refresh is best-effort */
+    }
+  },
+
+  async loadMembers() {
+    try {
+      const res = await api('/spark-dash/api/members');
+      if (res?.ok) store.set('todos', { members: res.members ?? [] });
+    } catch {
+      /* directory falls back to existing list */
+    }
+  },
+
+  async loadTodos(override = {}) {
+    const current = store.get('todos');
+    const scope = override.scope ?? current.scope ?? 'mine';
+    const status = override.status ?? current.status ?? 'open';
+    store.set('todos', { scope, status, busy: true, error: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'list', scope, status });
+      if (res?.ok) {
+        store.set('todos', {
+          rows: res.todos ?? [],
+          ...(res.summary ? { summary: res.summary } : null),
+          busy: false,
+          error: null,
+        });
+      } else {
+        store.set('todos', { busy: false, error: res?.error ?? 'cannot load todos' });
+      }
+    } catch (e) {
+      store.set('todos', { busy: false, error: message(e) });
+    }
+  },
+
+  setTodoFilter(patch) {
+    void actions.loadTodos(patch);
+  },
+
+  openTodoComposer(todo = null) {
+    const current = store.get('todos');
+    const me = current.summary?.username || store.get('auth').session?.session?.username || '';
+    const defaultAssignee = me && current.members.includes(me) ? me : (current.members[0] ?? me);
+    if (todo) {
+      store.set('todos', {
+        composerOpen: true,
+        note: null,
+        form: {
+          id: todo.id,
+          title: todo.title ?? '',
+          description: todo.description ?? '',
+          assignee: todo.assignee ?? defaultAssignee,
+          priority: todo.priority ?? 'normal',
+          due_date: todo.due_date ?? '',
+        },
+      });
+    } else {
+      store.set('todos', {
+        composerOpen: true,
+        note: null,
+        form: { id: null, title: '', description: '', assignee: defaultAssignee, priority: 'normal', due_date: '' },
+      });
+    }
+  },
+
+  closeTodoComposer() {
+    store.set('todos', { composerOpen: false, note: null });
+  },
+
+  setTodoForm(patch) {
+    store.set('todos', { form: { ...store.get('todos').form, ...patch } });
+  },
+
+  async saveTodo() {
+    const { form } = store.get('todos');
+    store.set('todos', { saving: true, note: null });
+    try {
+      const payload = form.id
+        ? {
+            action: 'update',
+            id: form.id,
+            title: form.title,
+            description: form.description,
+            assignee: form.assignee,
+            priority: form.priority,
+            due_date: form.due_date,
+          }
+        : {
+            action: 'create',
+            title: form.title,
+            description: form.description,
+            assignee: form.assignee,
+            priority: form.priority,
+            due_date: form.due_date,
+          };
+      const res = await post('/spark-dash/api/todos', payload);
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('todos', {
+        saving: false,
+        composerOpen: false,
+        note: null,
+        ...(res.summary ? { summary: res.summary } : null),
+      });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async updateTodoStatus(id, status) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'update', id, status });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async reassignTodo(id, assignee) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'update', id, assignee });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async deleteTodo(id) {
+    store.set('todos', { saving: true, note: null });
+    try {
+      const res = await post('/spark-dash/api/todos', { action: 'delete', id });
+      if (!res?.ok) {
+        store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('todos', { saving: false, ...(res.summary ? { summary: res.summary } : null) });
+      await actions.loadTodos();
+    } catch (e) {
+      store.set('todos', { saving: false, note: { tone: 'bad', text: message(e) } });
     }
   },
 

@@ -68,7 +68,7 @@ test("a member starts in the base group; admin is everything", () => {
       ["caps", ["zhangsan", MEMBER]],
       ["caps", ["yxc168", ADMIN]],
     ]);
-    assert.deepEqual(member, ["action.agents.write", "card.sites", "tab.agents", "tab.overview"]);
+    assert.deepEqual(member, ["action.agents.write", "card.sites", "tab.agents", "tab.overview", "tab.todos"]);
     assert.deepEqual(admin, ["*"], "the owner keeps every capability");
   } finally {
     state.restore();

@@ -621,6 +621,31 @@ test("every tab renders from store data with clean values", async () => {
   store.set("bench", { run: { model: "m", baseURL: "u", targetContextTokens: 131072, prefill: { tokensPerSecond: 100, promptTokens: 131072, ttftMs: 1000 }, decode: { tokensPerSecond: 10 } } });
   // REQ-005: the card list comes from the gateway, not from the client source.
   store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.cn" }] });
+  // REQ-015: team todos.
+  store.set("todos", {
+    rows: [
+      {
+        id: 1,
+        title: "核对三只松鼠账单",
+        description: "先看合肥仓",
+        creator: "yxc168",
+        assignee: "yxc168",
+        priority: "high",
+        status: "open",
+        due_date: "2026-12-01",
+        created_at: 1700000000,
+        updated_at: 1700000000,
+        completed_at: null,
+        overdue: true,
+        canStatus: true,
+        canReassign: true,
+        canEdit: true,
+        canDelete: true,
+      },
+    ],
+    members: ["yxc168", "a"],
+    summary: { myOpenCount: 1, myOverdueCount: 1, createdOpenCount: 1, totalOpenCount: 1, canViewAll: true, username: "yxc168" },
+  });
 
   const actions = new Proxy({}, { get: () => async () => ({}) });
   const ctx = { t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" };
@@ -630,6 +655,9 @@ test("every tab renders from store data with clean values", async () => {
     assert.ok(!/undefined|NaN|\[object Object\]/.test(texts[id]), `${id} renders clean values`);
   }
   assert.ok(texts.overview.includes("qwen3.8-flash-next"), "the overview shows the served model");
+  assert.ok(texts.todos.includes("核对三只松鼠账单"), "the todos tab lists the task");
+  assert.ok(texts.todos.includes("todoScopeAll"), "admin sees team-all scope");
+  assert.ok(texts.todos.includes("todoOverdue"), "overdue task is flagged");
   assert.ok(texts.models.includes("Qwen4-35B-FP8"), "the models tab lists the recipe");
   assert.ok(texts.services.includes("PaddleOCR"), "a small recipe is listed with the services");
   assert.ok(texts.services.includes("vllm") || texts.services.includes("OCR"), "the services tab lists a service");
@@ -676,7 +704,7 @@ test("every tab renders from store data with clean values", async () => {
  */
 test("each tab body lives in tabs/ and the page only assembles them", () => {
   const files = allTabs();
-  for (const id of ["overview", "models", "services", "agents", "bench", "account", "sites"]) {
+  for (const id of ["overview", "todos", "models", "services", "agents", "bench", "account", "sites"]) {
     assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
   }
   const root = path.join(import.meta.dirname, "..", "src", "client");
@@ -879,5 +907,69 @@ test("cards follow the unified header/body/footer hierarchy and hover states", a
   );
   assert.ok(overviewTree.includes("sd-card sd-card-clickable"), "site cards are clickable cards");
   assert.ok(overviewTree.includes("Qwen4-35B") && overviewTree.includes("runningNow"), "agent card keeps title and status badge");
+  store.reset();
+});
+
+/**
+ * REQ-015: Todos tab placement, member-preview isolation, and sidebar/tab badge counts.
+ */
+test("todos tab sits after overview, hides team-all in member view, and drives the sidebar badge", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { store, tabs } = mod.__internals;
+
+  assert.deepEqual(
+    tabs.TABS.map((entry) => entry.id),
+    ["overview", "todos", "models", "services", "agents", "bench"],
+    "todos tab sits immediately after overview"
+  );
+
+  store.reset();
+  store.set("todos", {
+    rows: [
+      {
+        id: 7,
+        title: "整理仓配周报",
+        description: "",
+        creator: "alice",
+        assignee: "alice",
+        priority: "normal",
+        status: "open",
+        due_date: null,
+        created_at: 1700000000,
+        updated_at: 1700000000,
+        completed_at: null,
+        overdue: false,
+        canStatus: true,
+        canReassign: true,
+        canEdit: true,
+        canDelete: true,
+      },
+    ],
+    members: ["alice", "bob"],
+    summary: { myOpenCount: 3, myOverdueCount: 0, createdOpenCount: 1, totalOpenCount: 5, canViewAll: true, username: "alice" },
+    scope: "all",
+    status: "open",
+  });
+
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+  const adminTree = JSON.stringify(
+    render(tabs.ALL_TABS.todos.render({ t: (key) => key, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" }))
+  );
+  assert.ok(adminTree.includes("todoScopeAll"), "admin sees team-all view");
+  assert.ok(adminTree.includes("todoScopeMine (3)"), "my-open count is shown on scope button");
+
+  const memberPreviewTree = JSON.stringify(
+    render(tabs.ALL_TABS.todos.render({ t: (key) => key, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" }))
+  );
+  assert.ok(!memberPreviewTree.includes("todoScopeAll"), "member / member-preview hides team-all view");
+  assert.ok(memberPreviewTree.includes("todoScopeMine (3)"), "member still sees assigned-to-me count");
+
+  // Sidebar trigger displays the open todo badge when no update notice is active
+  const { ctx, registered } = fakeCtx();
+  mod.apply(ctx);
+  const trigger = registered.find((entry) => entry.options.id === "spark-dash-open");
+  const triggerTree = JSON.stringify(render(trigger.component({ wide: true, t: (key) => key })));
+  assert.ok(triggerTree.includes('"3"') && triggerTree.includes("todoBadgeHint"), "sidebar button shows open todo count badge");
   store.reset();
 });
