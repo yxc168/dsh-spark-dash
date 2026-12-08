@@ -58,7 +58,7 @@ function withGatewayState() {
   return { run, restore: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-test("index.js registers all four flat team tools with valid schemas", async () => {
+test("index.js registers all five flat team tools with valid schemas", async () => {
   const mod = await import("../index.js");
   const registered = [];
   const ctx = {
@@ -67,7 +67,7 @@ test("index.js registers all four flat team tools with valid schemas", async () 
   };
   mod.apply(ctx, { autoUpdate: false });
   const names = registered.map((t) => t.name);
-  for (const name of ["team_members", "team_todo_list", "team_todo_create", "team_todo_update"]) {
+  for (const name of ["team_projects", "team_members", "team_todo_list", "team_todo_create", "team_todo_update"]) {
     assert.ok(names.includes(name), `${name} is registered`);
     const def = registered.find((t) => t.name === name);
     assert.equal(def.parameters.type, "object");
@@ -295,5 +295,51 @@ test("gateway account note, /v1/op/members directory+CST date, keyword/assignee 
 test("registerTeamTools registers into a minimal tools registry", () => {
   const names = [];
   registerTeamTools({ tools: { register: (t) => names.push(t.name) } });
-  assert.deepEqual(names, ["team_members", "team_todo_list", "team_todo_create", "team_todo_update"]);
+  assert.deepEqual(names, ["team_projects", "team_members", "team_todo_list", "team_todo_create", "team_todo_update"]);
+});
+
+test("team_projects and project-aware todo tools pass project context cleanly", async () => {
+  const calls = [];
+  const tools = Object.fromEntries(
+    buildTeamTools({
+      sessionInfo: () => ({ token: "sess-1", username: "alice", role: "member" }),
+      gatewayConfig: () => ({ admin: false, mode: "member" }),
+      gatewayCall: async (route, body) => {
+        calls.push({ route, body });
+        if (route === "/v1/op/projects") {
+          return {
+            ok: true,
+            today: "2026-12-08",
+            weekday: "星期二",
+            timezone: "Asia/Shanghai",
+            projects: [
+              { id: 1, org_id: 1, org_name: "仓际云仓", name: "三只松鼠合肥", aliases: "合肥仓", description: "", status: "active", members: [{ username: "alice", note: "仓长" }] },
+            ],
+          };
+        }
+        if (route === "/v1/op/todos" && body.action === "create") {
+          return {
+            ok: true,
+            dryRun: true,
+            preview: { title: body.title, assignee: body.assignee, priority: "high", description: "", project_id: 1, project_name: "三只松鼠合肥", org_name: "仓际云仓" },
+          };
+        }
+        return { ok: true, todos: [], summary: { myOpenCount: 0, myOverdueCount: 0 } };
+      },
+    }).map((t) => [t.name, t])
+  );
+
+  const projRes = await tools.team_projects.execute({});
+  assert.equal(projRes.ok, true);
+  assert.equal(projRes.projects.length, 1);
+  assert.equal(projRes.projects[0].name, "三只松鼠合肥");
+  assert.ok(tools.team_projects.output.render({}, projRes)[0].text.includes("三只松鼠合肥"));
+
+  const pre = await tools.team_todo_create.execute({ title: "核账", assignee: "alice", project: "合肥仓", priority: "high" });
+  assert.equal(pre.ok, true);
+  assert.equal(pre.preview[0].project_name, "三只松鼠合肥");
+  assert.ok(tools.team_todo_create.output.render({}, pre)[0].text.includes("【三只松鼠合肥】"));
+
+  await tools.team_todo_list.execute({ scope: "mine", project: "合肥仓" });
+  assert.equal(calls.find((c) => c.body.action === "list").body.project, "合肥仓");
 });

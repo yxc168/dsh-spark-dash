@@ -35,7 +35,26 @@ function segStyle(active) {
   };
 }
 
-function memberOptions(todos) {
+function visibleProjects(todos, viewer) {
+  const all = todos.projects ?? [];
+  if (!viewer?.member) return all;
+  const me = todos.summary?.username;
+  if (!me) return all;
+  // In admin member-preview mode, narrow projects to those where the user is
+  // explicitly listed as a project member, mirroring a regular member's view.
+  return all.filter((p) => (p.members ?? []).some((m) => m.username === me));
+}
+
+function memberOptions(todos, projectId = '') {
+  if (projectId) {
+    const proj = (todos.projects ?? []).find((p) => String(p.id) === String(projectId));
+    if (proj && Array.isArray(proj.members)) {
+      return proj.members.map((entry) => ({
+        username: entry.username,
+        label: entry.note ? `${entry.username}（${entry.note}）` : entry.username,
+      }));
+    }
+  }
   const dir = Array.isArray(todos.directory) && todos.directory.length > 0
     ? todos.directory
     : (todos.members ?? []).map((name) => ({ username: name, note: '' }));
@@ -45,9 +64,10 @@ function memberOptions(todos) {
   }));
 }
 
-function TodoComposer({ t, todos, actions }) {
+function TodoComposer({ t, todos, projects, actions }) {
   const form = todos.form;
-  const members = memberOptions(todos);
+  const activeProjects = (projects ?? []).filter((p) => p.status !== 'archived');
+  const members = memberOptions(todos, form.project_id);
   const canSubmit = Boolean(String(form.title ?? '').trim()) && Boolean(String(form.assignee ?? '').trim()) && !todos.saving;
 
   return h(
@@ -64,6 +84,26 @@ function TodoComposer({ t, todos, actions }) {
         h(
           'div',
           { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' } },
+          activeProjects.length > 0
+            ? h(
+                'label',
+                { style: { ...S.field, flex: '1 1 160px', minWidth: 140, marginBottom: 8 } },
+                h('span', { style: S.label }, t('todoProject')),
+                h(
+                  'select',
+                  {
+                    className: 'sd-input',
+                    style: S.input,
+                    value: form.project_id ?? '',
+                    onChange: (event) => actions.setTodoForm({ project_id: event.target.value }),
+                  },
+                  h('option', { value: '' }, t('todoProjectNone')),
+                  activeProjects.map((p) =>
+                    h('option', { key: p.id, value: String(p.id) }, p.org_name ? `${p.name}（${p.org_name}）` : p.name)
+                  )
+                )
+              )
+            : null,
           h(
             'label',
             { style: { ...S.field, flex: '1 1 150px', minWidth: 140, marginBottom: 8 } },
@@ -203,6 +243,9 @@ function TodoRow({ todo, t, members, saving, expanded, onToggleExpand, askDelete
             },
             todo.title
           ),
+          todo.project_name
+            ? h('span', { style: S.pill(C.brand), title: todo.org_name ? `${todo.org_name} · ${todo.project_name}` : todo.project_name }, todo.project_name)
+            : null,
           h('span', { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
           h('span', { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
           todo.overdue ? h('span', { style: S.pill(C.bad) }, t('todoOverdue')) : null
@@ -337,6 +380,7 @@ function TodosBody({ ctx }) {
   // `todos.view_all` or is previewing as a member.
   const canViewAll = permits(viewer, 'todos.view_all') && !viewer.member;
   const activeScope = todos.scope === 'all' && !canViewAll ? 'mine' : todos.scope;
+  const projList = visibleProjects(todos, viewer);
   const myOpen = Number(todos.summary?.myOpenCount ?? 0);
   const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
   const totalOpen = todos.summary?.totalOpenCount;
@@ -382,6 +426,21 @@ function TodosBody({ ctx }) {
       h(
         'div',
         { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+        projList.length > 0
+          ? h(
+              'select',
+              {
+                className: 'sd-input',
+                'aria-label': t('todoProject'),
+                value: todos.projectFilter ?? '',
+                onChange: (event) => actions.setTodoFilter({ projectFilter: event.target.value }),
+                style: { ...S.btn, width: 'auto', padding: '4px 8px', fontSize: 12 },
+              },
+              h('option', { value: '' }, t('todoProjectAll')),
+              h('option', { value: 'none' }, t('todoProjectNone')),
+              projList.map((p) => h('option', { key: p.id, value: String(p.id) }, p.name))
+            )
+          : null,
         statuses.map((item) =>
           h(
             'button',
@@ -411,7 +470,7 @@ function TodosBody({ ctx }) {
       ? h('div', { style: { marginBottom: 8, fontSize: 12, color: todos.note.tone === 'ok' ? C.okc : C.bad } }, todos.note.text)
       : null,
     todos.error ? h('div', { style: { ...S.err, marginBottom: 8 } }, `${t('error')}: ${todos.error}`) : null,
-    todos.composerOpen ? h(TodoComposer, { t, todos, actions }) : null,
+    todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions }) : null,
     todos.busy && todos.rows.length === 0
       ? h('div', { style: S.dim }, t('loading'))
       : todos.rows.length === 0
@@ -424,7 +483,7 @@ function TodosBody({ ctx }) {
                 key: todo.id,
                 todo,
                 t,
-                members: memberOptions(todos),
+                members: memberOptions(todos, todo.project_id != null ? String(todo.project_id) : ''),
                 saving: Boolean(todos.saving),
                 expanded: expandedId === todo.id,
                 onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),
@@ -452,6 +511,7 @@ export const TODOS = {
     const canViewAll = permits(ctx.viewer, 'todos.view_all') && !ctx.viewer.member;
     const currentScope = ctx.store.get('todos').scope;
     void ctx.actions.loadMembers();
+    void ctx.actions.loadProjects();
     void ctx.actions.loadTodos(currentScope === 'all' && !canViewAll ? { scope: 'mine' } : {});
   },
   render: (ctx) => h(TodosBody, { ctx }),

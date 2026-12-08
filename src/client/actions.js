@@ -288,6 +288,8 @@ export const actions = {
       rows: [],
       members: [],
       directory: [],
+      projects: [],
+      projectFilter: '',
       summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     });
     await actions.loadAuth();
@@ -442,6 +444,143 @@ export const actions = {
     }
   },
 
+  /** Organizations & projects management (REQ-017). */
+  async loadAdminProjects() {
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'projects', args: { action: 'list' } });
+      if (res?.ok) {
+        const orgs = res.orgs ?? [];
+        const currentForm = store.get('projects').form;
+        store.set('projects', {
+          orgs,
+          rows: res.projects ?? [],
+          form: { ...currentForm, org_id: currentForm.org_id || (orgs[0] ? String(orgs[0].id) : '') },
+        });
+      } else {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      }
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  setOrgForm(patch) {
+    store.set('projects', { orgForm: { ...store.get('projects').orgForm, ...patch } });
+  },
+
+  async saveOrg() {
+    const { orgForm } = store.get('projects');
+    store.set('projects', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'projects',
+        args: { action: 'org-save', ...(orgForm.id ? { id: Number(orgForm.id) } : null), name: orgForm.name },
+      });
+      if (!res?.ok) store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      else store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [], orgForm: { id: '', name: '' }, note: null });
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async deleteOrg(id) {
+    store.set('projects', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', { op: 'projects', args: { action: 'org-delete', id } });
+      if (!res?.ok) store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      else store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  setProjectForm(patch) {
+    store.set('projects', { form: { ...store.get('projects').form, ...patch } });
+  },
+
+  editProject(project) {
+    store.set('projects', {
+      form: {
+        id: String(project.id),
+        org_id: String(project.org_id ?? ''),
+        name: project.name ?? '',
+        aliases: project.aliases ?? '',
+        description: project.description ?? '',
+        status: project.status ?? 'active',
+      },
+      note: null,
+    });
+  },
+
+  async saveProject() {
+    const { form, orgs } = store.get('projects');
+    store.set('projects', { note: null });
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'projects',
+        args: {
+          action: 'project-save',
+          ...(form.id ? { id: Number(form.id) } : null),
+          org_id: form.org_id ? Number(form.org_id) : (orgs[0]?.id ?? undefined),
+          name: form.name,
+          aliases: form.aliases,
+          description: form.description,
+          status: form.status || 'active',
+        },
+      });
+      if (!res?.ok) {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      } else {
+        store.set('projects', {
+          orgs: res.orgs ?? [],
+          rows: res.projects ?? [],
+          form: { id: '', org_id: orgs[0] ? String(orgs[0].id) : '', name: '', aliases: '', description: '', status: 'active' },
+          note: null,
+        });
+        void actions.loadProjects();
+      }
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async toggleProjectStatus(project) {
+    store.set('projects', { note: null });
+    try {
+      const action = project.status === 'archived' ? 'project-activate' : 'project-archive';
+      const res = await post('/spark-dash/api/admin', { op: 'projects', args: { action, id: project.id } });
+      if (!res?.ok) store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+      else {
+        store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });
+        void actions.loadProjects();
+      }
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
+  async toggleMemberProject(username, projectId) {
+    const row = (store.get('accounts').rows ?? []).find((entry) => entry.username === username);
+    const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
+    const pid = Number(projectId);
+    const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+    try {
+      const res = await post('/spark-dash/api/admin', {
+        op: 'projects',
+        args: { action: 'assign-member', username, project_ids: next },
+      });
+      if (!res?.ok) {
+        store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
+        return;
+      }
+      store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+      await actions.loadAccounts();
+      void actions.loadProjects();
+    } catch (e) {
+      store.set('projects', { note: { tone: 'bad', text: message(e) } });
+    }
+  },
+
   async loadFeedback() {
     try {
       const res = await api('/spark-dash/api/feedback/list');
@@ -570,13 +709,28 @@ export const actions = {
     }
   },
 
+  async loadProjects() {
+    try {
+      const res = await api('/spark-dash/api/projects');
+      if (res?.ok) store.set('todos', { projects: res.projects ?? [] });
+    } catch {
+      /* keep last project list */
+    }
+  },
+
   async loadTodos(override = {}) {
     const current = store.get('todos');
     const scope = override.scope ?? current.scope ?? 'mine';
     const status = override.status ?? current.status ?? 'open';
-    store.set('todos', { scope, status, busy: true, error: null });
+    const projectFilter = override.projectFilter !== undefined ? override.projectFilter : (current.projectFilter ?? '');
+    store.set('todos', { scope, status, projectFilter, busy: true, error: null });
     try {
-      const res = await post('/spark-dash/api/todos', { action: 'list', scope, status });
+      const res = await post('/spark-dash/api/todos', {
+        action: 'list',
+        scope,
+        status,
+        ...(projectFilter ? { project_id: projectFilter } : null),
+      });
       if (res?.ok) {
         store.set('todos', {
           rows: res.todos ?? [],
@@ -599,7 +753,12 @@ export const actions = {
   openTodoComposer(todo = null) {
     const current = store.get('todos');
     const me = current.summary?.username || store.get('auth').session?.session?.username || '';
-    const defaultAssignee = me && current.members.includes(me) ? me : (current.members[0] ?? me);
+    const defaultPid = todo
+      ? (todo.project_id != null ? String(todo.project_id) : '')
+      : (current.projectFilter && current.projectFilter !== 'none' ? String(current.projectFilter) : '');
+    const selectedProj = defaultPid ? (current.projects ?? []).find((p) => String(p.id) === defaultPid) : null;
+    const pool = selectedProj ? (selectedProj.members ?? []).map((m) => m.username) : (current.members ?? []);
+    const defaultAssignee = me && pool.includes(me) ? me : (pool[0] ?? me);
     if (todo) {
       store.set('todos', {
         composerOpen: true,
@@ -609,6 +768,7 @@ export const actions = {
           title: todo.title ?? '',
           description: todo.description ?? '',
           assignee: todo.assignee ?? defaultAssignee,
+          project_id: todo.project_id != null ? String(todo.project_id) : '',
           priority: todo.priority ?? 'normal',
           due_date: todo.due_date ?? '',
         },
@@ -617,7 +777,7 @@ export const actions = {
       store.set('todos', {
         composerOpen: true,
         note: null,
-        form: { id: null, title: '', description: '', assignee: defaultAssignee, priority: 'normal', due_date: '' },
+        form: { id: null, title: '', description: '', assignee: defaultAssignee, project_id: defaultPid, priority: 'normal', due_date: '' },
       });
     }
   },
@@ -627,13 +787,24 @@ export const actions = {
   },
 
   setTodoForm(patch) {
-    store.set('todos', { form: { ...store.get('todos').form, ...patch } });
+    const current = store.get('todos');
+    const next = { ...current.form, ...patch };
+    // Selecting a project narrows eligible assignees to that project's members.
+    if (Object.prototype.hasOwnProperty.call(patch, 'project_id') && next.project_id) {
+      const proj = (current.projects ?? []).find((p) => String(p.id) === String(next.project_id));
+      const allowed = (proj?.members ?? []).map((m) => m.username);
+      if (allowed.length > 0 && !allowed.includes(next.assignee)) {
+        next.assignee = allowed[0];
+      }
+    }
+    store.set('todos', { form: next });
   },
 
   async saveTodo() {
     const { form } = store.get('todos');
     store.set('todos', { saving: true, note: null });
     try {
+      const projectField = form.project_id ? Number(form.project_id) : null;
       const payload = form.id
         ? {
             action: 'update',
@@ -641,6 +812,7 @@ export const actions = {
             title: form.title,
             description: form.description,
             assignee: form.assignee,
+            project_id: projectField,
             priority: form.priority,
             due_date: form.due_date,
           }
@@ -649,6 +821,7 @@ export const actions = {
             title: form.title,
             description: form.description,
             assignee: form.assignee,
+            ...(projectField ? { project_id: projectField } : null),
             priority: form.priority,
             due_date: form.due_date,
           };

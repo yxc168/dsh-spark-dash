@@ -9,7 +9,7 @@
   var useEffect = (...args) => React.useEffect(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.36.0";
+  var BUNDLE = "0.37.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -185,6 +185,28 @@
       accountNote: "Role / alias",
       accountNotePlaceholder: "e.g. Warehouse A5 / Lao Wang",
       accountNoteSave: "Save",
+      orgsAndProjects: "Organizations & projects",
+      orgsAndProjectsHint: "Regular members only see projects they are authorized for and teammates sharing a project. Click a project chip on an account row to grant or revoke access.",
+      orgName: "Organization name",
+      orgAdd: "Add org",
+      orgSave: "Save org",
+      orgDelete: "Delete",
+      projectOrg: "Organization",
+      projectName: "Project name",
+      projectAliases: "Aliases (optional)",
+      projectAliasesHint: "Comma or / separated, e.g. Songshu HF / Hefei",
+      projectDesc: "Description (optional)",
+      projectAdd: "Add project",
+      projectSave: "Save project",
+      projectArchive: "Archive",
+      projectActivate: "Restore",
+      projectArchived: "archived",
+      projectActive: "active",
+      authorizedProjects: "Authorized projects",
+      noProjects: "No project yet.",
+      todoProject: "Project",
+      todoProjectAll: "All projects",
+      todoProjectNone: "Unassigned",
       capCardSites: "Company site cards",
       capWriteAgents: "Write button",
       capMetrics: "Machine metrics",
@@ -511,6 +533,28 @@
       accountNote: "\u5C97\u4F4D / \u522B\u540D",
       accountNotePlaceholder: "\u5982\uFF1AA5\u4ED3\u957F / \u8001\u6C6A",
       accountNoteSave: "\u4FDD\u5B58",
+      orgsAndProjects: "\u7EC4\u7EC7\u4E0E\u9879\u76EE",
+      orgsAndProjectsHint: "\u666E\u901A\u6210\u5458\u53EA\u80FD\u770B\u5230\u88AB\u6388\u6743\u53C2\u4E0E\u7684\u9879\u76EE\u53CA\u540C\u9879\u76EE\u534F\u4F5C\u6210\u5458\uFF1B\u5728\u4E0A\u65B9\u8D26\u53F7\u884C\u70B9\u51FB\u9879\u76EE\u6807\u7B7E\u5373\u53EF\u6388\u6743\u6216\u64A4\u56DE\u3002",
+      orgName: "\u7EC4\u7EC7\u540D\u79F0",
+      orgAdd: "\u65B0\u589E\u7EC4\u7EC7",
+      orgSave: "\u4FDD\u5B58\u7EC4\u7EC7",
+      orgDelete: "\u5220\u9664",
+      projectOrg: "\u6240\u5C5E\u7EC4\u7EC7",
+      projectName: "\u9879\u76EE\u540D\u79F0",
+      projectAliases: "\u7B80\u79F0 / \u522B\u540D\uFF08\u9009\u586B\uFF09",
+      projectAliasesHint: "\u7528\u9017\u53F7\u6216 / \u5206\u9694\uFF0C\u5982\uFF1A\u677E\u9F20\u5408\u80A5 / \u5408\u80A5\u4ED3",
+      projectDesc: "\u9879\u76EE\u8BF4\u660E\uFF08\u9009\u586B\uFF09",
+      projectAdd: "\u65B0\u589E\u9879\u76EE",
+      projectSave: "\u4FDD\u5B58\u9879\u76EE",
+      projectArchive: "\u5F52\u6863",
+      projectActivate: "\u542F\u7528",
+      projectArchived: "\u5DF2\u5F52\u6863",
+      projectActive: "\u8FDB\u884C\u4E2D",
+      authorizedProjects: "\u6388\u6743\u9879\u76EE",
+      noProjects: "\u8FD8\u6CA1\u6709\u9879\u76EE\u3002",
+      todoProject: "\u6240\u5C5E\u9879\u76EE",
+      todoProjectAll: "\u5168\u90E8\u9879\u76EE",
+      todoProjectNone: "\u672A\u5F52\u7C7B",
       capCardSites: "\u516C\u53F8\u7F51\u7AD9\u5361\u7247",
       capWriteAgents: "\u5199\u5165\u6309\u94AE",
       capMetrics: "\u673A\u5668\u6307\u6807",
@@ -1351,20 +1395,22 @@
     },
     /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
     sites: { rows: [], busy: false, error: null, form: { key: "", name: "", url: "" }, note: null },
-    /** Team todos (REQ-015): single-assignee tasks backed by gateway SQLite. */
+    /** Team todos (REQ-015, REQ-017): single-assignee tasks backed by gateway SQLite. */
     todos: {
       rows: [],
       members: [],
       directory: [],
+      projects: [],
       summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
       scope: "mine",
       status: "open",
+      projectFilter: "",
       busy: false,
       saving: false,
       error: null,
       note: null,
       composerOpen: false,
-      form: { id: null, title: "", description: "", assignee: "", priority: "normal", due_date: "" }
+      form: { id: null, title: "", description: "", assignee: "", project_id: "", priority: "normal", due_date: "" }
     },
     /** Small services (OCR, gateways) and the notes their actions return. */
     services: { rows: [], busy: null, error: null, note: null },
@@ -1389,6 +1435,14 @@
     },
     /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
     groups: { rows: [], catalog: [], form: { id: "", name: "", caps: [] }, note: null },
+    /** Organizations & projects admin management (REQ-017). */
+    projects: {
+      orgs: [],
+      rows: [],
+      orgForm: { id: "", name: "" },
+      form: { id: "", org_id: "", name: "", aliases: "", description: "", status: "active" },
+      note: null
+    },
     /** Feedback reports. */
     feedback: { list: [], open: false, text: "", busy: false, note: null },
     /** Plugin version and the update/rollback actions. */
@@ -1681,6 +1735,8 @@
         rows: [],
         members: [],
         directory: [],
+        projects: [],
+        projectFilter: "",
         summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null }
       });
       await actions.loadAuth();
@@ -1819,6 +1875,134 @@
         store.set("groups", { note: { tone: "bad", text: message(e) } });
       }
     },
+    /** Organizations & projects management (REQ-017). */
+    async loadAdminProjects() {
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "projects", args: { action: "list" } });
+        if (res?.ok) {
+          const orgs = res.orgs ?? [];
+          const currentForm = store.get("projects").form;
+          store.set("projects", {
+            orgs,
+            rows: res.projects ?? [],
+            form: { ...currentForm, org_id: currentForm.org_id || (orgs[0] ? String(orgs[0].id) : "") }
+          });
+        } else {
+          store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+        }
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    setOrgForm(patch) {
+      store.set("projects", { orgForm: { ...store.get("projects").orgForm, ...patch } });
+    },
+    async saveOrg() {
+      const { orgForm } = store.get("projects");
+      store.set("projects", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "projects",
+          args: { action: "org-save", ...orgForm.id ? { id: Number(orgForm.id) } : null, name: orgForm.name }
+        });
+        if (!res?.ok) store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+        else store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [], orgForm: { id: "", name: "" }, note: null });
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async deleteOrg(id) {
+      store.set("projects", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", { op: "projects", args: { action: "org-delete", id } });
+        if (!res?.ok) store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+        else store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    setProjectForm(patch) {
+      store.set("projects", { form: { ...store.get("projects").form, ...patch } });
+    },
+    editProject(project) {
+      store.set("projects", {
+        form: {
+          id: String(project.id),
+          org_id: String(project.org_id ?? ""),
+          name: project.name ?? "",
+          aliases: project.aliases ?? "",
+          description: project.description ?? "",
+          status: project.status ?? "active"
+        },
+        note: null
+      });
+    },
+    async saveProject() {
+      const { form, orgs } = store.get("projects");
+      store.set("projects", { note: null });
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "projects",
+          args: {
+            action: "project-save",
+            ...form.id ? { id: Number(form.id) } : null,
+            org_id: form.org_id ? Number(form.org_id) : orgs[0]?.id ?? void 0,
+            name: form.name,
+            aliases: form.aliases,
+            description: form.description,
+            status: form.status || "active"
+          }
+        });
+        if (!res?.ok) {
+          store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+        } else {
+          store.set("projects", {
+            orgs: res.orgs ?? [],
+            rows: res.projects ?? [],
+            form: { id: "", org_id: orgs[0] ? String(orgs[0].id) : "", name: "", aliases: "", description: "", status: "active" },
+            note: null
+          });
+          void actions.loadProjects();
+        }
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async toggleProjectStatus(project) {
+      store.set("projects", { note: null });
+      try {
+        const action = project.status === "archived" ? "project-activate" : "project-archive";
+        const res = await post("/spark-dash/api/admin", { op: "projects", args: { action, id: project.id } });
+        if (!res?.ok) store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+        else {
+          store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });
+          void actions.loadProjects();
+        }
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async toggleMemberProject(username, projectId) {
+      const row = (store.get("accounts").rows ?? []).find((entry) => entry.username === username);
+      const current = Array.isArray(row?.projects) ? row.projects.map(Number) : [];
+      const pid = Number(projectId);
+      const next = current.includes(pid) ? current.filter((id) => id !== pid) : [...current, pid];
+      try {
+        const res = await post("/spark-dash/api/admin", {
+          op: "projects",
+          args: { action: "assign-member", username, project_ids: next }
+        });
+        if (!res?.ok) {
+          store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
+          return;
+        }
+        store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [] });
+        await actions.loadAccounts();
+        void actions.loadProjects();
+      } catch (e) {
+        store.set("projects", { note: { tone: "bad", text: message(e) } });
+      }
+    },
     async loadFeedback() {
       try {
         const res = await api("/spark-dash/api/feedback/list");
@@ -1932,13 +2116,26 @@
       } catch {
       }
     },
+    async loadProjects() {
+      try {
+        const res = await api("/spark-dash/api/projects");
+        if (res?.ok) store.set("todos", { projects: res.projects ?? [] });
+      } catch {
+      }
+    },
     async loadTodos(override = {}) {
       const current = store.get("todos");
       const scope = override.scope ?? current.scope ?? "mine";
       const status = override.status ?? current.status ?? "open";
-      store.set("todos", { scope, status, busy: true, error: null });
+      const projectFilter = override.projectFilter !== void 0 ? override.projectFilter : current.projectFilter ?? "";
+      store.set("todos", { scope, status, projectFilter, busy: true, error: null });
       try {
-        const res = await post("/spark-dash/api/todos", { action: "list", scope, status });
+        const res = await post("/spark-dash/api/todos", {
+          action: "list",
+          scope,
+          status,
+          ...projectFilter ? { project_id: projectFilter } : null
+        });
         if (res?.ok) {
           store.set("todos", {
             rows: res.todos ?? [],
@@ -1959,7 +2156,10 @@
     openTodoComposer(todo = null) {
       const current = store.get("todos");
       const me = current.summary?.username || store.get("auth").session?.session?.username || "";
-      const defaultAssignee = me && current.members.includes(me) ? me : current.members[0] ?? me;
+      const defaultPid = todo ? todo.project_id != null ? String(todo.project_id) : "" : current.projectFilter && current.projectFilter !== "none" ? String(current.projectFilter) : "";
+      const selectedProj = defaultPid ? (current.projects ?? []).find((p) => String(p.id) === defaultPid) : null;
+      const pool = selectedProj ? (selectedProj.members ?? []).map((m) => m.username) : current.members ?? [];
+      const defaultAssignee = me && pool.includes(me) ? me : pool[0] ?? me;
       if (todo) {
         store.set("todos", {
           composerOpen: true,
@@ -1969,6 +2169,7 @@
             title: todo.title ?? "",
             description: todo.description ?? "",
             assignee: todo.assignee ?? defaultAssignee,
+            project_id: todo.project_id != null ? String(todo.project_id) : "",
             priority: todo.priority ?? "normal",
             due_date: todo.due_date ?? ""
           }
@@ -1977,7 +2178,7 @@
         store.set("todos", {
           composerOpen: true,
           note: null,
-          form: { id: null, title: "", description: "", assignee: defaultAssignee, priority: "normal", due_date: "" }
+          form: { id: null, title: "", description: "", assignee: defaultAssignee, project_id: defaultPid, priority: "normal", due_date: "" }
         });
       }
     },
@@ -1985,18 +2186,29 @@
       store.set("todos", { composerOpen: false, note: null });
     },
     setTodoForm(patch) {
-      store.set("todos", { form: { ...store.get("todos").form, ...patch } });
+      const current = store.get("todos");
+      const next = { ...current.form, ...patch };
+      if (Object.prototype.hasOwnProperty.call(patch, "project_id") && next.project_id) {
+        const proj = (current.projects ?? []).find((p) => String(p.id) === String(next.project_id));
+        const allowed = (proj?.members ?? []).map((m) => m.username);
+        if (allowed.length > 0 && !allowed.includes(next.assignee)) {
+          next.assignee = allowed[0];
+        }
+      }
+      store.set("todos", { form: next });
     },
     async saveTodo() {
       const { form } = store.get("todos");
       store.set("todos", { saving: true, note: null });
       try {
+        const projectField = form.project_id ? Number(form.project_id) : null;
         const payload = form.id ? {
           action: "update",
           id: form.id,
           title: form.title,
           description: form.description,
           assignee: form.assignee,
+          project_id: projectField,
           priority: form.priority,
           due_date: form.due_date
         } : {
@@ -2004,6 +2216,7 @@
           title: form.title,
           description: form.description,
           assignee: form.assignee,
+          ...projectField ? { project_id: projectField } : null,
           priority: form.priority,
           due_date: form.due_date
         };
@@ -2346,6 +2559,143 @@
       noteLine(groups.note, { marginTop: 6 })
     );
   }
+  function ProjectsSection({ t, projects, actions: actions2 }) {
+    const orgForm = projects.orgForm ?? { id: "", name: "" };
+    const form = projects.form ?? { id: "", org_id: "", name: "", aliases: "", description: "", status: "active" };
+    const orgs = projects.orgs ?? [];
+    const rows = projects.rows ?? [];
+    return sectionEl(
+      t("orgsAndProjects"),
+      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("orgsAndProjectsHint")),
+      h(
+        "div",
+        { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 } },
+        orgs.map(
+          (org) => h(
+            "span",
+            { key: org.id, style: { ...S.pill(C.dim), display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px" } },
+            h("span", null, org.name),
+            orgs.length > 1 ? h(
+              "button",
+              {
+                type: "button",
+                style: { border: "none", background: "transparent", color: C.dim, cursor: "pointer", padding: 0, fontSize: 11 },
+                title: t("orgDelete"),
+                onClick: () => void actions2.deleteOrg(org.id)
+              },
+              "\xD7"
+            ) : null
+          )
+        ),
+        h("input", {
+          type: "text",
+          className: "sd-input",
+          placeholder: t("orgName"),
+          value: orgForm.name ?? "",
+          onChange: (event) => actions2.setOrgForm({ name: event.target.value }),
+          style: { ...S.input, width: 160, padding: "3px 8px", fontSize: 12 }
+        }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: S.btn,
+            disabled: !String(orgForm.name ?? "").trim(),
+            onClick: () => void actions2.saveOrg()
+          },
+          orgForm.id ? t("orgSave") : t("orgAdd")
+        )
+      ),
+      rows.length === 0 ? h("div", { style: S.dim }, t("noProjects")) : h(
+        "table",
+        { style: S.table },
+        h(
+          "thead",
+          null,
+          h("tr", null, [t("projectOrg"), t("projectName"), t("projectAliases"), t("groupMembers"), t("status"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+        ),
+        h(
+          "tbody",
+          null,
+          rows.map(
+            (project) => h(
+              "tr",
+              { key: project.id },
+              h("td", { style: S.td }, h("span", { style: S.dim }, project.org_name ?? "\u2014")),
+              h(
+                "td",
+                { style: S.td },
+                h("div", { style: S.mono }, project.name),
+                project.description ? h("div", { style: { ...S.dim, fontSize: 11 } }, project.description) : null
+              ),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, project.aliases || "\u2014")),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (project.members ?? []).map((m) => m.username).join("\u3001") || "\u2014")),
+              h(
+                "td",
+                { style: S.td },
+                h("span", { style: S.pill(project.status === "archived" ? C.dim : C.okc) }, project.status === "archived" ? t("projectArchived") : t("projectActive"))
+              ),
+              h(
+                "td",
+                { style: { ...S.td, whiteSpace: "nowrap" } },
+                h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editProject(project) }, t("siteEdit")),
+                h(
+                  "button",
+                  { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(project) },
+                  project.status === "archived" ? t("projectActivate") : t("projectArchive")
+                )
+              )
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 } },
+        h(
+          "label",
+          { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
+          h("span", { style: S.label }, t("projectOrg")),
+          h(
+            "select",
+            {
+              className: "sd-input",
+              style: S.input,
+              value: form.org_id || (orgs[0] ? String(orgs[0].id) : ""),
+              onChange: (event) => actions2.setProjectForm({ org_id: event.target.value })
+            },
+            orgs.map((org) => h("option", { key: org.id, value: String(org.id) }, org.name))
+          )
+        ),
+        h(Field, { label: t("projectName"), value: form.name, onChange: (value) => actions2.setProjectForm({ name: value }) }),
+        h(Field, { label: t("projectAliases"), value: form.aliases, onChange: (value) => actions2.setProjectForm({ aliases: value }) }),
+        h(Field, { label: t("projectDesc"), value: form.description, onChange: (value) => actions2.setProjectForm({ description: value }) }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn sd-btn-primary",
+            style: { ...S.primary, marginBottom: 10 },
+            disabled: !String(form.name ?? "").trim(),
+            onClick: () => void actions2.saveProject()
+          },
+          form.id ? t("projectSave") : t("projectAdd")
+        ),
+        form.id ? h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: { ...S.btn, marginBottom: 10 },
+            onClick: () => actions2.setProjectForm({ id: "", name: "", aliases: "", description: "", status: "active" })
+          },
+          t("cancel")
+        ) : null
+      ),
+      noteLine(projects.note, { marginTop: 6 })
+    );
+  }
   function MemberAccountBody({ ctx }) {
     const { t, actions: actions2 } = ctx;
     const auth = useSlice("auth");
@@ -2385,7 +2735,9 @@
     const accounts = useSlice("accounts");
     const feedback = useSlice("feedback");
     const groups = useSlice("groups");
+    const projects = useSlice("projects");
     const [noteEdit, setNoteEdit] = useState(null);
+    const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
     const section = sectionEl;
     const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
     return h(
@@ -2427,7 +2779,7 @@
           h(
             "thead",
             null,
-            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("authorizedProjects"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
           ),
           h(
             "tbody",
@@ -2514,6 +2866,28 @@
                     })
                   )
                 ),
+                h(
+                  "td",
+                  { style: S.td },
+                  activeProjects.length === 0 ? h("span", { style: S.dim }, "\u2014") : h(
+                    "div",
+                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+                    activeProjects.map((project) => {
+                      const on = (row.projects ?? []).map(Number).includes(Number(project.id));
+                      return h(
+                        "button",
+                        {
+                          key: project.id,
+                          type: "button",
+                          style: chipStyle(on),
+                          title: project.org_name ? `${project.org_name} \xB7 ${project.name}` : project.name,
+                          onClick: () => void actions2.toggleMemberProject(row.username, project.id)
+                        },
+                        project.name
+                      );
+                    })
+                  )
+                ),
                 h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
                 h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
                 h(
@@ -2540,6 +2914,7 @@
         )
       ),
       h(GroupsSection, { t, groups, actions: actions2 }),
+      h(ProjectsSection, { t, projects, actions: actions2 }),
       h(SessionsSection, { t, accounts, actions: actions2 }),
       section(
         t("feedbackList"),
@@ -2601,6 +2976,7 @@
       void ctx.actions.loadAccounts();
       void ctx.actions.loadFeedback();
       void ctx.actions.loadGroups();
+      void ctx.actions.loadAdminProjects();
     },
     render: (ctx) => h(AccountBody, { ctx })
   };
@@ -3356,16 +3732,33 @@
       ...active ? { borderColor: C.brand, color: C.text, background: C.layer2, fontWeight: 600 } : null
     };
   }
-  function memberOptions(todos) {
+  function visibleProjects(todos, viewer) {
+    const all = todos.projects ?? [];
+    if (!viewer?.member) return all;
+    const me = todos.summary?.username;
+    if (!me) return all;
+    return all.filter((p) => (p.members ?? []).some((m) => m.username === me));
+  }
+  function memberOptions(todos, projectId = "") {
+    if (projectId) {
+      const proj = (todos.projects ?? []).find((p) => String(p.id) === String(projectId));
+      if (proj && Array.isArray(proj.members)) {
+        return proj.members.map((entry) => ({
+          username: entry.username,
+          label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
+        }));
+      }
+    }
     const dir = Array.isArray(todos.directory) && todos.directory.length > 0 ? todos.directory : (todos.members ?? []).map((name) => ({ username: name, note: "" }));
     return dir.map((entry) => ({
       username: entry.username,
       label: entry.note ? `${entry.username}\uFF08${entry.note}\uFF09` : entry.username
     }));
   }
-  function TodoComposer({ t, todos, actions: actions2 }) {
+  function TodoComposer({ t, todos, projects, actions: actions2 }) {
     const form = todos.form;
-    const members = memberOptions(todos);
+    const activeProjects = (projects ?? []).filter((p) => p.status !== "archived");
+    const members = memberOptions(todos, form.project_id);
     const canSubmit = Boolean(String(form.title ?? "").trim()) && Boolean(String(form.assignee ?? "").trim()) && !todos.saving;
     return h(
       Card,
@@ -3381,6 +3774,24 @@
           h(
             "div",
             { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
+            activeProjects.length > 0 ? h(
+              "label",
+              { style: { ...S.field, flex: "1 1 160px", minWidth: 140, marginBottom: 8 } },
+              h("span", { style: S.label }, t("todoProject")),
+              h(
+                "select",
+                {
+                  className: "sd-input",
+                  style: S.input,
+                  value: form.project_id ?? "",
+                  onChange: (event) => actions2.setTodoForm({ project_id: event.target.value })
+                },
+                h("option", { value: "" }, t("todoProjectNone")),
+                activeProjects.map(
+                  (p) => h("option", { key: p.id, value: String(p.id) }, p.org_name ? `${p.name}\uFF08${p.org_name}\uFF09` : p.name)
+                )
+              )
+            ) : null,
             h(
               "label",
               { style: { ...S.field, flex: "1 1 150px", minWidth: 140, marginBottom: 8 } },
@@ -3515,6 +3926,7 @@
               },
               todo.title
             ),
+            todo.project_name ? h("span", { style: S.pill(C.brand), title: todo.org_name ? `${todo.org_name} \xB7 ${todo.project_name}` : todo.project_name }, todo.project_name) : null,
             h("span", { style: S.pill(statusTone(todo.status)) }, statusText(todo.status, t)),
             h("span", { style: S.pill(priorityTone(todo.priority)) }, priorityText(todo.priority, t)),
             todo.overdue ? h("span", { style: S.pill(C.bad) }, t("todoOverdue")) : null
@@ -3627,6 +4039,7 @@
     const [askDeleteId, setAskDeleteId] = useState(null);
     const canViewAll = permits(viewer, "todos.view_all") && !viewer.member;
     const activeScope = todos.scope === "all" && !canViewAll ? "mine" : todos.scope;
+    const projList = visibleProjects(todos, viewer);
     const myOpen = Number(todos.summary?.myOpenCount ?? 0);
     const createdOpen = Number(todos.summary?.createdOpenCount ?? 0);
     const totalOpen = todos.summary?.totalOpenCount;
@@ -3667,6 +4080,19 @@
         h(
           "div",
           { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+          projList.length > 0 ? h(
+            "select",
+            {
+              className: "sd-input",
+              "aria-label": t("todoProject"),
+              value: todos.projectFilter ?? "",
+              onChange: (event) => actions2.setTodoFilter({ projectFilter: event.target.value }),
+              style: { ...S.btn, width: "auto", padding: "4px 8px", fontSize: 12 }
+            },
+            h("option", { value: "" }, t("todoProjectAll")),
+            h("option", { value: "none" }, t("todoProjectNone")),
+            projList.map((p) => h("option", { key: p.id, value: String(p.id) }, p.name))
+          ) : null,
           statuses.map(
             (item) => h(
               "button",
@@ -3694,7 +4120,7 @@
       ),
       todos.note ? h("div", { style: { marginBottom: 8, fontSize: 12, color: todos.note.tone === "ok" ? C.okc : C.bad } }, todos.note.text) : null,
       todos.error ? h("div", { style: { ...S.err, marginBottom: 8 } }, `${t("error")}: ${todos.error}`) : null,
-      todos.composerOpen ? h(TodoComposer, { t, todos, actions: actions2 }) : null,
+      todos.composerOpen ? h(TodoComposer, { t, todos, projects: projList, actions: actions2 }) : null,
       todos.busy && todos.rows.length === 0 ? h("div", { style: S.dim }, t("loading")) : todos.rows.length === 0 ? h("div", { style: { ...S.dim, padding: "18px 4px" } }, t("todoEmpty")) : h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: 8 } },
@@ -3703,7 +4129,7 @@
             key: todo.id,
             todo,
             t,
-            members: memberOptions(todos),
+            members: memberOptions(todos, todo.project_id != null ? String(todo.project_id) : ""),
             saving: Boolean(todos.saving),
             expanded: expandedId === todo.id,
             onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),
@@ -3730,6 +4156,7 @@
       const canViewAll = permits(ctx.viewer, "todos.view_all") && !ctx.viewer.member;
       const currentScope = ctx.store.get("todos").scope;
       void ctx.actions.loadMembers();
+      void ctx.actions.loadProjects();
       void ctx.actions.loadTodos(currentScope === "all" && !canViewAll ? { scope: "mine" } : {});
     },
     render: (ctx) => h(TodosBody, { ctx })

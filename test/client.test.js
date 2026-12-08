@@ -603,10 +603,14 @@ test("every tab renders from store data with clean values", async () => {
   });
   store.set("accounts", {
     rows: [
-      { username: "a", role: "member", status: "pending", groups: ["member"] },
-      { username: "yxc168", role: "admin", status: "active", groups: [], usage: { prompt: 1, completion: 2, requests: 3 } },
+      { username: "a", role: "member", status: "pending", groups: ["member"], projects: [] },
+      { username: "yxc168", role: "admin", status: "active", groups: [], projects: [1], usage: { prompt: 1, completion: 2, requests: 3 } },
     ],
     sessions: [{ account: "a", deviceId: "d", expiresAt: 1, lastSeen: 1 }],
+  });
+  store.set("projects", {
+    orgs: [{ id: 1, name: "仓际云仓" }],
+    rows: [{ id: 1, org_id: 1, org_name: "仓际云仓", name: "三只松鼠合肥", aliases: "合肥仓", description: "", status: "active", members: [{ username: "yxc168", note: "" }] }],
   });
   store.set("groups", {
     rows: [
@@ -621,7 +625,7 @@ test("every tab renders from store data with clean values", async () => {
   store.set("bench", { run: { model: "m", baseURL: "u", targetContextTokens: 131072, prefill: { tokensPerSecond: 100, promptTokens: 131072, ttftMs: 1000 }, decode: { tokensPerSecond: 10 } } });
   // REQ-005: the card list comes from the gateway, not from the client source.
   store.set("sites", { rows: [{ key: "hf", name: "三只松鼠 · 合肥", url: "https://songshu-hf.cangjiyuncang.cn" }] });
-  // REQ-015: team todos.
+  // REQ-015 & REQ-017: team todos with project badge & filter.
   store.set("todos", {
     rows: [
       {
@@ -633,6 +637,9 @@ test("every tab renders from store data with clean values", async () => {
         priority: "high",
         status: "open",
         due_date: "2026-12-01",
+        project_id: 1,
+        project_name: "三只松鼠合肥",
+        org_name: "仓际云仓",
         created_at: 1700000000,
         updated_at: 1700000000,
         completed_at: null,
@@ -644,6 +651,9 @@ test("every tab renders from store data with clean values", async () => {
       },
     ],
     members: ["yxc168", "a"],
+    projects: [
+      { id: 1, org_id: 1, org_name: "仓际云仓", name: "三只松鼠合肥", aliases: "合肥仓", status: "active", members: [{ username: "yxc168", note: "" }] },
+    ],
     summary: { myOpenCount: 1, myOverdueCount: 1, createdOpenCount: 1, totalOpenCount: 1, canViewAll: true, username: "yxc168" },
   });
 
@@ -656,6 +666,7 @@ test("every tab renders from store data with clean values", async () => {
   }
   assert.ok(texts.overview.includes("qwen3.8-flash-next"), "the overview shows the served model");
   assert.ok(texts.todos.includes("核对三只松鼠账单"), "the todos tab lists the task");
+  assert.ok(texts.todos.includes("三只松鼠合肥"), "the todos tab shows the project badge & filter");
   assert.ok(texts.todos.includes("todoAiHint"), "the todos tab shows the AI natural-language hint");
   assert.ok(texts.todos.includes("todoScopeAll"), "admin sees team-all scope");
   assert.ok(texts.todos.includes("todoOverdue"), "overdue task is flagged");
@@ -672,6 +683,7 @@ test("every tab renders from store data with clean values", async () => {
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
   assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
   assert.ok(texts.accounts.includes("accountNote"), "the admin account table includes role/alias note column");
+  assert.ok(texts.accounts.includes("orgsAndProjects") && texts.accounts.includes("authorizedProjects"), "the admin account tab renders orgs/projects management & authorization chips");
   // REQ-003: the owner defines groups and toggles memberships from the row.
   assert.ok(texts.accounts.includes("运维"), "the groups section lists a group");
   assert.ok(texts.accounts.includes("capCardSites"), "a group shows its capability chips");

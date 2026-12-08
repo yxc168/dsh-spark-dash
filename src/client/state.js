@@ -34,20 +34,22 @@ export const initialState = {
   },
   /** Company site cards: one list on the gateway, editable by the owner (REQ-005). */
   sites: { rows: [], busy: false, error: null, form: { key: '', name: '', url: '' }, note: null },
-  /** Team todos (REQ-015): single-assignee tasks backed by gateway SQLite. */
+  /** Team todos (REQ-015, REQ-017): single-assignee tasks backed by gateway SQLite. */
   todos: {
     rows: [],
     members: [],
     directory: [],
+    projects: [],
     summary: { myOpenCount: 0, myOverdueCount: 0, createdOpenCount: 0, totalOpenCount: null, canViewAll: false, username: null },
     scope: 'mine',
     status: 'open',
+    projectFilter: '',
     busy: false,
     saving: false,
     error: null,
     note: null,
     composerOpen: false,
-    form: { id: null, title: '', description: '', assignee: '', priority: 'normal', due_date: '' },
+    form: { id: null, title: '', description: '', assignee: '', project_id: '', priority: 'normal', due_date: '' },
   },
   /** Small services (OCR, gateways) and the notes their actions return. */
   services: { rows: [], busy: null, error: null, note: null },
@@ -72,6 +74,14 @@ export const initialState = {
   },
   /** Capability groups: the vocabulary, the definitions, and the edit form (REQ-003). */
   groups: { rows: [], catalog: [], form: { id: '', name: '', caps: [] }, note: null },
+  /** Organizations & projects admin management (REQ-017). */
+  projects: {
+    orgs: [],
+    rows: [],
+    orgForm: { id: '', name: '' },
+    form: { id: '', org_id: '', name: '', aliases: '', description: '', status: 'active' },
+    note: null,
+  },
   /** Feedback reports. */
   feedback: { list: [], open: false, text: '', busy: false, note: null },
   /** Plugin version and the update/rollback actions. */

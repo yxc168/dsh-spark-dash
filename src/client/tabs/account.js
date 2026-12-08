@@ -200,6 +200,152 @@ function GroupsSection({ t, groups, actions }) {
   );
 }
 
+/** Organizations & projects management (REQ-017): admin maintains orgs, projects, aliases and member access. */
+function ProjectsSection({ t, projects, actions }) {
+  const orgForm = projects.orgForm ?? { id: '', name: '' };
+  const form = projects.form ?? { id: '', org_id: '', name: '', aliases: '', description: '', status: 'active' };
+  const orgs = projects.orgs ?? [];
+  const rows = projects.rows ?? [];
+
+  return sectionEl(
+    t('orgsAndProjects'),
+    h('div', { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t('orgsAndProjectsHint')),
+    h(
+      'div',
+      { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 } },
+      orgs.map((org) =>
+        h(
+          'span',
+          { key: org.id, style: { ...S.pill(C.dim), display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 8px' } },
+          h('span', null, org.name),
+          orgs.length > 1
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  style: { border: 'none', background: 'transparent', color: C.dim, cursor: 'pointer', padding: 0, fontSize: 11 },
+                  title: t('orgDelete'),
+                  onClick: () => void actions.deleteOrg(org.id),
+                },
+                '×'
+              )
+            : null
+        )
+      ),
+      h('input', {
+        type: 'text',
+        className: 'sd-input',
+        placeholder: t('orgName'),
+        value: orgForm.name ?? '',
+        onChange: (event) => actions.setOrgForm({ name: event.target.value }),
+        style: { ...S.input, width: 160, padding: '3px 8px', fontSize: 12 },
+      }),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: 'sd-btn',
+          style: S.btn,
+          disabled: !String(orgForm.name ?? '').trim(),
+          onClick: () => void actions.saveOrg(),
+        },
+        orgForm.id ? t('orgSave') : t('orgAdd')
+      )
+    ),
+    rows.length === 0
+      ? h('div', { style: S.dim }, t('noProjects'))
+      : h(
+          'table',
+          { style: S.table },
+          h(
+            'thead',
+            null,
+            h('tr', null, [t('projectOrg'), t('projectName'), t('projectAliases'), t('groupMembers'), t('status'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
+          ),
+          h(
+            'tbody',
+            null,
+            rows.map((project) =>
+              h(
+                'tr',
+                { key: project.id },
+                h('td', { style: S.td }, h('span', { style: S.dim }, project.org_name ?? '—')),
+                h(
+                  'td',
+                  { style: S.td },
+                  h('div', { style: S.mono }, project.name),
+                  project.description ? h('div', { style: { ...S.dim, fontSize: 11 } }, project.description) : null
+                ),
+                h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, project.aliases || '—')),
+                h('td', { style: S.td }, h('span', { style: { ...S.dim, fontSize: 11 } }, (project.members ?? []).map((m) => m.username).join('、') || '—')),
+                h(
+                  'td',
+                  { style: S.td },
+                  h('span', { style: S.pill(project.status === 'archived' ? C.dim : C.okc) }, project.status === 'archived' ? t('projectArchived') : t('projectActive'))
+                ),
+                h(
+                  'td',
+                  { style: { ...S.td, whiteSpace: 'nowrap' } },
+                  h('button', { type: 'button', className: 'sd-btn', style: { ...S.btn, marginRight: 6 }, onClick: () => actions.editProject(project) }, t('siteEdit')),
+                  h(
+                    'button',
+                    { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.toggleProjectStatus(project) },
+                    project.status === 'archived' ? t('projectActivate') : t('projectArchive')
+                  )
+                )
+              )
+            )
+          )
+        ),
+    h(
+      'div',
+      { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 } },
+      h(
+        'label',
+        { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
+        h('span', { style: S.label }, t('projectOrg')),
+        h(
+          'select',
+          {
+            className: 'sd-input',
+            style: S.input,
+            value: form.org_id || (orgs[0] ? String(orgs[0].id) : ''),
+            onChange: (event) => actions.setProjectForm({ org_id: event.target.value }),
+          },
+          orgs.map((org) => h('option', { key: org.id, value: String(org.id) }, org.name))
+        )
+      ),
+      h(Field, { label: t('projectName'), value: form.name, onChange: (value) => actions.setProjectForm({ name: value }) }),
+      h(Field, { label: t('projectAliases'), value: form.aliases, onChange: (value) => actions.setProjectForm({ aliases: value }) }),
+      h(Field, { label: t('projectDesc'), value: form.description, onChange: (value) => actions.setProjectForm({ description: value }) }),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: 'sd-btn sd-btn-primary',
+          style: { ...S.primary, marginBottom: 10 },
+          disabled: !String(form.name ?? '').trim(),
+          onClick: () => void actions.saveProject(),
+        },
+        form.id ? t('projectSave') : t('projectAdd')
+      ),
+      form.id
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'sd-btn',
+              style: { ...S.btn, marginBottom: 10 },
+              onClick: () => actions.setProjectForm({ id: '', name: '', aliases: '', description: '', status: 'active' }),
+            },
+            t('cancel')
+          )
+        : null
+    ),
+    noteLine(projects.note, { marginTop: 6 })
+  );
+}
+
 function MemberAccountBody({ ctx }) {
   const { t, actions } = ctx;
   const auth = useSlice('auth');
@@ -243,7 +389,9 @@ function AdminAccountBody({ ctx }) {
   const accounts = useSlice('accounts');
   const feedback = useSlice('feedback');
   const groups = useSlice('groups');
+  const projects = useSlice('projects');
   const [noteEdit, setNoteEdit] = useState(null);
+  const activeProjects = (projects.rows ?? []).filter((p) => p.status !== 'archived');
   const section = sectionEl;
   const pending = (accounts.rows ?? []).filter((row) => row.status === 'pending');
 
@@ -290,7 +438,7 @@ function AdminAccountBody({ ctx }) {
         h(
           'thead',
           null,
-          h('tr', null, [t('username'), t('accountNote'), t('role'), t('groups'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
+          h('tr', null, [t('username'), t('accountNote'), t('role'), t('groups'), t('authorizedProjects'), t('status'), t('tokensMine'), ''].map((label) => h('th', { key: label, style: S.th }, label)))
         ),
         h(
           'tbody',
@@ -383,6 +531,30 @@ function AdminAccountBody({ ctx }) {
                         })
                       )
                 ),
+                h(
+                  'td',
+                  { style: S.td },
+                  activeProjects.length === 0
+                    ? h('span', { style: S.dim }, '—')
+                    : h(
+                        'div',
+                        { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                        activeProjects.map((project) => {
+                          const on = (row.projects ?? []).map(Number).includes(Number(project.id));
+                          return h(
+                            'button',
+                            {
+                              key: project.id,
+                              type: 'button',
+                              style: chipStyle(on),
+                              title: project.org_name ? `${project.org_name} · ${project.name}` : project.name,
+                              onClick: () => void actions.toggleMemberProject(row.username, project.id),
+                            },
+                            project.name
+                          );
+                        })
+                      )
+                ),
                 h('td', { style: S.td }, h('span', { style: { ...S.dim, color: row.status === 'active' ? C.okc : C.bad } }, row.status)),
                 h('td', { style: S.td }, h('span', { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} · ${row.usage?.requests ?? 0}`)),
                 h(
@@ -413,6 +585,7 @@ function AdminAccountBody({ ctx }) {
       )
     ),
     h(GroupsSection, { t, groups, actions }),
+    h(ProjectsSection, { t, projects, actions }),
     h(SessionsSection, { t, accounts, actions }),
     section(
       t('feedbackList'),
@@ -482,6 +655,7 @@ export const ACCOUNT = {
     void ctx.actions.loadAccounts();
     void ctx.actions.loadFeedback();
     void ctx.actions.loadGroups();
+    void ctx.actions.loadAdminProjects();
   },
   render: (ctx) => h(AccountBody, { ctx }),
 };

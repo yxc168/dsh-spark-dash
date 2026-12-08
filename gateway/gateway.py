@@ -582,6 +582,7 @@ OP_CAPS = {
     "dashboard": "view.overview.metrics",
     "sites": "card.sites",
     "members": "tab.todos",
+    "projects": "tab.todos",
     "todos": "tab.todos",
 }
 
@@ -742,6 +743,7 @@ def user_public(name: str, row: dict) -> dict:
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
         "groups": groups_of(name),
+        "projects": sorted(user_project_ids(name)),
         "capabilities": capabilities_for(name, row),
     }
 
@@ -916,13 +918,49 @@ def usage_public(row: dict | None) -> dict:
     }
 
 
-# ── team todos (REQ-015) ───────────────────────────────────────────────────
+# ── team todos & org/project isolation (REQ-015, REQ-017) ──────────────────
 def _todos_conn() -> sqlite3.Connection:
     STATE.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(TODOS_DB), timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS orgs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            aliases TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY(org_id) REFERENCES orgs(id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_members (
+            project_id INTEGER NOT NULL,
+            username TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'member',
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (project_id, username),
+            FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+        )
+        """
+    )
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS todos (
@@ -934,15 +972,389 @@ def _todos_conn() -> sqlite3.Connection:
             priority TEXT NOT NULL DEFAULT 'normal',
             status TEXT NOT NULL DEFAULT 'open',
             due_date TEXT,
+            project_id INTEGER,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             completed_at INTEGER
         )
         """
     )
+    # Idempotent migration for pre-REQ-017 todos.db without project_id
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(todos)").fetchall()}
+    if "project_id" not in cols:
+        conn.execute("ALTER TABLE todos ADD COLUMN project_id INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_assignee_status ON todos(assignee, status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_creator ON todos(creator)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_todos_project ON todos(project_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(username)")
+    # Seed default org once when empty
+    if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
+        conn.execute("INSERT INTO orgs (name, created_at) VALUES (?, ?)", ("默认组织", int(time.time())))
+        conn.commit()
     return conn
+
+
+def is_admin_user(user: dict | None) -> bool:
+    return (user or {}).get("role") == "admin"
+
+
+def user_project_ids(username: str) -> set[int]:
+    if not username:
+        return set()
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            rows = conn.execute("SELECT project_id FROM project_members WHERE username = ?", (username,)).fetchall()
+            return {int(r["project_id"]) for r in rows}
+        finally:
+            conn.close()
+
+
+def _has_any_projects(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] > 0
+
+
+def _project_members_map(conn: sqlite3.Connection) -> dict[int, list[dict]]:
+    users = load_users()
+    out: dict[int, list[dict]] = {}
+    for row in conn.execute("SELECT project_id, username, role FROM project_members ORDER BY username").fetchall():
+        uname = row["username"]
+        u = users.get(uname)
+        if not isinstance(u, dict) or u.get("status") != "active":
+            continue
+        out.setdefault(int(row["project_id"]), []).append(
+            {"username": uname, "note": str(u.get("note") or ""), "role": row["role"] or "member"}
+        )
+    return out
+
+
+def visible_projects_for(actor: str, user: dict | None) -> list[dict]:
+    """Admin sees all projects; regular members see only projects they belong to."""
+    admin = is_admin_user(user)
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            members_map = _project_members_map(conn)
+            if admin:
+                rows = conn.execute(
+                    """
+                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                    FROM projects p
+                    JOIN orgs o ON o.id = p.org_id
+                    ORDER BY o.id ASC, p.status ASC, p.id ASC
+                    """
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                    FROM projects p
+                    JOIN orgs o ON o.id = p.org_id
+                    JOIN project_members pm ON pm.project_id = p.id
+                    WHERE pm.username = ?
+                    ORDER BY o.id ASC, p.status ASC, p.id ASC
+                    """,
+                    (actor,),
+                ).fetchall()
+            result = []
+            for r in rows:
+                pid = int(r["id"])
+                result.append(
+                    {
+                        "id": pid,
+                        "org_id": int(r["org_id"]),
+                        "org_name": r["org_name"],
+                        "name": r["name"],
+                        "aliases": r["aliases"] or "",
+                        "description": r["description"] or "",
+                        "status": r["status"] or "active",
+                        "created_at": int(r["created_at"]),
+                        "members": members_map.get(pid, []),
+                    }
+                )
+            return result
+        finally:
+            conn.close()
+
+
+def visible_member_usernames(actor: str | None, user: dict | None) -> list[str]:
+    """Admins (or actor=None legacy callers) see all active accounts.
+    Regular members see only active accounts who share at least one authorized
+    project with them, plus themselves (strict cross-org isolation)."""
+    all_active = active_members()
+    if actor is None or is_admin_user(user):
+        return all_active
+    active_set = set(all_active)
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT pm2.username
+                FROM project_members pm1
+                JOIN project_members pm2 ON pm1.project_id = pm2.project_id
+                WHERE pm1.username = ?
+                """,
+                (actor,),
+            ).fetchall()
+            peers = {r["username"] for r in rows if r["username"] in active_set}
+            if actor in active_set:
+                peers.add(actor)
+            return sorted(peers)
+        finally:
+            conn.close()
+
+
+def _project_lookup_map(conn: sqlite3.Connection) -> dict[int, tuple[str, str]]:
+    rows = conn.execute(
+        "SELECT p.id, p.name, o.name AS org_name FROM projects p JOIN orgs o ON o.id = p.org_id"
+    ).fetchall()
+    return {int(r["id"]): (r["name"], r["org_name"]) for r in rows}
+
+
+def _split_aliases(raw: str) -> list[str]:
+    return [part.strip().lower() for part in re.split(r"[,，/、|;\n]+", str(raw or "")) if part.strip()]
+
+
+def _resolve_project_ref(conn: sqlite3.Connection, raw, actor: str, user: dict | None, *, require_active: bool = False):
+    """Resolve a project id, name, or alias into (project_row_or_sentinel, status_code, error)."""
+    if raw is None:
+        return None, None, None
+    if isinstance(raw, bool):
+        return None, 400, "invalid project reference"
+    text = str(raw).strip()
+    if not text:
+        return None, None, None
+    if text.lower() in ("none", "unassigned", "null", "未归类"):
+        return "NONE", None, None
+
+    admin = is_admin_user(user)
+    allowed_pids = None if admin else {
+        int(r["project_id"])
+        for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+    }
+
+    rows = conn.execute(
+        """
+        SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status
+        FROM projects p
+        JOIN orgs o ON o.id = p.org_id
+        ORDER BY p.id ASC
+        """
+    ).fetchall()
+
+    matched = None
+    if re.fullmatch(r"\d+", text):
+        wanted_id = int(text)
+        matched = next((r for r in rows if int(r["id"]) == wanted_id), None)
+    else:
+        needle = text.lower()
+        # Prefer exact match on name or alias within visible projects first, then globally
+        # so an unauthorized exact match returns 403 while ambiguous names resolve cleanly.
+        vis_rows = rows if admin else [r for r in rows if int(r["id"]) in allowed_pids]
+        for pool in (vis_rows, rows):
+            matched = next((r for r in pool if str(r["name"]).strip().lower() == needle), None)
+            if matched:
+                break
+            matched = next((r for r in pool if needle in _split_aliases(r["aliases"])), None)
+            if matched:
+                break
+        if not matched:
+            partials = [
+                r for r in vis_rows
+                if needle in str(r["name"]).lower() or any(needle in a for a in _split_aliases(r["aliases"]))
+            ]
+            if len(partials) == 1:
+                matched = partials[0]
+            elif len(partials) > 1:
+                names = "、".join(r["name"] for r in partials[:5])
+                return None, 400, f"project '{text}' is ambiguous (matches: {names})"
+
+    if not matched:
+        return None, 400, f"project '{text}' not found"
+    pid = int(matched["id"])
+    if not admin and pid not in allowed_pids:
+        return None, 403, "not authorized for this project"
+    if require_active and matched["status"] != "active":
+        return None, 400, f"project '{matched['name']}' is archived"
+    return dict(matched), None, None
+
+
+def projects_admin_public() -> dict:
+    with TODOS_LOCK:
+        conn = _todos_conn()
+        try:
+            orgs = [
+                {"id": int(r["id"]), "name": r["name"], "created_at": int(r["created_at"])}
+                for r in conn.execute("SELECT id, name, created_at FROM orgs ORDER BY id ASC").fetchall()
+            ]
+            members_map = _project_members_map(conn)
+            projects = []
+            for r in conn.execute(
+                """
+                SELECT p.id, p.org_id, o.name AS org_name, p.name, p.aliases, p.description, p.status, p.created_at
+                FROM projects p
+                JOIN orgs o ON o.id = p.org_id
+                ORDER BY o.id ASC, p.status ASC, p.id ASC
+                """
+            ).fetchall():
+                pid = int(r["id"])
+                projects.append(
+                    {
+                        "id": pid,
+                        "org_id": int(r["org_id"]),
+                        "org_name": r["org_name"],
+                        "name": r["name"],
+                        "aliases": r["aliases"] or "",
+                        "description": r["description"] or "",
+                        "status": r["status"] or "active",
+                        "created_at": int(r["created_at"]),
+                        "members": members_map.get(pid, []),
+                    }
+                )
+            memberships: dict[str, list[int]] = {}
+            for row in conn.execute("SELECT username, project_id FROM project_members ORDER BY project_id ASC").fetchall():
+                memberships.setdefault(row["username"], []).append(int(row["project_id"]))
+            return {"ok": True, "orgs": orgs, "projects": projects, "memberships": memberships}
+        finally:
+            conn.close()
+
+
+def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
+    action = str(body.get("action") or "list").strip()
+    if action == "list":
+        return 200, projects_admin_public()
+
+    if action == "org-save":
+        name = str(body.get("name") or "").strip()[:60]
+        if not name:
+            return 400, {"ok": False, "error": "organization name is required"}
+        org_id = body.get("id")
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                if org_id:
+                    oid = int(org_id)
+                    if not conn.execute("SELECT 1 FROM orgs WHERE id = ?", (oid,)).fetchone():
+                        return 404, {"ok": False, "error": "organization not found"}
+                    conn.execute("UPDATE orgs SET name = ? WHERE id = ?", (name, oid))
+                else:
+                    cur = conn.execute("INSERT INTO orgs (name, created_at) VALUES (?, ?)", (name, now))
+                    oid = int(cur.lastrowid)
+                conn.commit()
+            except sqlite3.IntegrityError:
+                return 400, {"ok": False, "error": f"organization '{name}' already exists"}
+            finally:
+                conn.close()
+        audit({"kind": "admin", "op": "org-save", "orgId": oid, "name": name, "result": "ok"})
+        return 200, {"id": oid, **projects_admin_public()}
+
+    if action == "org-delete":
+        try:
+            oid = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid org id is required"}
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] <= 1:
+                    return 400, {"ok": False, "error": "cannot delete the last organization"}
+                if conn.execute("SELECT COUNT(*) FROM projects WHERE org_id = ?", (oid,)).fetchone()[0] > 0:
+                    return 400, {"ok": False, "error": "organization still has projects"}
+                conn.execute("DELETE FROM orgs WHERE id = ?", (oid,))
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "admin", "op": "org-delete", "orgId": oid, "result": "ok"})
+        return 200, projects_admin_public()
+
+    if action == "project-save":
+        name = str(body.get("name") or "").strip()[:60]
+        if not name:
+            return 400, {"ok": False, "error": "project name is required"}
+        aliases = str(body.get("aliases") or "").strip()[:160]
+        description = str(body.get("description") or "").strip()[:500]
+        status = str(body.get("status") or "active").strip()
+        if status not in ("active", "archived"):
+            return 400, {"ok": False, "error": "status must be active or archived"}
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                raw_org = body.get("org_id")
+                if raw_org is None or str(raw_org).strip() == "":
+                    row_org = conn.execute("SELECT id FROM orgs ORDER BY id ASC LIMIT 1").fetchone()
+                    oid = int(row_org["id"])
+                else:
+                    oid = int(raw_org)
+                    if not conn.execute("SELECT 1 FROM orgs WHERE id = ?", (oid,)).fetchone():
+                        return 400, {"ok": False, "error": "unknown organization"}
+                raw_pid = body.get("id")
+                if raw_pid:
+                    pid = int(raw_pid)
+                    if not conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
+                        return 404, {"ok": False, "error": "project not found"}
+                    conn.execute(
+                        "UPDATE projects SET org_id = ?, name = ?, aliases = ?, description = ?, status = ? WHERE id = ?",
+                        (oid, name, aliases, description, status, pid),
+                    )
+                else:
+                    cur = conn.execute(
+                        "INSERT INTO projects (org_id, name, aliases, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        (oid, name, aliases, description, status, now),
+                    )
+                    pid = int(cur.lastrowid)
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "admin", "op": "project-save", "projectId": pid, "orgId": oid, "name": name, "status": status, "result": "ok"})
+        return 200, {"id": pid, **projects_admin_public()}
+
+    if action in ("project-archive", "project-activate"):
+        try:
+            pid = int(body.get("id"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "valid project id is required"}
+        new_status = "archived" if action == "project-archive" else "active"
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                if not conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
+                    return 404, {"ok": False, "error": "project not found"}
+                conn.execute("UPDATE projects SET status = ? WHERE id = ?", (new_status, pid))
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "admin", "op": action, "projectId": pid, "result": "ok"})
+        return 200, projects_admin_public()
+
+    if action == "assign-member":
+        username = str(body.get("username") or "").strip()
+        if username not in load_users():
+            return 404, {"ok": False, "error": "unknown account"}
+        raw_ids = body.get("project_ids")
+        if not isinstance(raw_ids, list):
+            return 400, {"ok": False, "error": "project_ids must be a list"}
+        now = int(time.time())
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                valid_pids = {int(r["id"]) for r in conn.execute("SELECT id FROM projects").fetchall()}
+                clean_ids = sorted({int(x) for x in raw_ids if str(x).isdigit() and int(x) in valid_pids})
+                conn.execute("DELETE FROM project_members WHERE username = ?", (username,))
+                for pid in clean_ids:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO project_members (project_id, username, role, created_at) VALUES (?, ?, 'member', ?)",
+                        (pid, username, now),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+        audit({"kind": "admin", "op": "project-assign", "account": username, "projectIds": clean_ids, "result": "ok"})
+        return 200, {"username": username, "project_ids": clean_ids, **projects_admin_public()}
+
+    return 400, {"ok": False, "error": f"unknown projects admin action {action}"}
 
 
 WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
@@ -969,22 +1381,32 @@ def active_members() -> list[str]:
     return sorted(name for name, row in users.items() if isinstance(row, dict) and row.get("status") == "active")
 
 
-def active_member_directory() -> list[dict]:
-    """Approved, active accounts with optional role/alias note (REQ-016).
-    Never exposes password salts, hashes, tokens or devices."""
+def active_member_directory(actor: str | None = None, user: dict | None = None) -> list[dict]:
+    """Approved, active accounts visible to `actor` with optional role/alias note.
+    Regular members only see peers sharing at least one authorized project (+ self);
+    admins (or actor=None) see all active accounts. Never exposes secrets."""
     users = load_users()
+    allowed = visible_member_usernames(actor, user)
     return [
-        {"username": name, "note": str(row.get("note") or "")}
-        for name, row in sorted(users.items())
-        if isinstance(row, dict) and row.get("status") == "active"
+        {"username": name, "note": str((users.get(name) or {}).get("note") or "")}
+        for name in allowed
     ]
 
 
-def op_members() -> dict:
+def op_members(actor: str | None = None, user: dict | None = None) -> dict:
+    directory = active_member_directory(actor, user)
     return {
         "ok": True,
-        "members": active_members(),
-        "directory": active_member_directory(),
+        "members": [entry["username"] for entry in directory],
+        "directory": directory,
+        **today_info(),
+    }
+
+
+def op_projects(actor: str, user: dict | None) -> dict:
+    return {
+        "ok": True,
+        "projects": visible_projects_for(actor, user),
         **today_info(),
     }
 
@@ -1016,12 +1438,15 @@ def _todo_sort_key(row: dict, today: str):
     return (0, 0 if overdue else 1, f"{has_due}:{due_key}", rank, -int(row.get("created_at") or 0), -int(row["id"]))
 
 
-def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today: str) -> dict:
+def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today: str, project_map: dict[int, tuple[str, str]] | None = None, is_admin: bool = False, allowed_pids: set[int] | None = None) -> dict:
     item = dict(row)
     due = item.get("due_date") or None
     done = item["status"] == "done"
+    pid = int(item["project_id"]) if item.get("project_id") is not None else None
+    pname, oname = (project_map or {}).get(pid, (None, None)) if pid is not None else (None, None)
     is_creator = item["creator"] == actor
     is_assignee = item["assignee"] == actor
+    is_manager = is_admin or (can_view_all and (pid is None or (allowed_pids is not None and pid in allowed_pids)))
     return {
         "id": int(item["id"]),
         "title": item["title"],
@@ -1031,19 +1456,23 @@ def _todo_public(row: sqlite3.Row | dict, actor: str, can_view_all: bool, today:
         "priority": item["priority"],
         "status": item["status"],
         "due_date": due,
+        "project_id": pid,
+        "project_name": pname,
+        "org_name": oname,
         "created_at": int(item["created_at"]),
         "updated_at": int(item["updated_at"]),
         "completed_at": int(item["completed_at"]) if item.get("completed_at") is not None else None,
         "overdue": (not done) and bool(due) and due < today,
-        "canStatus": bool(is_creator or is_assignee or can_view_all),
-        "canReassign": bool(is_creator or is_assignee or can_view_all),
-        "canEdit": bool(is_creator or can_view_all),
-        "canDelete": bool(is_creator or can_view_all),
+        "canStatus": bool(is_creator or is_assignee or is_manager),
+        "canReassign": bool(is_creator or is_assignee or is_manager),
+        "canEdit": bool(is_creator or is_manager),
+        "canDelete": bool(is_creator or is_manager),
     }
 
 
 def todo_summary(actor: str, user: dict | None) -> dict:
     can_view_all = has_capability(actor, user, "todos.view_all")
+    admin = is_admin_user(user)
     today = day_stamp()
     with TODOS_LOCK:
         conn = _todos_conn()
@@ -1060,11 +1489,23 @@ def todo_summary(actor: str, user: dict | None) -> dict:
                 "SELECT COUNT(*) FROM todos WHERE creator = ? AND status != 'done'",
                 (actor,),
             ).fetchone()[0]
-            total_open = (
-                conn.execute("SELECT COUNT(*) FROM todos WHERE status != 'done'").fetchone()[0]
-                if can_view_all
-                else None
-            )
+            if not can_view_all:
+                total_open = None
+            elif admin or not _has_any_projects(conn):
+                total_open = conn.execute("SELECT COUNT(*) FROM todos WHERE status != 'done'").fetchone()[0]
+            else:
+                pids = [int(r["project_id"]) for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()]
+                if pids:
+                    placeholders = ",".join("?" for _ in pids)
+                    total_open = conn.execute(
+                        f"SELECT COUNT(*) FROM todos WHERE status != 'done' AND (project_id IN ({placeholders}) OR (project_id IS NULL AND (creator = ? OR assignee = ?)))",
+                        [*pids, actor, actor],
+                    ).fetchone()[0]
+                else:
+                    total_open = conn.execute(
+                        "SELECT COUNT(*) FROM todos WHERE status != 'done' AND project_id IS NULL AND (creator = ? OR assignee = ?)",
+                        (actor, actor),
+                    ).fetchone()[0]
         finally:
             conn.close()
     return {
@@ -1078,13 +1519,47 @@ def todo_summary(actor: str, user: dict | None) -> dict:
     }
 
 
+def _check_project_assignment(conn: sqlite3.Connection, actor: str, user: dict | None, project_row: dict | None, assignee: str) -> tuple[int | None, str | None]:
+    """Enforce project membership isolation on create/update/reassign (REQ-017)."""
+    admin = is_admin_user(user)
+    if project_row is not None:
+        pid = int(project_row["id"])
+        members = {
+            r["username"]
+            for r in conn.execute("SELECT username FROM project_members WHERE project_id = ?", (pid,)).fetchall()
+        }
+        if not admin and actor not in members:
+            return 403, f"you are not a member of project '{project_row['name']}'"
+        if assignee not in members:
+            return 400, f"assignee '{assignee}' is not authorized for project '{project_row['name']}'"
+        return None, None
+    # Unassigned (project_id=None): when projects exist in the system, regular
+    # members may only assign to peers visible in shared projects (or themselves).
+    if not admin and _has_any_projects(conn):
+        rows = conn.execute(
+            """
+            SELECT DISTINCT pm2.username
+            FROM project_members pm1
+            JOIN project_members pm2 ON pm1.project_id = pm2.project_id
+            WHERE pm1.username = ?
+            """,
+            (actor,),
+        ).fetchall()
+        peers = {r["username"] for r in rows}
+        peers.add(actor)
+        if assignee not in peers:
+            return 403, f"assignee '{assignee}' is outside your authorized projects"
+    return None, None
+
+
 def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
-    """Handle /v1/op/todos with strict server-side permission and audit checks."""
+    """Handle /v1/op/todos with strict server-side permission, project isolation and audit checks."""
     if not has_capability(actor, user, "tab.todos"):
         audit({"kind": "todo", "op": str(body.get("action") or "list"), "account": actor, "result": "denied", "need": "tab.todos"})
         return 403, {"ok": False, "error": "this account has no tab.todos"}
 
     action = str(body.get("action") or "list").strip()
+    admin = is_admin_user(user)
     can_view_all = has_capability(actor, user, "todos.view_all")
     today = day_stamp()
 
@@ -1102,27 +1577,55 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         if status_filter not in ("open", "done", "all"):
             return 400, {"ok": False, "error": "status must be open, done or all"}
 
-        clauses = []
-        params = []
-        if scope == "mine":
-            clauses.append("assignee = ?")
-            params.append(actor)
-        elif scope == "created":
-            clauses.append("creator = ?")
-            params.append(actor)
-        if status_filter == "open":
-            clauses.append("status != 'done'")
-        elif status_filter == "done":
-            clauses.append("status = 'done'")
-        assignee_filter = str(body.get("assignee") or "").strip()
-        if assignee_filter:
-            clauses.append("assignee = ?")
-            params.append(assignee_filter)
-        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        raw_proj = body.get("project_id") if body.get("project_id") not in (None, "") else body.get("project")
         with TODOS_LOCK:
             conn = _todos_conn()
             try:
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                proj_ref, p_code, p_err = _resolve_project_ref(conn, raw_proj, actor, user, require_active=False)
+                if p_err:
+                    if p_code == 403:
+                        audit({"kind": "todo", "op": "list", "account": actor, "project": str(raw_proj), "result": "denied"})
+                    return p_code or 400, {"ok": False, "error": p_err}
+
+                clauses = []
+                params = []
+                if scope == "mine":
+                    clauses.append("assignee = ?")
+                    params.append(actor)
+                elif scope == "created":
+                    clauses.append("creator = ?")
+                    params.append(actor)
+                elif scope == "all" and not admin and _has_any_projects(conn):
+                    if allowed_pids:
+                        placeholders = ",".join("?" for _ in allowed_pids)
+                        clauses.append(f"(project_id IN ({placeholders}) OR (project_id IS NULL AND (creator = ? OR assignee = ?)))")
+                        params.extend(sorted(allowed_pids))
+                        params.extend([actor, actor])
+                    else:
+                        clauses.append("(project_id IS NULL AND (creator = ? OR assignee = ?))")
+                        params.extend([actor, actor])
+
+                if proj_ref == "NONE":
+                    clauses.append("project_id IS NULL")
+                elif isinstance(proj_ref, dict):
+                    clauses.append("project_id = ?")
+                    params.append(int(proj_ref["id"]))
+
+                if status_filter == "open":
+                    clauses.append("status != 'done'")
+                elif status_filter == "done":
+                    clauses.append("status = 'done'")
+                assignee_filter = str(body.get("assignee") or "").strip()
+                if assignee_filter:
+                    clauses.append("assignee = ?")
+                    params.append(assignee_filter)
+                where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
                 rows = [dict(r) for r in conn.execute(f"SELECT * FROM todos {where}", params).fetchall()]
+                project_map = _project_lookup_map(conn)
             finally:
                 conn.close()
         keyword = str(body.get("keyword") or "").strip().lower()
@@ -1132,7 +1635,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if keyword in str(r.get("title") or "").lower() or keyword in str(r.get("description") or "").lower()
             ]
         rows.sort(key=lambda r: _todo_sort_key(r, today))
-        items = [_todo_public(r, actor, can_view_all, today) for r in rows]
+        items = [_todo_public(r, actor, can_view_all, today, project_map, admin, allowed_pids) for r in rows]
         summary = todo_summary(actor, user)
         return 200, {"ok": True, "todos": items, "summary": summary, "scope": scope, "status": status_filter}
 
@@ -1156,37 +1659,59 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         due_date, due_err = _validate_due_date(body.get("due_date"))
         if due_err:
             return 400, {"ok": False, "error": due_err}
-        if body.get("dryRun") is True:
-            return 200, {
-                "ok": True,
-                "dryRun": True,
-                "preview": {
-                    "title": title,
-                    "description": description,
-                    "creator": actor,
-                    "assignee": assignee,
-                    "priority": priority,
-                    "due_date": due_date,
-                },
-            }
+
+        raw_proj = body.get("project_id") if body.get("project_id") not in (None, "") else body.get("project")
         now = int(time.time())
         with TODOS_LOCK:
             conn = _todos_conn()
             try:
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                proj_ref, p_code, p_err = _resolve_project_ref(conn, raw_proj, actor, user, require_active=True)
+                if p_err:
+                    if p_code == 403:
+                        audit({"kind": "todo", "op": "create", "account": actor, "project": str(raw_proj), "result": "denied"})
+                    return p_code or 400, {"ok": False, "error": p_err}
+                project_row = proj_ref if isinstance(proj_ref, dict) else None
+                a_code, a_err = _check_project_assignment(conn, actor, user, project_row, assignee)
+                if a_err:
+                    audit({"kind": "todo", "op": "create", "account": actor, "assignee": assignee, "projectId": project_row["id"] if project_row else None, "result": "denied"})
+                    return a_code or 400, {"ok": False, "error": a_err}
+
+                pid = int(project_row["id"]) if project_row else None
+                if body.get("dryRun") is True:
+                    return 200, {
+                        "ok": True,
+                        "dryRun": True,
+                        "preview": {
+                            "title": title,
+                            "description": description,
+                            "creator": actor,
+                            "assignee": assignee,
+                            "priority": priority,
+                            "due_date": due_date,
+                            "project_id": pid,
+                            "project_name": project_row["name"] if project_row else None,
+                            "org_name": project_row["org_name"] if project_row else None,
+                        },
+                    }
                 cur = conn.execute(
                     """
-                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, created_at, updated_at, completed_at)
-                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, NULL)
+                    INSERT INTO todos (title, description, creator, assignee, priority, status, due_date, project_id, created_at, updated_at, completed_at)
+                    VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL)
                     """,
-                    (title, description, actor, assignee, priority, due_date, now, now),
+                    (title, description, actor, assignee, priority, due_date, pid, now, now),
                 )
                 todo_id = cur.lastrowid
                 conn.commit()
                 row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+                project_map = _project_lookup_map(conn)
             finally:
                 conn.close()
-        audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "priority": priority, "result": "ok"})
-        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+        audit({"kind": "todo", "op": "create", "account": actor, "todoId": int(todo_id), "assignee": assignee, "projectId": pid, "priority": priority, "result": "ok"})
+        return 200, {"ok": True, "todo": _todo_public(row, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
 
     if action == "update":
         try:
@@ -1200,15 +1725,20 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if not row:
                     return 404, {"ok": False, "error": "todo not found"}
                 existing = dict(row)
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
                 is_assignee = existing["assignee"] == actor
-                is_manager = can_view_all
+                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
 
                 if not (is_creator or is_assignee or is_manager):
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to update this todo"}
 
-                content_keys = [k for k in ("title", "description", "priority", "due_date") if k in body]
+                content_keys = [k for k in ("title", "description", "priority", "due_date", "project_id", "project") if k in body]
                 if content_keys and not (is_creator or is_manager):
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": content_keys, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can edit this todo"}
@@ -1236,11 +1766,44 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     if due_err:
                         return 400, {"ok": False, "error": due_err}
                     updates["due_date"] = due_date
+
+                target_project_row = None
+                project_changed = False
+                if "project_id" in body or "project" in body:
+                    raw_proj = body.get("project_id") if "project_id" in body else body.get("project")
+                    if raw_proj is None or str(raw_proj).strip() == "" or str(raw_proj).strip().lower() in ("none", "unassigned", "null", "未归类"):
+                        updates["project_id"] = None
+                        target_project_row = None
+                        project_changed = True
+                    else:
+                        proj_ref, p_code, p_err = _resolve_project_ref(conn, raw_proj, actor, user, require_active=True)
+                        if p_err:
+                            if p_code == 403:
+                                audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "project": str(raw_proj), "result": "denied"})
+                            return p_code or 400, {"ok": False, "error": p_err}
+                        target_project_row = proj_ref if isinstance(proj_ref, dict) else None
+                        updates["project_id"] = int(target_project_row["id"]) if target_project_row else None
+                        project_changed = True
+                elif existing_pid is not None:
+                    prow = conn.execute(
+                        "SELECT p.id, p.org_id, o.name AS org_name, p.name, p.status FROM projects p JOIN orgs o ON o.id = p.org_id WHERE p.id = ?",
+                        (existing_pid,),
+                    ).fetchone()
+                    target_project_row = dict(prow) if prow else None
+
                 if "assignee" in body:
                     assignee = str(body.get("assignee") or "").strip()
                     if not assignee or assignee not in active_members():
                         return 400, {"ok": False, "error": f"assignee '{assignee}' is not an active account"}
                     updates["assignee"] = assignee
+
+                if project_changed or "assignee" in body:
+                    effective_assignee = updates.get("assignee", existing["assignee"])
+                    a_code, a_err = _check_project_assignment(conn, actor, user, target_project_row, effective_assignee)
+                    if a_err:
+                        audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "assignee": effective_assignee, "result": "denied"})
+                        return a_code or 400, {"ok": False, "error": a_err}
+
                 if "status" in body:
                     status = str(body.get("status") or "").strip()
                     if status not in TODO_STATUSES:
@@ -1251,8 +1814,9 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     elif status != "done" and existing["status"] == "done":
                         updates["completed_at"] = None
 
+                project_map = _project_lookup_map(conn)
                 if not updates:
-                    return 200, {"ok": True, "todo": _todo_public(existing, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+                    return 200, {"ok": True, "todo": _todo_public(existing, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
 
                 updates["updated_at"] = int(time.time())
                 cols = ", ".join(f"{col} = ?" for col in updates)
@@ -1263,7 +1827,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
             finally:
                 conn.close()
         audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": sorted(k for k in updates if k != "updated_at"), "result": "ok"})
-        return 200, {"ok": True, "todo": _todo_public(fresh, actor, can_view_all, today), "summary": todo_summary(actor, user)}
+        return 200, {"ok": True, "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids), "summary": todo_summary(actor, user)}
 
     if action == "delete":
         try:
@@ -1276,7 +1840,13 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
                 if not row:
                     return 404, {"ok": False, "error": "todo not found"}
-                if row["creator"] != actor and not can_view_all:
+                allowed_pids = None if admin else {
+                    int(r["project_id"])
+                    for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
+                }
+                existing_pid = int(row["project_id"]) if row["project_id"] is not None else None
+                is_manager = admin or (can_view_all and (existing_pid is None or (allowed_pids is not None and existing_pid in allowed_pids)))
+                if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}
                 conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
@@ -1512,7 +2082,16 @@ class Handler(BaseHTTPRequestHandler):
                     if not has_capability(actor[0], actor[1], "tab.todos"):
                         audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.todos"})
                         return self._send(403, {"ok": False, "error": "this account has no tab.todos"})
-                    return self._send(200, op_members())
+                    return self._send(200, op_members(actor[0], actor[1]))
+                if op == "projects":
+                    actor = self._todo_actor()
+                    if not actor:
+                        audit({"kind": "read", "op": op, "result": "denied", "ip": self.client_address[0]})
+                        return self._send(401, {"ok": False, "error": "sign in first"})
+                    if not has_capability(actor[0], actor[1], "tab.todos"):
+                        audit({"kind": "read", "op": op, "account": actor[0], "result": "denied", "need": "tab.todos"})
+                        return self._send(403, {"ok": False, "error": "this account has no tab.todos"})
+                    return self._send(200, op_projects(actor[0], actor[1]))
                 if op == "todos":
                     actor = self._todo_actor()
                     if not actor:
@@ -1761,6 +2340,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     continue
             return self._send(200, {"ok": True, "reports": rows})
+        if op == "projects":
+            code, payload = admin_projects_dispatch(body)
+            return self._send(code, payload)
         if op == "groups":
             action = str(body.get("action") or "list")
             if action == "save":
