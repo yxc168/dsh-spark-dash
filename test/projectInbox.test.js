@@ -41,12 +41,12 @@ spec = importlib.util.spec_from_file_location("gw", ${JSON.stringify(GATEWAY)})
 gw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gw)
 
-# 1. Seed legacy sites.json and legacy groups.json (without tab.projects)
+# 1. Seed legacy sites.json (real gateway dict wrapper) and legacy groups.json (without tab.projects)
 gw.STATE.mkdir(parents=True, exist_ok=True)
-gw.SITES.write_text(json.dumps([
+gw.SITES.write_text(json.dumps({"sites": [
     {"key": "hf", "name": "三只松鼠 · 合肥", "url": "https://songshu-hf.example.com"},
     {"key": "cs", "name": "三只松鼠 · 长沙", "url": "https://songshu.example.com"},
-], ensure_ascii=False), "utf-8")
+]}, ensure_ascii=False), "utf-8")
 gw.GROUPS.write_text(json.dumps({
     "groups": {"member": {"name": "成员", "caps": ["tab.overview", "tab.todos", "tab.agents"]}},
     "accounts": {},

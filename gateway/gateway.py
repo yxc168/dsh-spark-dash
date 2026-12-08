@@ -1122,16 +1122,19 @@ def _todos_conn() -> sqlite3.Connection:
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute("INSERT INTO orgs (name, created_at) VALUES (?, ?)", ("默认组织", int(time.time())))
         conn.commit()
-    # One-time migration (REQ-023): fold existing sites.json entries into projects.url
-    if SITES.exists() and not conn.execute("SELECT 1 FROM meta WHERE key = 'sites_migrated'").fetchone():
+    # One-time migration (REQ-023): fold existing sites.json entries into projects.url.
+    # sites.json on disk is {"sites": [...]} (or legacy bare list); v2 marker ensures
+    # existing deployments that skipped the dict wrapper migrate cleanly and idempotently.
+    if SITES.exists() and not conn.execute("SELECT 1 FROM meta WHERE key = 'sites_migrated_v2'").fetchone():
         default_org = conn.execute("SELECT id FROM orgs ORDER BY id ASC LIMIT 1").fetchone()
         if default_org:
             oid = int(default_org["id"])
             now_mig = int(time.time())
-            raw_sites = _read_json(SITES, [])
-            if isinstance(raw_sites, list):
+            raw_sites = _read_json(SITES, {})
+            site_list = raw_sites.get("sites") if isinstance(raw_sites, dict) else raw_sites
+            if isinstance(site_list, list):
                 existing_projs = [dict(r) for r in conn.execute("SELECT id, name, url FROM projects").fetchall()]
-                for s in raw_sites:
+                for s in site_list:
                     if not isinstance(s, dict):
                         continue
                     sname = str(s.get("name") or "").strip()[:60]
@@ -1152,7 +1155,7 @@ def _todos_conn() -> sqlite3.Connection:
                             (oid, sname, surl, now_mig),
                         )
                         existing_projs.append({"id": int(cur.lastrowid), "name": sname, "url": surl})
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('sites_migrated', '1')")
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('sites_migrated_v2', '1')")
         conn.commit()
     return conn
 
