@@ -46,7 +46,10 @@ export const actions = {
    */
   setPreview(role) {
     const value = role === 'member' ? 'member' : null;
-    store.set('ui', { preview: value });
+    const currentTab = store.get('ui').tab;
+    const adminOnlyTabs = ['users', 'models', 'services', 'bench'];
+    const nextTab = value === 'member' && adminOnlyTabs.includes(currentTab) ? 'overview' : currentTab;
+    store.set('ui', { preview: value, tab: nextTab });
     try {
       localStorage.setItem('spark-dash.preview', value ?? '');
     } catch {

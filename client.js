@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = "0.43.0";
+  var BUNDLE = "0.44.0";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t) => IS_WINDOWS ? t("quitHintWin") : t("quitHintMac");
@@ -56,6 +56,7 @@
       tabOverview: "Overview",
       tabTodos: "Todos",
       tabProjects: "Projects",
+      tabUsers: "Users",
       tabModels: "Models",
       tabServices: "Small models",
       tabAgents: "Agents",
@@ -149,8 +150,11 @@
       noGroups: "No group yet.",
       capTabOverview: "Overview",
       capTabTodos: "Todos (tab)",
+      capTabProjects: "Projects (tab)",
       capTodosViewAll: "Team todos (view & manage all)",
       capTabAgents: "Write to agents (tab)",
+      resetPasswordPlaceholder: "New password (\u22658 chars)",
+      resetPasswordSave: "Save password",
       todoNew: "+ New todo",
       todoEdit: "Edit",
       todoSave: "Save",
@@ -492,6 +496,7 @@
       tabOverview: "\u6982\u89C8",
       tabTodos: "\u5F85\u529E",
       tabProjects: "\u9879\u76EE",
+      tabUsers: "\u7528\u6237\u7BA1\u7406",
       tabModels: "\u6A21\u578B",
       tabServices: "\u5C0F\u6A21\u578B",
       tabAgents: "Agent",
@@ -585,8 +590,11 @@
       noGroups: "\u8FD8\u6CA1\u6709\u5206\u7EC4\u3002",
       capTabOverview: "\u6982\u89C8",
       capTabTodos: "\u5F85\u529E\uFF08tab\uFF09",
+      capTabProjects: "\u9879\u76EE\uFF08tab\uFF09",
       capTodosViewAll: "\u56E2\u961F\u5168\u90E8\u5F85\u529E\uFF08\u67E5\u770B\u4E0E\u7BA1\u7406\uFF09",
       capTabAgents: "\u5199\u5165 Agent\uFF08tab\uFF09",
+      resetPasswordPlaceholder: "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C11 8 \u4F4D\uFF09",
+      resetPasswordSave: "\u4FDD\u5B58\u65B0\u5BC6\u7801",
       todoNew: "+ \u65B0\u5EFA\u5F85\u529E",
       todoEdit: "\u7F16\u8F91",
       todoSave: "\u4FDD\u5B58\u4FEE\u6539",
@@ -1534,6 +1542,7 @@
     "tab.overview": ["member", "admin"],
     "tab.todos": ["member", "admin"],
     "tab.projects": ["member", "admin"],
+    "tab.users": ["admin"],
     "tab.models": ["admin"],
     "tab.services": ["admin"],
     "tab.agents": ["member", "admin"],
@@ -1732,7 +1741,10 @@
      */
     setPreview(role) {
       const value = role === "member" ? "member" : null;
-      store.set("ui", { preview: value });
+      const currentTab = store.get("ui").tab;
+      const adminOnlyTabs = ["users", "models", "services", "bench"];
+      const nextTab = value === "member" && adminOnlyTabs.includes(currentTab) ? "overview" : currentTab;
+      store.set("ui", { preview: value, tab: nextTab });
       try {
         localStorage.setItem("spark-dash.preview", value ?? "");
       } catch {
@@ -3024,39 +3036,6 @@
 
   // src/client/tabs/account.js
   var noteLine = (note, style) => note ? h("div", { style: { ...style ?? {}, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
-  function SessionsSection({ t, accounts, actions: actions2 }) {
-    return sectionEl(
-      t("signedInDevices"),
-      accounts.sessions.length === 0 ? h("div", { style: S.dim }, t("noSessions")) : h(
-        "table",
-        { style: S.table },
-        h("thead", null, h("tr", null, [t("account"), t("deviceName"), t("expires"), t("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
-        h(
-          "tbody",
-          null,
-          accounts.sessions.map(
-            (row, index) => h(
-              "tr",
-              { key: `${row.account ?? "x"}-${index}` },
-              h("td", { style: S.td }, h("span", { style: S.mono }, row.account ?? "\u2014")),
-              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, row.deviceId ?? "\u2014")),
-              h("td", { style: S.td }, h("span", { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1e3).toLocaleDateString() : "\u2014")),
-              h("td", { style: S.td }, h("span", { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1e3).toLocaleString() : "\u2014")),
-              h(
-                "td",
-                { style: S.td },
-                h(
-                  "button",
-                  { type: "button", style: S.btn, onClick: () => void actions2.accountAct("sessions", { action: "revoke", username: row.account }) },
-                  t("kickOff")
-                )
-              )
-            )
-          )
-        )
-      )
-    );
-  }
   function PasswordFields({ t, accounts, actions: actions2 }) {
     return h(
       "div",
@@ -3075,12 +3054,8 @@
         t,
         styles: S
       }),
-      h("button", { type: "button", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
+      h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.changeMyPassword() }, t("changePassword"))
     );
-  }
-  function PasswordSection({ t, accounts, actions: actions2, session }) {
-    if (!session?.ok) return null;
-    return sectionEl(t("changePassword"), h(PasswordFields, { t, accounts, actions: actions2 }), noteLine(accounts.pwNote, { marginTop: 6 }));
   }
   function McpAccessSection({ t, actions: actions2 }) {
     const mcp = useSlice("mcp");
@@ -3241,248 +3216,29 @@
       h(
         "div",
         { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
-        h("button", { type: "button", style: S.primary, disabled: auth.busy, onClick: () => void actions2.submitAuth() }, auth.mode === "login" ? t("signIn") : t("signUp")),
+        h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, disabled: auth.busy, onClick: () => void actions2.submitAuth() }, auth.mode === "login" ? t("signIn") : t("signUp")),
         h(
           "button",
-          { type: "button", style: S.btn, onClick: () => actions2.setAuthMode(auth.mode === "login" ? "register" : "login") },
+          { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.setAuthMode(auth.mode === "login" ? "register" : "login") },
           auth.mode === "login" ? t("signUp") : t("signIn")
         )
       )
     );
   }
-  var capLabel = (t, cap) => ({
-    "tab.overview": t("capTabOverview"),
-    "tab.todos": t("capTabTodos"),
-    "tab.agents": t("capTabAgents"),
-    "card.sites": t("capCardSites"),
-    "action.agents.write": t("capWriteAgents"),
-    "view.overview.metrics": t("capMetrics"),
-    "todos.view_all": t("capTodosViewAll")
-  })[cap] ?? cap;
-  var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.6, cursor: "pointer" };
-  function GroupsSection({ t, groups, actions: actions2 }) {
-    const form = groups.form;
-    return sectionEl(
-      t("groups"),
-      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("groupsHint")),
-      groups.rows.length === 0 ? h("div", { style: S.dim }, t("noGroups")) : h(
-        "table",
-        { style: S.table },
-        h(
-          "thead",
-          null,
-          h("tr", null, [t("groupName"), t("groupCaps"), t("groupMembers"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
-        ),
-        h(
-          "tbody",
-          null,
-          groups.rows.map(
-            (group) => h(
-              "tr",
-              { key: group.id },
-              h(
-                "td",
-                { style: S.td },
-                h("div", { style: S.mono }, group.name),
-                h("div", { style: { ...S.dim, fontSize: 11 } }, group.id)
-              ),
-              h(
-                "td",
-                { style: S.td },
-                (group.caps ?? []).length === 0 ? h("span", { style: S.dim }, "\u2014") : (group.caps ?? []).map((cap) => h("span", { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t, cap)))
-              ),
-              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (group.members ?? []).join("\u3001") || "\u2014")),
-              h(
-                "td",
-                { style: { ...S.td, whiteSpace: "nowrap" } },
-                h("button", { type: "button", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editGroup(group) }, t("siteEdit")),
-                h(
-                  "button",
-                  // the base group is what an account falls back to; deleting it
-                  // would silently strip every colleague
-                  { type: "button", style: S.btn, disabled: group.id === "member", onClick: () => void actions2.deleteGroup(group.id) },
-                  t("groupDelete")
-                )
-              )
-            )
-          )
-        )
-      ),
-      h(
-        "div",
-        { style: { marginTop: 10 } },
-        h(Field, { label: t("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
-        h("div", { style: { ...S.label, marginBottom: 4 } }, t("groupCaps")),
-        h(
-          "div",
-          { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
-          (groups.catalog ?? []).map(
-            (cap) => h(
-              "button",
-              { key: cap, type: "button", style: chipStyle(form.caps.includes(cap)), onClick: () => actions2.toggleGroupCap(cap) },
-              capLabel(t, cap)
-            )
-          )
-        ),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8 } },
-          h("button", { type: "button", style: S.primary, onClick: () => void actions2.saveGroup() }, form.id ? t("groupSave") : t("groupAdd")),
-          form.id ? h("button", { type: "button", style: S.btn, onClick: () => actions2.setGroupForm({ id: "", name: "", caps: [] }) }, t("cancel")) : null
-        )
-      ),
-      noteLine(groups.note, { marginTop: 6 })
-    );
-  }
-  function ProjectsSection({ t, projects, actions: actions2 }) {
-    const orgForm = projects.orgForm ?? { id: "", name: "" };
-    const form = projects.form ?? { id: "", org_id: "", name: "", aliases: "", description: "", status: "active" };
-    const orgs = projects.orgs ?? [];
-    const rows = projects.rows ?? [];
-    return sectionEl(
-      t("orgsAndProjects"),
-      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("orgsAndProjectsHint")),
-      h(
-        "div",
-        { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 } },
-        orgs.map(
-          (org) => h(
-            "span",
-            { key: org.id, style: { ...S.pill(C.dim), display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px" } },
-            h("span", null, org.name),
-            orgs.length > 1 ? h(
-              "button",
-              {
-                type: "button",
-                style: { border: "none", background: "transparent", color: C.dim, cursor: "pointer", padding: 0, fontSize: 11 },
-                title: t("orgDelete"),
-                onClick: () => void actions2.deleteOrg(org.id)
-              },
-              "\xD7"
-            ) : null
-          )
-        ),
-        h("input", {
-          type: "text",
-          className: "sd-input",
-          placeholder: t("orgName"),
-          value: orgForm.name ?? "",
-          onChange: (event) => actions2.setOrgForm({ name: event.target.value }),
-          style: { ...S.input, width: 160, padding: "3px 8px", fontSize: 12 }
-        }),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "sd-btn",
-            style: S.btn,
-            disabled: !String(orgForm.name ?? "").trim(),
-            onClick: () => void actions2.saveOrg()
-          },
-          orgForm.id ? t("orgSave") : t("orgAdd")
-        )
-      ),
-      rows.length === 0 ? h("div", { style: S.dim }, t("noProjects")) : h(
-        "table",
-        { style: S.table },
-        h(
-          "thead",
-          null,
-          h("tr", null, [t("projectOrg"), t("projectName"), t("projectAliases"), t("groupMembers"), t("status"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
-        ),
-        h(
-          "tbody",
-          null,
-          rows.map(
-            (project) => h(
-              "tr",
-              { key: project.id },
-              h("td", { style: S.td }, h("span", { style: S.dim }, project.org_name ?? "\u2014")),
-              h(
-                "td",
-                { style: S.td },
-                h("div", { style: S.mono }, project.name),
-                project.description ? h("div", { style: { ...S.dim, fontSize: 11 } }, project.description) : null
-              ),
-              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, project.aliases || "\u2014")),
-              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (project.members ?? []).map((m) => m.username).join("\u3001") || "\u2014")),
-              h(
-                "td",
-                { style: S.td },
-                h("span", { style: S.pill(project.status === "archived" ? C.dim : C.okc) }, project.status === "archived" ? t("projectArchived") : t("projectActive"))
-              ),
-              h(
-                "td",
-                { style: { ...S.td, whiteSpace: "nowrap" } },
-                h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editProject(project) }, t("siteEdit")),
-                h(
-                  "button",
-                  { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(project) },
-                  project.status === "archived" ? t("projectActivate") : t("projectArchive")
-                )
-              )
-            )
-          )
-        )
-      ),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 } },
-        h(
-          "label",
-          { style: { ...S.field, minWidth: 130, marginBottom: 8 } },
-          h("span", { style: S.label }, t("projectOrg")),
-          h(
-            "select",
-            {
-              className: "sd-input",
-              style: S.input,
-              value: form.org_id || (orgs[0] ? String(orgs[0].id) : ""),
-              onChange: (event) => actions2.setProjectForm({ org_id: event.target.value })
-            },
-            orgs.map((org) => h("option", { key: org.id, value: String(org.id) }, org.name))
-          )
-        ),
-        h(Field, { label: t("projectName"), value: form.name, onChange: (value) => actions2.setProjectForm({ name: value }) }),
-        h(Field, { label: t("projectAliases"), value: form.aliases, onChange: (value) => actions2.setProjectForm({ aliases: value }) }),
-        h(Field, { label: t("projectDesc"), value: form.description, onChange: (value) => actions2.setProjectForm({ description: value }) }),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "sd-btn sd-btn-primary",
-            style: { ...S.primary, marginBottom: 10 },
-            disabled: !String(form.name ?? "").trim(),
-            onClick: () => void actions2.saveProject()
-          },
-          form.id ? t("projectSave") : t("projectAdd")
-        ),
-        form.id ? h(
-          "button",
-          {
-            type: "button",
-            className: "sd-btn",
-            style: { ...S.btn, marginBottom: 10 },
-            onClick: () => actions2.setProjectForm({ id: "", name: "", aliases: "", description: "", status: "active" })
-          },
-          t("cancel")
-        ) : null
-      ),
-      noteLine(projects.note, { marginTop: 6 })
-    );
-  }
-  function MemberAccountBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
+  function AccountBody({ ctx }) {
+    const { t, actions: actions2, viewer } = ctx;
     const auth = useSlice("auth");
     const accounts = useSlice("accounts");
     const usage = useSlice("usage").data;
+    const signedIn = Boolean(auth.session?.ok);
     const username = auth.session?.session?.username ?? "\u2014";
-    const role = auth.session?.session?.role ?? "member";
+    const role = auth.session?.session?.role ?? (viewer?.admin ? "admin" : "member");
+    const myUsage = usage?.account?.usage;
     return h(
       "div",
       null,
       h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
-      h(Card, {
+      signedIn ? h(Card, {
         title: username !== "\u2014" ? username : t("account"),
         badge: h("span", { style: S.pill(C.dim) }, role),
         description: `${t("signedInAs")}\uFF1A${username}\uFF08${role}\uFF09`,
@@ -3490,258 +3246,33 @@
           h(
             "div",
             { style: { ...S.mono, fontSize: 12 } },
-            `${t("tokensMine")}\uFF1Aprompt ${bigNumber(usage?.account?.usage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(usage?.account?.usage?.completion)} \xB7 ${t("requests")} ${usage?.account?.usage?.requests ?? 0}`
+            `${t("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage?.prompt)} \xB7 ${t("genTokens")} ${bigNumber(myUsage?.completion)} \xB7 ${t("requests")} ${myUsage?.requests ?? 0}`
           ),
           h("div", { style: { ...S.h, margin: "8px 0 4px" } }, t("changePassword")),
           h(PasswordFields, { t, accounts, actions: actions2 }),
           noteLine(accounts.pwNote, { marginTop: 4 })
         ],
-        // This button used to post a *login* with empty credentials: it passed a
-        // "logout" argument to an action that took none. Signing out is its own
-        // action now.
         footer: h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.signOut() }, t("signOut"))
-      }),
-      h(McpAccessSection, { t, actions: actions2 }),
-      h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint"))
-    );
-  }
-  function AdminAccountBody({ ctx }) {
-    const { t, actions: actions2 } = ctx;
-    const auth = useSlice("auth");
-    const accounts = useSlice("accounts");
-    const feedback = useSlice("feedback");
-    const groups = useSlice("groups");
-    const projects = useSlice("projects");
-    const [noteEdit, setNoteEdit] = useState(null);
-    const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
-    const section = sectionEl;
-    const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
-    return h(
-      "div",
-      null,
-      h("button", { type: "button", style: { ...S.btn, marginBottom: 10 }, onClick: () => actions2.openTab("overview") }, t("back")),
-      auth.session?.ok ? h("div", { style: { ...S.dim, marginBottom: 10, fontSize: 12 } }, `${t("signedInAs")}\uFF1A${auth.session.session.username}\uFF08${auth.session.session.role}\uFF09`) : h(SignInSection, { t, auth, actions: actions2 }),
-      section(
-        t("pendingList"),
-        pending.length === 0 ? h("div", { style: S.dim }, t("noPending")) : h(
-          "div",
-          null,
-          pending.map(
-            (row) => h(
+      }) : h(
+        "div",
+        null,
+        myUsage ? h(Card, {
+          title: t("tokensMine"),
+          badge: h("span", { style: S.pill(C.dim) }, role),
+          children: [
+            h(
               "div",
-              { key: row.username, style: { display: "flex", gap: 10, alignItems: "center", padding: "6px 0" } },
-              h("span", { style: S.mono }, row.username),
-              h("span", { style: { ...S.dim, fontSize: 11 } }, row.createdAt ? new Date(row.createdAt * 1e3).toLocaleString() : ""),
-              h("span", { style: { flex: 1 } }),
-              h(
-                "button",
-                { type: "button", style: { ...S.primary, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username }) },
-                t("approve")
-              ),
-              h(
-                "button",
-                { type: "button", style: { ...S.btn, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username }) },
-                t("reject")
-              )
+              { style: { ...S.mono, fontSize: 12 } },
+              `${t("tokensMine")}\uFF1Aprompt ${bigNumber(myUsage.prompt)} \xB7 ${t("genTokens")} ${bigNumber(myUsage.completion)} \xB7 ${t("requests")} ${myUsage.requests ?? 0}`
             )
-          )
-        )
-      ),
-      section(
-        t("accounts"),
-        h(
-          "table",
-          { style: S.table },
-          h(
-            "thead",
-            null,
-            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("authorizedProjects"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
-          ),
-          h(
-            "tbody",
-            null,
-            (accounts.rows ?? []).filter((row) => row.status !== "pending").map((row) => {
-              const editingThis = noteEdit && noteEdit.username === row.username;
-              return h(
-                "tr",
-                { key: row.username },
-                h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
-                h(
-                  "td",
-                  { style: S.td },
-                  editingThis ? h(
-                    "div",
-                    { style: { display: "flex", gap: 4, alignItems: "center" } },
-                    h("input", {
-                      type: "text",
-                      className: "sd-input",
-                      value: noteEdit.value,
-                      placeholder: t("accountNotePlaceholder"),
-                      onChange: (event) => setNoteEdit({ username: row.username, value: event.target.value }),
-                      style: { ...S.input, padding: "2px 6px", fontSize: 11.5, minWidth: 110, width: 140 }
-                    }),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sd-btn sd-btn-primary",
-                        style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
-                        onClick: async () => {
-                          const nextNote = noteEdit.value;
-                          setNoteEdit(null);
-                          await actions2.accountAct("accounts", { action: "set-note", username: row.username, note: nextNote });
-                        }
-                      },
-                      t("accountNoteSave")
-                    ),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sd-btn",
-                        style: { ...S.btn, padding: "2px 6px", fontSize: 11 },
-                        onClick: () => setNoteEdit(null)
-                      },
-                      t("cancel")
-                    )
-                  ) : h(
-                    "div",
-                    { style: { display: "flex", gap: 6, alignItems: "center" } },
-                    h("span", { style: row.note ? { fontSize: 12, color: C.text } : S.dim }, row.note || "\u2014"),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "sd-btn",
-                        style: { ...S.btn, padding: "1px 6px", fontSize: 11 },
-                        onClick: () => setNoteEdit({ username: row.username, value: row.note ?? "" })
-                      },
-                      t("siteEdit")
-                    )
-                  )
-                ),
-                h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
-                h(
-                  "td",
-                  { style: S.td },
-                  row.role === "admin" ? h("span", { style: S.dim }, "\u5168\u90E8") : h(
-                    "div",
-                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
-                    (groups.rows ?? []).map((group) => {
-                      const on = (row.groups ?? []).includes(group.id);
-                      return h(
-                        "button",
-                        {
-                          key: group.id,
-                          type: "button",
-                          style: chipStyle(on),
-                          onClick: () => void actions2.toggleMemberGroup(row.username, group.id)
-                        },
-                        group.name
-                      );
-                    })
-                  )
-                ),
-                h(
-                  "td",
-                  { style: S.td },
-                  activeProjects.length === 0 ? h("span", { style: S.dim }, "\u2014") : h(
-                    "div",
-                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
-                    activeProjects.map((project) => {
-                      const on = (row.projects ?? []).map(Number).includes(Number(project.id));
-                      return h(
-                        "button",
-                        {
-                          key: project.id,
-                          type: "button",
-                          style: chipStyle(on),
-                          title: project.org_name ? `${project.org_name} \xB7 ${project.name}` : project.name,
-                          onClick: () => void actions2.toggleMemberProject(row.username, project.id)
-                        },
-                        project.name
-                      );
-                    })
-                  )
-                ),
-                h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
-                h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
-                h(
-                  "td",
-                  { style: { ...S.td, whiteSpace: "nowrap" } },
-                  row.role === "admin" ? h("span", { style: S.dim }, "\u2014") : h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...S.btn, marginRight: 6 },
-                      onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
-                    },
-                    row.status === "active" ? t("disable") : t("enable")
-                  ),
-                  row.role === "admin" ? null : h(
-                    "button",
-                    { type: "button", style: { ...S.btn }, onClick: () => void actions2.accountAct("accounts", { action: "delete", username: row.username }) },
-                    t("deleteAccount")
-                  )
-                )
-              );
-            })
-          )
-        )
-      ),
-      h(GroupsSection, { t, groups, actions: actions2 }),
-      h(ProjectsSection, { t, projects, actions: actions2 }),
-      h(SessionsSection, { t, accounts, actions: actions2 }),
-      section(
-        t("feedbackList"),
-        (feedback.list ?? []).length === 0 ? h("div", { style: S.dim }, t("noFeedback")) : h(
-          "div",
-          null,
-          feedback.list.map(
-            (row) => h(
-              "div",
-              { key: row.id, style: { marginBottom: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(0,0,0,0.03)", fontSize: 11 } },
-              h("div", { style: S.mono }, `${row.at} \xB7 ${row.account ?? "\u672A\u767B\u5F55"} \xB7 ${row.id}`),
-              h("div", { style: S.dim }, `${(row.payload?.summary ?? "").slice(0, 80)}${row.payload?.error ? ` \u2014 ${String(row.payload.error).slice(0, 120)}` : ""}`)
-            )
-          )
-        )
-      ),
-      section(
-        t("createAdmin"),
-        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("createAdminHint")),
-        h(
-          "div",
-          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
-          h(Field, { label: t("username"), value: accounts.form.username, onChange: (value) => actions2.setAdminForm({ username: value }) }),
-          h(PasswordField, {
-            label: t("password"),
-            value: accounts.form.password,
-            onChange: (value) => actions2.setAdminForm({ password: value }),
-            t,
-            styles: S
-          }),
-          h(
-            "button",
-            {
-              type: "button",
-              style: S.primary,
-              onClick: async () => {
-                await actions2.accountAct("accounts", { action: "create-admin", username: accounts.form.username, password: accounts.form.password });
-                actions2.setAdminForm({ username: "", password: "" });
-              }
-            },
-            t("createAdmin")
-          )
-        ),
-        noteLine(accounts.note, { marginTop: 6 })
+          ],
+          style: { marginBottom: 12 }
+        }) : null,
+        h(SignInSection, { t, auth, actions: actions2 })
       ),
       h(McpAccessSection, { t, actions: actions2 }),
-      h(PasswordSection, { t, accounts, actions: actions2, session: auth.session })
+      viewer?.member ? h("div", { style: { ...S.dim, fontSize: 11, marginTop: 8 } }, t("memberAccountHint")) : null
     );
-  }
-  function AccountBody({ ctx }) {
-    return ctx.viewer.member ? h(MemberAccountBody, { ctx }) : h(AdminAccountBody, { ctx });
   }
   var ACCOUNT = {
     id: "accounts",
@@ -3750,11 +3281,7 @@
     label: (t) => t("account"),
     enter: (ctx) => {
       void ctx.actions.loadMcpToken();
-      if (!ctx.viewer.admin) return;
-      void ctx.actions.loadAccounts();
-      void ctx.actions.loadFeedback();
-      void ctx.actions.loadGroups();
-      void ctx.actions.loadAdminProjects();
+      void ctx.actions.loadUsage();
     },
     render: (ctx) => h(AccountBody, { ctx })
   };
@@ -5874,8 +5401,396 @@
     render: (ctx) => h(TodosBody, { ctx })
   };
 
+  // src/client/tabs/users.js
+  var noteLine2 = (note, style) => note ? h("div", { style: { ...style ?? {}, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
+  var capLabel = (t, cap) => ({
+    "tab.overview": t("capTabOverview"),
+    "tab.todos": t("capTabTodos"),
+    "tab.projects": t("capTabProjects"),
+    "tab.agents": t("capTabAgents"),
+    "card.sites": t("capCardSites"),
+    "action.agents.write": t("capWriteAgents"),
+    "view.overview.metrics": t("capMetrics"),
+    "todos.view_all": t("capTodosViewAll")
+  })[cap] ?? cap;
+  var chipStyle = (on) => on ? { ...S.pill(C.brand), cursor: "pointer" } : { ...S.pill(C.dim), opacity: 0.6, cursor: "pointer" };
+  function SessionsSection({ t, accounts, actions: actions2 }) {
+    return sectionEl(
+      t("signedInDevices"),
+      (accounts.sessions ?? []).length === 0 ? h("div", { style: S.dim }, t("noSessions")) : h(
+        "table",
+        { style: S.table },
+        h("thead", null, h("tr", null, [t("account"), t("deviceName"), t("expires"), t("lastSeen"), ""].map((label) => h("th", { key: label, style: S.th }, label)))),
+        h(
+          "tbody",
+          null,
+          accounts.sessions.map(
+            (row, index) => h(
+              "tr",
+              { key: `${row.account ?? "x"}-${index}` },
+              h("td", { style: S.td }, h("span", { style: S.mono }, row.account ?? "\u2014")),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, row.deviceId ?? "\u2014")),
+              h("td", { style: S.td }, h("span", { style: S.mono }, row.expiresAt ? new Date(row.expiresAt * 1e3).toLocaleDateString() : "\u2014")),
+              h("td", { style: S.td }, h("span", { style: S.dim }, row.lastSeen ? new Date(row.lastSeen * 1e3).toLocaleString() : "\u2014")),
+              h(
+                "td",
+                { style: S.td },
+                h(
+                  "button",
+                  { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.accountAct("sessions", { action: "revoke", username: row.account }) },
+                  t("kickOff")
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+  function GroupsSection({ t, groups, actions: actions2 }) {
+    const form = groups.form ?? { id: "", name: "", caps: [] };
+    const rows = groups.rows ?? [];
+    return sectionEl(
+      t("groups"),
+      h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("groupsHint")),
+      rows.length === 0 ? h("div", { style: S.dim }, t("noGroups")) : h(
+        "table",
+        { style: S.table },
+        h(
+          "thead",
+          null,
+          h("tr", null, [t("groupName"), t("groupCaps"), t("groupMembers"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+        ),
+        h(
+          "tbody",
+          null,
+          rows.map(
+            (group) => h(
+              "tr",
+              { key: group.id },
+              h(
+                "td",
+                { style: S.td },
+                h("div", { style: S.mono }, group.name),
+                h("div", { style: { ...S.dim, fontSize: 11 } }, group.id)
+              ),
+              h(
+                "td",
+                { style: S.td },
+                (group.caps ?? []).length === 0 ? h("span", { style: S.dim }, "\u2014") : (group.caps ?? []).map((cap) => h("span", { key: cap, style: { ...S.pill(C.dim), marginRight: 4 } }, capLabel(t, cap)))
+              ),
+              h("td", { style: S.td }, h("span", { style: { ...S.dim, fontSize: 11 } }, (group.members ?? []).join("\u3001") || "\u2014")),
+              h(
+                "td",
+                { style: { ...S.td, whiteSpace: "nowrap" } },
+                h("button", { type: "button", className: "sd-btn", style: { ...S.btn, marginRight: 6 }, onClick: () => actions2.editGroup(group) }, t("siteEdit")),
+                h(
+                  "button",
+                  { type: "button", className: "sd-btn", style: S.btn, disabled: group.id === "member", onClick: () => void actions2.deleteGroup(group.id) },
+                  t("groupDelete")
+                )
+              )
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { style: { marginTop: 10 } },
+        h(Field, { label: t("groupName"), value: form.name, onChange: (value) => actions2.setGroupForm({ name: value }) }),
+        h("div", { style: { ...S.label, marginBottom: 4 } }, t("groupCaps")),
+        h(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
+          (groups.catalog ?? []).map(
+            (cap) => h(
+              "button",
+              { key: cap, type: "button", style: chipStyle((form.caps ?? []).includes(cap)), onClick: () => actions2.toggleGroupCap(cap) },
+              capLabel(t, cap)
+            )
+          )
+        ),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8 } },
+          h("button", { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.saveGroup() }, form.id ? t("groupSave") : t("groupAdd")),
+          form.id ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.setGroupForm({ id: "", name: "", caps: [] }) }, t("cancel")) : null
+        )
+      ),
+      noteLine2(groups.note, { marginTop: 6 })
+    );
+  }
+  function UsersBody({ ctx }) {
+    const { t, actions: actions2, viewer } = ctx;
+    const accounts = useSlice("accounts");
+    const feedback = useSlice("feedback");
+    const groups = useSlice("groups");
+    const projects = useSlice("projects");
+    const [noteEdit, setNoteEdit] = useState(null);
+    const [pwReset, setPwReset] = useState(null);
+    if (!viewer?.admin || viewer?.member) return null;
+    const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
+    const pending = (accounts.rows ?? []).filter((row) => row.status === "pending");
+    return h(
+      "div",
+      null,
+      sectionEl(
+        t("pendingList"),
+        pending.length === 0 ? h("div", { style: S.dim }, t("noPending")) : h(
+          "div",
+          null,
+          pending.map(
+            (row) => h(
+              "div",
+              { key: row.username, style: { display: "flex", gap: 10, alignItems: "center", padding: "6px 0" } },
+              h("span", { style: S.mono }, row.username),
+              h("span", { style: { ...S.dim, fontSize: 11 } }, row.createdAt ? new Date(row.createdAt * 1e3).toLocaleString() : ""),
+              h("span", { style: { flex: 1 } }),
+              h(
+                "button",
+                { type: "button", className: "sd-btn sd-btn-primary", style: { ...S.primary, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "approve", username: row.username }) },
+                t("approve")
+              ),
+              h(
+                "button",
+                { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 10px" }, onClick: () => void actions2.accountAct("accounts", { action: "reject", username: row.username }) },
+                t("reject")
+              )
+            )
+          )
+        )
+      ),
+      sectionEl(
+        t("accounts"),
+        h(
+          "table",
+          { style: S.table },
+          h(
+            "thead",
+            null,
+            h("tr", null, [t("username"), t("accountNote"), t("role"), t("groups"), t("authorizedProjects"), t("status"), t("tokensMine"), ""].map((label) => h("th", { key: label, style: S.th }, label)))
+          ),
+          h(
+            "tbody",
+            null,
+            (accounts.rows ?? []).filter((row) => row.status !== "pending").map((row) => {
+              const editingThis = noteEdit && noteEdit.username === row.username;
+              const resettingThis = pwReset && pwReset.username === row.username;
+              return h(
+                "tr",
+                { key: row.username },
+                h("td", { style: S.td }, h("span", { style: S.mono }, row.username)),
+                h(
+                  "td",
+                  { style: S.td },
+                  editingThis ? h(
+                    "div",
+                    { style: { display: "flex", gap: 4, alignItems: "center" } },
+                    h("input", {
+                      type: "text",
+                      className: "sd-input",
+                      value: noteEdit.value,
+                      placeholder: t("accountNotePlaceholder"),
+                      onChange: (event) => setNoteEdit({ username: row.username, value: event.target.value }),
+                      style: { ...S.input, padding: "2px 6px", fontSize: 11.5, minWidth: 110, width: 140 }
+                    }),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn sd-btn-primary",
+                        style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
+                        onClick: async () => {
+                          const nextNote = noteEdit.value;
+                          setNoteEdit(null);
+                          await actions2.accountAct("accounts", { action: "set-note", username: row.username, note: nextNote });
+                        }
+                      },
+                      t("accountNoteSave")
+                    ),
+                    h(
+                      "button",
+                      { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 6px", fontSize: 11 }, onClick: () => setNoteEdit(null) },
+                      t("cancel")
+                    )
+                  ) : h(
+                    "div",
+                    { style: { display: "flex", gap: 6, alignItems: "center" } },
+                    h("span", { style: row.note ? { fontSize: 12, color: C.text } : S.dim }, row.note || "\u2014"),
+                    h(
+                      "button",
+                      { type: "button", className: "sd-btn", style: { ...S.btn, padding: "1px 6px", fontSize: 11 }, onClick: () => setNoteEdit({ username: row.username, value: row.note ?? "" }) },
+                      t("siteEdit")
+                    )
+                  )
+                ),
+                h("td", { style: S.td }, h("span", { style: S.dim }, row.role)),
+                h(
+                  "td",
+                  { style: S.td },
+                  row.role === "admin" ? h("span", { style: S.dim }, "\u5168\u90E8") : h(
+                    "div",
+                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+                    (groups.rows ?? []).map((group) => {
+                      const on = (row.groups ?? []).includes(group.id);
+                      return h(
+                        "button",
+                        { key: group.id, type: "button", style: chipStyle(on), onClick: () => void actions2.toggleMemberGroup(row.username, group.id) },
+                        group.name
+                      );
+                    })
+                  )
+                ),
+                h(
+                  "td",
+                  { style: S.td },
+                  activeProjects.length === 0 ? h("span", { style: S.dim }, "\u2014") : h(
+                    "div",
+                    { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+                    activeProjects.map((project) => {
+                      const on = (row.projects ?? []).map(Number).includes(Number(project.id));
+                      return h(
+                        "button",
+                        {
+                          key: project.id,
+                          type: "button",
+                          style: chipStyle(on),
+                          title: project.org_name ? `${project.org_name} \xB7 ${project.name}` : project.name,
+                          onClick: () => void actions2.toggleMemberProject(row.username, project.id)
+                        },
+                        project.name
+                      );
+                    })
+                  )
+                ),
+                h("td", { style: S.td }, h("span", { style: { ...S.dim, color: row.status === "active" ? C.okc : C.bad } }, row.status)),
+                h("td", { style: S.td }, h("span", { style: S.mono }, `${bigNumber(row.usage?.prompt)} / ${bigNumber(row.usage?.completion)} \xB7 ${row.usage?.requests ?? 0}`)),
+                h(
+                  "td",
+                  { style: { ...S.td, whiteSpace: "nowrap" } },
+                  row.role === "admin" ? h("span", { style: S.dim }, "\u2014") : resettingThis ? h(
+                    "div",
+                    { style: { display: "flex", gap: 4, alignItems: "center" } },
+                    h("input", {
+                      type: "text",
+                      className: "sd-input",
+                      value: pwReset.password,
+                      placeholder: t("resetPasswordPlaceholder"),
+                      onChange: (event) => setPwReset({ username: row.username, password: event.target.value }),
+                      style: { ...S.input, padding: "2px 6px", fontSize: 11.5, width: 130 }
+                    }),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn sd-btn-primary",
+                        style: { ...S.primary, padding: "2px 8px", fontSize: 11 },
+                        disabled: (pwReset.password ?? "").length < 8,
+                        onClick: async () => {
+                          const password = pwReset.password;
+                          setPwReset(null);
+                          await actions2.accountAct("accounts", { action: "reset-password", username: row.username, password });
+                        }
+                      },
+                      t("resetPasswordSave")
+                    ),
+                    h("button", { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 6px", fontSize: 11 }, onClick: () => setPwReset(null) }, t("cancel"))
+                  ) : h(
+                    "div",
+                    { style: { display: "flex", gap: 6, alignItems: "center" } },
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "sd-btn",
+                        style: S.btn,
+                        onClick: () => void actions2.accountAct("accounts", { action: row.status === "active" ? "disable" : "enable", username: row.username })
+                      },
+                      row.status === "active" ? t("disable") : t("enable")
+                    ),
+                    h(
+                      "button",
+                      { type: "button", className: "sd-btn", style: S.btn, onClick: () => setPwReset({ username: row.username, password: "" }) },
+                      t("resetPassword")
+                    ),
+                    h(
+                      "button",
+                      { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.accountAct("accounts", { action: "delete", username: row.username }) },
+                      t("deleteAccount")
+                    )
+                  )
+                )
+              );
+            })
+          )
+        ),
+        noteLine2(accounts.note, { marginTop: 6 })
+      ),
+      h(GroupsSection, { t, groups, actions: actions2 }),
+      h(SessionsSection, { t, accounts, actions: actions2 }),
+      sectionEl(
+        t("createAdmin"),
+        h("div", { style: { ...S.dim, marginBottom: 8, fontSize: 12 } }, t("createAdminHint")),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h(Field, { label: t("username"), value: accounts.form.username, onChange: (value) => actions2.setAdminForm({ username: value }) }),
+          h(PasswordField, {
+            label: t("password"),
+            value: accounts.form.password,
+            onChange: (value) => actions2.setAdminForm({ password: value }),
+            t,
+            styles: S
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              onClick: async () => {
+                await actions2.accountAct("accounts", { action: "create-admin", username: accounts.form.username, password: accounts.form.password });
+                actions2.setAdminForm({ username: "", password: "" });
+              }
+            },
+            t("createAdmin")
+          )
+        ),
+        noteLine2(accounts.note, { marginTop: 6 })
+      ),
+      sectionEl(
+        t("feedbackList"),
+        (feedback.list ?? []).length === 0 ? h("div", { style: S.dim }, t("noFeedback")) : h(
+          "div",
+          null,
+          feedback.list.map(
+            (row) => h(
+              "div",
+              { key: row.id, style: { marginBottom: 8, padding: "6px 8px", borderRadius: 6, background: "rgba(0,0,0,0.03)", fontSize: 11 } },
+              h("div", { style: S.mono }, `${row.at} \xB7 ${row.account ?? "\u672A\u767B\u5F55"} \xB7 ${row.id}`),
+              h("div", { style: S.dim }, `${(row.payload?.summary ?? "").slice(0, 80)}${row.payload?.error ? ` \u2014 ${String(row.payload.error).slice(0, 120)}` : ""}`)
+            )
+          )
+        )
+      )
+    );
+  }
+  var USERS = {
+    id: "users",
+    needs: "tab.users",
+    label: (t) => t("tabUsers"),
+    enter: (ctx) => {
+      if (!ctx.viewer?.admin || ctx.viewer?.member) return;
+      void ctx.actions.loadAccounts();
+      void ctx.actions.loadFeedback();
+      void ctx.actions.loadGroups();
+      void ctx.actions.loadAdminProjects();
+    },
+    render: (ctx) => h(UsersBody, { ctx })
+  };
+
   // src/client/tabs/index.js
-  var TABS = [OVERVIEW, TODOS, PROJECTS, MODELS, SERVICES, AGENTS, BENCH];
+  var TABS = [OVERVIEW, TODOS, PROJECTS, USERS, MODELS, SERVICES, AGENTS, BENCH];
   var ALL_TABS = Object.fromEntries([...TABS, ACCOUNT].map((entry) => [entry.id, entry]));
 
   // src/client/notifications.js

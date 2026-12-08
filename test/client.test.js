@@ -681,14 +681,23 @@ test("every tab renders from store data with clean values", async () => {
   assert.ok(texts.bench.includes("131072") || texts.bench.includes("m @ u"), "the bench tab shows the run");
   assert.ok(!texts.overview.includes("sitesAdmin"), "REQ-023: sites moved from overview into Projects tab");
   assert.doesNotMatch(sourceText(), /songshu-hf\.cangjiyuncang\.cn/, "the URLs are not hardcoded in the client any more");
-  assert.ok(texts.accounts.includes("yxc168"), "the account tab lists the accounts");
-  assert.ok(texts.accounts.includes("accountNote"), "the admin account table includes role/alias note column");
-  assert.ok(texts.accounts.includes("orgsAndProjects") && texts.accounts.includes("authorizedProjects"), "the admin account tab renders orgs/projects management & authorization chips");
-  assert.ok(texts.accounts.includes("mcpAccess"), "the admin account tab includes MCP access accordion");
-  // REQ-003: the owner defines groups and toggles memberships from the row.
-  assert.ok(texts.accounts.includes("运维"), "the groups section lists a group");
-  assert.ok(texts.accounts.includes("capCardSites"), "a group shows its capability chips");
-  assert.ok(texts.accounts.includes("action.agents.write"), "the account row offers the group toggle");
+  assert.ok(texts.users.includes("yxc168"), "REQ-024: the users tab lists the accounts");
+  assert.ok(texts.users.includes("accountNote"), "the users table includes role/alias note column");
+  assert.ok(texts.users.includes("authorizedProjects"), "the users tab renders project authorization chips");
+  assert.ok(texts.users.includes("createAdmin") && texts.users.includes("signedInDevices") && texts.users.includes("feedbackList"), "the users tab hosts admin governance sections");
+  assert.ok(!texts.users.includes("orgsAndProjects"), "org/project CRUD moved to Projects tab, not duplicated in Users");
+  // REQ-003 / REQ-024: the owner defines groups and toggles memberships from the users tab.
+  assert.ok(texts.users.includes("运维"), "the groups section lists a group");
+  assert.ok(texts.users.includes("capCardSites"), "a group shows its capability chips");
+  assert.ok(texts.users.includes("action.agents.write"), "the account row offers the group toggle");
+
+  // REQ-024: top-bar Account page is a slim personal center for both admin and member.
+  for (const expected of ["tokensMine", "changePassword", "signOut", "mcpAccess"]) {
+    assert.ok(texts.accounts.includes(expected), `the admin account page holds personal section ${expected}`);
+  }
+  for (const forbidden of ["createAdmin", "orgsAndProjects", "pendingList", "signedInDevices", "feedbackList"]) {
+    assert.ok(!texts.accounts.includes(forbidden), `REQ-024: admin account page omits governance section ${forbidden}`);
+  }
 
   // a member gets their own bill, not the owner's machine
   // REQ-009: the token card offers the 7-day trend; the points themselves are
@@ -718,7 +727,7 @@ test("every tab renders from store data with clean values", async () => {
  */
 test("each tab body lives in tabs/ and the page only assembles them", () => {
   const files = allTabs();
-  for (const id of ["overview", "todos", "models", "services", "agents", "bench", "account", "sites"]) {
+  for (const id of ["overview", "todos", "projects", "users", "models", "services", "agents", "bench", "account", "sites"]) {
     assert.ok(files.includes(`${id}.js`), `tabs/${id}.js exists`);
   }
   const root = path.join(import.meta.dirname, "..", "src", "client");
@@ -934,8 +943,8 @@ test("todos tab sits after overview, hides team-all in member view, and drives t
 
   assert.deepEqual(
     tabs.TABS.map((entry) => entry.id),
-    ["overview", "todos", "projects", "models", "services", "agents", "bench"],
-    "todos and projects tabs sit immediately after overview"
+    ["overview", "todos", "projects", "users", "models", "services", "agents", "bench"],
+    "todos, projects and users tabs sit immediately after overview"
   );
 
   store.reset();
@@ -1237,6 +1246,57 @@ test("REQ-023 projects tab renders unified cards & inbox, and AI todo preview re
   assert.ok(todoText.includes("todoDraftSelectProject"), "AI preview prompts mandatory project choice");
   assert.ok(todoText.includes("todoDraftProjectRequired"), "undecided project shows warning prompt");
   assert.ok(todoText.includes("todoProjectUnlinkedOffice"), "offers explicit general office task option");
+
+  store.reset();
+});
+
+/**
+ * REQ-024: Users tab is admin-only (hidden from members and member-preview mode),
+ * holds people/group/project-access governance + reset-password, and Account page
+ * is slimmed down to an identical personal center for members and admins.
+ */
+test("REQ-024 users tab is admin-only, hidden in member preview, and account page is slim", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { permits, tabs, store } = mod.__internals;
+  const actions = new Proxy({}, { get: () => async () => ({}) });
+
+  assert.equal(permits({ roles: ["member", "admin"], caps: ["*"] }, "tab.users"), true, "admin sees Users tab");
+  assert.equal(permits({ roles: ["member", "admin"] }, "tab.users"), true, "admin role fallback sees Users tab");
+  assert.equal(permits({ roles: ["member"], caps: ["tab.overview", "tab.todos", "tab.projects", "tab.agents"] }, "tab.users"), false, "member never sees Users tab");
+  assert.equal(permits({ roles: ["member"], caps: null }, "tab.users"), false, "member-preview mode hides Users tab");
+
+  store.reset();
+  store.set("auth", { session: { ok: true, session: { username: "yxc168", role: "admin" } } });
+  store.set("usage", { data: { ok: true, account: { usage: { prompt: 10, completion: 20, requests: 1 } } } });
+  store.set("accounts", {
+    rows: [
+      { username: "pending1", role: "member", status: "pending", groups: ["member"], projects: [] },
+      { username: "alice", role: "member", status: "active", note: "A5仓长", groups: ["member"], projects: [1], usage: { prompt: 5, completion: 5, requests: 1 } },
+    ],
+    sessions: [],
+  });
+  store.set("groups", {
+    rows: [{ id: "member", name: "成员", caps: ["tab.overview", "tab.todos", "tab.projects"], members: ["alice"] }],
+    catalog: ["tab.overview", "tab.todos", "tab.projects", "tab.agents", "action.agents.write", "view.overview.metrics", "todos.view_all"],
+  });
+  store.set("projects", {
+    orgs: [{ id: 1, name: "仓际云仓" }],
+    rows: [{ id: 1, org_id: 1, org_name: "仓际云仓", name: "松鼠合肥", status: "active" }],
+  });
+
+  // Member and member-preview render null for UsersBody (double guard)
+  assert.equal(render(tabs.ALL_TABS.users.render({ t: (k) => k, store, actions, viewer: { member: true, admin: false, roles: ["member"] }, host: "spark" })), null);
+
+  // Admin renders Users tab with pending approvals, note, group/project chips, resetPassword & capTabProjects
+  const usersText = JSON.stringify(render(tabs.ALL_TABS.users.render({ t: (k) => k, store, actions, viewer: { member: false, admin: true, roles: ["member", "admin"] }, host: "spark" })));
+  for (const expected of ["pending1", "alice", "A5仓长", "松鼠合肥", "resetPassword", "capTabProjects", "createAdmin", "signedInDevices", "feedbackList"]) {
+    assert.ok(usersText.includes(expected), `Users tab renders ${expected}`);
+  }
+
+  // Account page file is genuinely slimmed down (< 300 lines vs old 816 lines)
+  const accountSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "client", "tabs", "account.js"), "utf8");
+  assert.ok(accountSrc.split("\n").length < 300, "account.js is slimmed to a personal center");
 
   store.reset();
 });
