@@ -373,3 +373,70 @@ test("0.54.2: the host passes the real gateway state into the panel API", () => 
   assert.match(index, /import \{ gatewayConfig, sessionInfo \} from "\.\/lib\/gateway\.js"/, "the host imports the real state");
   assert.match(index, /version: pluginVersion, gatewayConfig, sessionInfo/, "and hands it to createPanelApi");
 });
+
+/**
+ * 0.54.4: replacing or restarting the plugin is an owner operation.
+ *
+ * The menu model gates pages that read data; these three routes mutate the local
+ * install (rollback / self-update) or restart the host, and before this release
+ * they carried no gate at all: a member session on any machine could drive them.
+ */
+test("0.54.4: rollback / apply / restart and the admin dispatcher refuse a member", async () => {
+  const { createPanelApi } = await import("../lib/panelApi.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-owner-only-"));
+  try {
+    const routes = [];
+    let sideEffects = 0;
+    const register = createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({}),
+        discoverEndpoint: async () => null,
+        version: "0.54.4",
+        gatewayConfig: () => ({ mode: "member", admin: false, baseURL: "https://gw.test" }),
+        sessionInfo: () => ({ username: "alice", role: "member", expiresAt: 9999999999 }),
+        adminCall: async () => { sideEffects += 1; return { ok: true }; },
+      },
+    });
+    register({ register: (entry) => { routes.push(entry); return () => {}; } });
+    for (const path of ["/spark-dash/api/plugin/rollback", "/spark-dash/api/plugin/apply", "/spark-dash/api/restart", "/spark-dash/api/admin"]) {
+      const route = routes.find((entry) => entry.path === path);
+      assert.ok(route, `${path} is registered`);
+      const res = mockRes();
+      await route.handler({ method: "POST", url: path }, res);
+      assert.equal(res.status, 403, `${path} must refuse a member session`);
+    }
+    assert.equal(sideEffects, 0, "the member never reached the admin dispatcher");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("0.54.4: the owner's own machine may still reach those routes", async () => {
+  const { createPanelApi } = await import("../lib/panelApi.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-owner-ok-"));
+  try {
+    const routes = [];
+    const register = createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({}),
+        discoverEndpoint: async () => null,
+        version: "0.54.4",
+        gatewayConfig: () => ({ mode: "admin", admin: true, baseURL: "https://gw.test" }),
+        sessionInfo: () => null,
+      },
+    });
+    register({ register: (entry) => { routes.push(entry); return () => {}; } });
+    const route = routes.find((entry) => entry.path === "/spark-dash/api/restart");
+    const res = mockRes();
+    await route.handler({ method: "POST", url: "/spark-dash/api/restart" }, { ...res, on: () => {}, once: () => {} });
+    assert.notEqual(res.status, 403, "the owner is not refused before the handler's own confirmation check");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

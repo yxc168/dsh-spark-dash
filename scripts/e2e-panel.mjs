@@ -141,6 +141,7 @@ async function main() {
   let nextId = 0;
   const pending = new Map();
   const consoleErrors = [];
+  const requests = [];
   ws.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
     if (message.id && pending.has(message.id)) {
@@ -148,6 +149,7 @@ async function main() {
       pending.delete(message.id);
       return;
     }
+    if (message.method === "Network.requestWillBeSent") requests.push(message.params?.request?.url ?? "");
     if (message.method === "Runtime.exceptionThrown") {
       consoleErrors.push(message.params?.exceptionDetails?.exception?.description ?? message.params?.exceptionDetails?.text ?? "exception");
     }
@@ -209,6 +211,32 @@ async function main() {
 
   const title = await evaluate(`document.body.innerText.includes('反馈问题')`);
   check("panel-chrome", Boolean(title), title ? "panel header is visible" : "panel header missing");
+
+  // 5. every tab opens and settles: one visit, one round of reads. A render loop
+  // shows up right here as dozens of identical requests per second -- the 0.54.1
+  // freeze was 470+ `/api/members` in a single second -- so the sweep both clicks
+  // and counts, and the page must still answer afterwards.
+  const tabCount = Number((await evaluate(`document.querySelectorAll('button.sd-tab').length`)) ?? 0);
+  const before = requests.length;
+  for (let index = 0; index < tabCount; index += 1) {
+    await evaluate(`(() => { const tab = document.querySelectorAll('button.sd-tab')[${index}]; if (tab) tab.click(); return 'ok'; })()`);
+    await sleep(900);
+  }
+  await sleep(1500);
+  const swept = requests.slice(before).filter((url) => url.includes("/spark-dash/api/"));
+  const perPath = new Map();
+  for (const url of swept) {
+    const path = new URL(url).pathname;
+    perPath.set(path, (perPath.get(path) ?? 0) + 1);
+  }
+  const worst = [...perPath.entries()].sort((left, right) => right[1] - left[1])[0] ?? ["", 0];
+  const alive = await evaluate("1 + 1");
+  check("tabs-responsive", alive === 2, alive === 2 ? `${tabCount} tabs clicked, the page still answers` : "the page stopped answering during the tab sweep");
+  check(
+    "no-request-storm",
+    worst[1] <= 30,
+    `worst path ${worst[0] || "-"} x${worst[1]} while sweeping ${tabCount} tabs (${swept.length} panel requests)`
+  );
 
   ws.close();
 }
