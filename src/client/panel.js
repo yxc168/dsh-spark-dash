@@ -864,7 +864,7 @@ export function SparkPage(props) {
               style: { ...S.tab(activeTab === id), display: 'inline-flex', alignItems: 'center', gap: 5 },
               onClick: () => setTab(id),
             },
-            (entryFor(id)?.label ?? (() => id))(t),
+            (railTabs.find((entry) => entry.id === id)?.label ?? entryFor(id)?.label ?? (() => id))(t),
             badgeCount > 0
               ? h('span', { className: 'sd-num', style: { ...S.pill(overdueTodos > 0 ? C.bad : id.startsWith('project:') ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: '15px', padding: '0 5px' } }, badgeCount > 99 ? '99+' : String(badgeCount))
               : null

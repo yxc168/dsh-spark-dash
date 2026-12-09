@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.6" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.7" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -7720,7 +7720,7 @@ ${item.content}`);
                 style: { ...S.tab(activeTab === id), display: "inline-flex", alignItems: "center", gap: 5 },
                 onClick: () => setTab(id)
               },
-              (entryFor(id)?.label ?? (() => id))(t2),
+              (railTabs.find((entry) => entry.id === id)?.label ?? entryFor(id)?.label ?? (() => id))(t2),
               badgeCount > 0 ? h("span", { className: "sd-num", style: { ...S.pill(overdueTodos > 0 ? C.bad : id.startsWith("project:") ? C.warn : C.brand), fontSize: 10.5, fontWeight: 600, lineHeight: "15px", padding: "0 5px" } }, badgeCount > 99 ? "99+" : String(badgeCount)) : null
             );
           })

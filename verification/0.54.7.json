@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "version": "0.54.7",
+  "codeHash": "e9c55249d22cb15b8939d1866dd51865f2fc5ba98e8f970c76886797a534a034",
+  "at": "2026-12-09T06:35:28.786Z",
+  "platform": "darwin",
+  "host": "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
+  "checks": [
+    {
+      "name": "host-boots",
+      "ok": true,
+      "detail": "dsh web is serving"
+    },
+    {
+      "name": "browser-starts",
+      "ok": true,
+      "detail": "CDP is answering"
+    },
+    {
+      "name": "trigger-present",
+      "ok": true,
+      "detail": "sidebar trigger is in the DOM"
+    },
+    {
+      "name": "panel-renders",
+      "ok": true,
+      "detail": "panel box 718x377"
+    },
+    {
+      "name": "panel-chrome",
+      "ok": true,
+      "detail": "panel header is visible"
+    },
+    {
+      "name": "tabs-responsive",
+      "ok": true,
+      "detail": "0 tabs clicked, the page still answers"
+    },
+    {
+      "name": "no-request-storm",
+      "ok": true,
+      "detail": "worst path /spark-dash/api/dashboard x3 while sweeping 0 tabs (16 panel requests)"
+    }
+  ],
+  "error": null
+}

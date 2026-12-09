@@ -1552,3 +1552,23 @@ test("0.54.1: two model-list loads at once share one request", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test("project menus in the rail show the project name, not the fallback id", async () => {
+  const opened = await applyWith(openStub(true));
+  const page = opened.find((entry) => entry.options.id === "spark-dash-panel");
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? openStub(true) : undefined));
+  const { store } = mod.__internals;
+  store.set("auth", { session: { ok: true, session: { username: "owner", role: "admin" }, menus: ["*"], projects: [1, 2] } });
+  store.set("gateway", { data: { mode: "admin" } });
+  store.set("projects", {
+    visible: [
+      { id: 1, name: "三只松鼠 · 合肥" },
+      { id: 2, name: "三只松鼠 · 长沙" },
+    ],
+  });
+  const text = JSON.stringify(render(page.component({ t: (key) => key })));
+  assert.ok(text.includes("三只松鼠 · 合肥"), "the rail uses the loaded project name");
+  assert.ok(text.includes("三只松鼠 · 长沙"), "and the second project");
+  assert.ok(!text.includes("tabProjects 1"), "no fallback id label");
+});
