@@ -1,4 +1,4 @@
-"""Data domains (0.50.0): the permission is the menu, the domain is the data.
+"""Data-domain vocabulary (0.50.0, narrowed in 0.52.0).
 
 A todo belongs to exactly one domain and the domain is what a menu grants:
 
@@ -8,17 +8,18 @@ A todo belongs to exactly one domain and the domain is what a menu grants:
     project:<id>  → that project's data
     org           → the general domain, which has NO menu (see below)
 
-待办 itself is a global function, so it is never granted; it only decides which
-of these domains its rows may come from. Kept in its own module so both
-`todos`-side and `attachments`-side code can use it without an import cycle.
+Since 0.52.0 this module only supplies the VOCABULARY (`todo_domain`, the domain
+map). The decisions -- who may read or manage a row -- live in `policy.py`, the
+one policy decision point. The old function names below survive one release as
+aliases so external callers do not break in the same commit as the move; nothing
+in the gateway calls them any more.
 
-The vocabulary is NOT defined here: it comes from `shared/menus.json` through
-config.py, so the gateway, the client and this module cannot drift apart.
+The menu vocabulary itself is NOT defined here: it comes from `shared/menus.json`
+through config.py, so the gateway, the client and this module cannot drift apart.
 """
 from __future__ import annotations
 
-from config import GENERAL_DOMAIN, GENERAL_DOMAIN_VISIBILITY, MENU_DOMAINS, MENUS, PROJECT_MENU_PREFIX
-from auth import is_admin_user, menus_for
+from config import GENERAL_DOMAIN, GENERAL_DOMAIN_VISIBILITY, MENU_DOMAINS, PROJECT_MENU_PREFIX  # noqa: F401
 
 # The single documented exception to `domain = permission`: the general domain has
 # no menu behind it, so only the people a todo concerns (and the admin) may read or
@@ -36,60 +37,25 @@ def todo_domain(row) -> str:
     if domain:
         return domain
     pid = item.get("project_id")
-    return f"project:{int(pid)}" if pid is not None else GLOBAL_DOMAIN
+    return f"{PROJECT_MENU_PREFIX}{int(pid)}" if pid is not None else GLOBAL_DOMAIN
 
 
+# ── compatibility aliases (0.52.0) ─────────────────────────────────────────
+# Same behaviour, new names in `policy.py`. Kept for one release: a deployed
+# gateway module and any local script may still import the 0.50.0 names.
 def readable_domains(conn, actor: str, user: dict | None, allowed_pids: set[int] | None = None) -> set[str]:
-    """Every domain this account may read: its menus + its project menus.
+    from policy import Principal, visible_domains
 
-    The general domain (`org`) is deliberately NOT here: an unclassified todo is
-    nobody's menu, so it is only readable by the people it concerns (creator,
-    assignee, transfer target) and the admin. Otherwise "everyone can use 待办"
-    would quietly mean "everyone can read every general task".
-    """
-    menus = menus_for(actor, user)
-    if "*" in menus:
-        return {"*"}
-    domains: set[str] = set()
-    for menu in menus:
-        domain = MENU_DOMAINS.get(menu)
-        if domain:
-            domains.add(domain)
-    pids = allowed_pids
-    if pids is None:
-        pids = {
-            int(r["project_id"])
-            for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
-        }
-    domains.update(f"project:{int(pid)}" for pid in pids)
-    return domains
+    return visible_domains(Principal(actor, user, conn, allowed_pids))
 
 
 def can_read_todo(conn, row, actor: str, user: dict | None, allowed_pids: set[int] | None = None) -> bool:
-    """Readable if it concerns you or falls inside a domain your menus cover."""
-    if is_admin_user(user):
-        return True
-    item = dict(row)
-    if actor in (item.get("creator"), item.get("assignee"), item.get("transfer_to")):
-        return True
-    domains = readable_domains(conn, actor, user, allowed_pids)
-    return "*" in domains or todo_domain(item) in domains
+    from policy import Principal, can_read_row
+
+    return can_read_row(Principal(actor, user, conn, allowed_pids), row)
 
 
 def can_manage_todo(conn, row, actor: str, user: dict | None, allowed_pids: set[int] | None = None) -> bool:
-    """Who may edit content, reassign or delete it.
+    from policy import Principal, can_manage_row
 
-    Holding the menu grants the whole function inside that domain ("有该菜单就有
-    该菜单下所有功能和信息权限"), but the general domain has no menu: there only the
-    creator and the admin may manage it.
-    """
-    if is_admin_user(user):
-        return True
-    item = dict(row)
-    if item.get("creator") == actor:
-        return True
-    domain = todo_domain(item)
-    if domain == GLOBAL_DOMAIN:
-        return False
-    domains = readable_domains(conn, actor, user, allowed_pids)
-    return "*" in domains or domain in domains
+    return can_manage_row(Principal(actor, user, conn, allowed_pids), row)

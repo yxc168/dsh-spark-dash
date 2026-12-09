@@ -34,16 +34,10 @@ from projects import _has_any_projects, _project_lookup_map, user_project_ids
 from attachments import _load_todo_attachments_map
 
 
-# Data domains live in `domains.py` (no import cycle with attachments). Re-exported
-# here so todo-side callers keep importing one module.
-from domains import (  # noqa: E402
-    GLOBAL_DOMAIN,
-    MENU_DOMAINS,
-    can_manage_todo,
-    can_read_todo,
-    readable_domains,
-    todo_domain,
-)
+# Data-domain vocabulary lives in `domains.py`; the decisions live in `policy.py`
+# (0.52.0). Re-exported here so todo-side callers keep importing one module.
+from domains import GLOBAL_DOMAIN, MENU_DOMAINS, todo_domain  # noqa: E402
+from policy import Principal, visible_domains  # noqa: E402
 
 
 def extract_json_payload(raw_text: str):
@@ -355,7 +349,7 @@ def todo_summary(actor: str, user: dict | None) -> dict:
             if admin:
                 total_open = conn.execute("SELECT COUNT(*) FROM todos WHERE status != 'done'").fetchone()[0]
             else:
-                domains = readable_domains(conn, actor, user)
+                domains = visible_domains(Principal(actor, user, conn))
                 placeholders = ",".join("?" for _ in domains)
                 total_open = conn.execute(
                     f"SELECT COUNT(*) FROM todos WHERE status != 'done' AND (domain IN ({placeholders}) OR creator = ? OR assignee = ?)",

@@ -141,6 +141,19 @@ from notify import (  # noqa: F401
     resolve_notify_target,
     send_feishu_webhook,
 )
+from policy import (  # noqa: F401
+    CAPABILITY_FUNCTIONS,
+    Principal,
+    can_manage_row,
+    can_read_row,
+    decide,
+    function_for_capability,
+    is_system_function,
+    menu,
+    row_resource,
+    system_function,
+    visible_domains,
+)
 from todos import todo_dispatch  # noqa: F401
 from todo_parse import (  # noqa: F401
     _match_visible_member,

@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.51.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.52.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -166,6 +166,7 @@
       usersPickerHint: "A checked menu opens everything inside it; unchecking revokes the whole menu",
       usersPickerProjects: "Project access",
       usersPickerMenus: "Menu permissions",
+      usersSystemFunctions: "System functions: \u5F85\u529E (everyone, not granted \u2014 they only limit which data is visible)",
       usersSecSystem: "Devices & System",
       usersSearchPlaceholder: "Search by username or role note\u2026",
       usersMoreActions: "More",
@@ -635,6 +636,7 @@
       usersPickerHint: "\u52FE\u9009\u5373\u62E5\u6709\u8BE5\u83DC\u5355\u4E0B\u5168\u90E8\u529F\u80FD\u4E0E\u4FE1\u606F\uFF1B\u53D6\u6D88\u52FE\u9009\u5373\u6574\u4F53\u6536\u56DE",
       usersPickerProjects: "\u9879\u76EE\u6743\u9650",
       usersPickerMenus: "\u83DC\u5355\u6743\u9650",
+      usersSystemFunctions: "\u7CFB\u7EDF\u529F\u80FD\uFF1A\u5F85\u529E\uFF08\u5168\u5458\u9ED8\u8BA4\uFF0C\u4E0D\u53C2\u4E0E\u6388\u6743\uFF0C\u53EA\u6309\u6570\u636E\u57DF\u9650\u5B9A\u53EF\u89C1\u8303\u56F4\uFF09",
       usersSecSystem: "\u8BBE\u5907\u4E0E\u7CFB\u7EDF",
       usersSearchPlaceholder: "\u6309\u7528\u6237\u540D\u6216\u5C97\u4F4D\u5907\u6CE8\u641C\u7D22\u2026",
       usersMoreActions: "\u66F4\u591A",
@@ -1629,6 +1631,8 @@
         roles: ["admin"]
       }
     ],
+    systemFunctions: ["todos", "account"],
+    systemFunctionsComment: "System functions (0.52.0): every signed-in account has them, so they are never granted and never revoked. `todos` = \u5F85\u529E collaboration; `account` = the personal centre (profile, own token usage, own MCP token). A system function decides which DATA it may see through `domain` rules, not through a grant.",
     generalDomain: {
       id: "org",
       visibility: "personal",
@@ -5935,6 +5939,9 @@ ${item.content}`);
         )
       ),
       noteLine2(accounts.note),
+      // REQ-032: 待办 is a system function, so it is deliberately absent from the
+      // menu column. Say so out loud instead of leaving an empty-looking table cell.
+      h("div", { style: { ...S.dim, fontSize: 11.5 } }, t2("usersSystemFunctions")),
       visibleMembers.length === 0 ? h("div", { style: { ...S.dim, padding: "20px 0" } }, t2("usersNoMatches")) : h(
         "div",
         { style: { overflowX: "auto" } },

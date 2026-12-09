@@ -12,7 +12,8 @@ import time
 from config import COMMENT_MAX_CHARS, TODOS_LOCK
 from storage import _todos_conn, audit
 from auth import is_admin_user
-from projects import _can_access_project, _can_view_todo
+from policy import Principal, can_read_row
+from projects import _can_access_project
 
 VALID_TARGET_TYPES = ("todo", "project_item")
 
@@ -60,7 +61,7 @@ def _check_target_access(conn: sqlite3.Connection, actor: str, user: dict | None
         row = conn.execute("SELECT * FROM todos WHERE id = ?", (int(target_id),)).fetchone()
         if not row:
             return 404, "todo not found"
-        if not _can_view_todo(conn, dict(row), actor, user):
+        if not can_read_row(Principal(actor, user, conn), dict(row)):
             return 403, "no permission to view or comment on this todo"
         return 200, None
     if target_type == "project_item":

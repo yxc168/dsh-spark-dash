@@ -41,7 +41,8 @@ from projects import (
 from attachments import _load_todo_attachments_map
 from comments import _delete_comments_for, _load_comments_map
 from notify import notify_event_async
-from domains import GLOBAL_DOMAIN, can_manage_todo, can_read_todo, readable_domains, todo_domain
+from domains import GLOBAL_DOMAIN, todo_domain
+from policy import Principal, can_manage_row, decide, system_function, visible_domains
 from todo_helpers import (
     _maybe_spawn_reply_summary,
     _todo_public,
@@ -52,8 +53,9 @@ from todo_helpers import (
 
 def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
     """Handle /v1/op/todos with strict server-side permission, project isolation and audit checks."""
-    if not has_capability(actor, user, "tab.todos"):
-        audit({"kind": "todo", "op": str(body.get("action") or "list"), "account": actor, "result": "denied", "need": "tab.todos"})
+    # 0.52.0: 待办 is a system function, so the door is `policy.decide`, not a grant.
+    if not decide(Principal(actor, user), "use", system_function("todos")):
+        audit({"kind": "todo", "op": str(body.get("action") or "list"), "account": actor, "result": "denied", "need": "todos"})
         return 403, {"ok": False, "error": "this account has no tab.todos"}
 
     action = str(body.get("action") or "list").strip()
@@ -101,7 +103,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     clauses.append("creator = ?")
                     params.append(actor)
                 elif scope == "all" and not admin:
-                    domains = readable_domains(conn, actor, user, allowed_pids)
+                    domains = visible_domains(Principal(actor, user, conn, allowed_pids))
                     if "*" not in domains:
                         placeholders = ",".join("?" for _ in domains)
                         clauses.append(
@@ -218,7 +220,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
 
                 pid = int(project_row["id"]) if project_row else None
                 domain = f"project:{pid}" if pid is not None else str(body.get("domain") or GLOBAL_DOMAIN).strip()
-                if pid is None and domain != GLOBAL_DOMAIN and "*" not in (domains := readable_domains(conn, actor, user, allowed_pids)) and domain not in domains:
+                if pid is None and domain != GLOBAL_DOMAIN and "*" not in (domains := visible_domains(Principal(actor, user, conn, allowed_pids))) and domain not in domains:
                     return 400, {"ok": False, "error": f"this account has no menu for domain '{domain}'"}
 
                 if body.get("dryRun") is True:
@@ -275,7 +277,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
                 is_assignee = existing["assignee"] == actor
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
 
                 if not (is_creator or is_assignee or is_manager):
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "result": "denied"})
@@ -458,7 +460,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
                 is_assignee = existing["assignee"] == actor
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
                 if not (is_creator or is_assignee or is_manager):
                     audit({"kind": "todo", "op": "reply", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to reply to this todo"}
@@ -533,7 +535,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 }
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
                 is_creator = existing["creator"] == actor
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
                 # Bouncing the work back is a creator/admin privilege only: inside a
                 # domain a manager could otherwise rubber-stamp their own transfer.
                 if not (is_creator or admin) and target_user == existing["creator"]:
@@ -588,7 +590,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 existing_pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
                 if existing["assignee"] != actor and existing["creator"] != actor and not is_manager:
                     return 403, {"ok": False, "error": "not allowed to cancel this transfer"}
                 if not existing.get("transfer_to"):
@@ -708,7 +710,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     int(r["project_id"])
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
-                is_manager = can_manage_todo(conn, row, actor, user, allowed_pids) and row["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), row) and row["assignee"] != actor
                 if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}

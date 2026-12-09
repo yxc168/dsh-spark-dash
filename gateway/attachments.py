@@ -29,8 +29,8 @@ from pathlib import Path
 from config import *
 from storage import _todos_conn, audit
 from auth import has_capability, is_admin_user
-from domains import can_manage_todo
-from projects import _can_access_project, _can_view_todo
+from policy import Principal, can_manage_row, can_read_row, decide, system_function
+from projects import _can_access_project
 
 def _sanitize_filename(raw_name: str) -> str:
     """Keep a readable, path-traversal-proof filename (supports CJK)."""
@@ -212,13 +212,14 @@ def _load_todo_attachments_map(conn: sqlite3.Connection, rows: list[dict]) -> di
 
 def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
     """Handle POST /v1/op/todos/attachments: upload / delete / read (REQ-022)."""
-    if not has_capability(actor, user, "tab.todos"):
-        audit({"kind": "todo-att", "op": str(body.get("action") or ""), "account": actor, "result": "denied", "need": "tab.todos"})
+    # 0.52.0: the door is the system function `todos`, decided by policy.py.
+    if not decide(Principal(actor, user), "use", system_function("todos")):
+        audit({"kind": "todo-att", "op": str(body.get("action") or ""), "account": actor, "result": "denied", "need": "todos"})
         return 403, {"ok": False, "error": "this account has no tab.todos"}
 
     action = str(body.get("action") or "").strip()
     admin = is_admin_user(user)
-    # 0.50.0: visibility is a data-domain question; see todo_helpers.can_read_todo.
+    # 0.52.0: visibility is a data-domain question; `policy.can_read_row` answers it.
 
     if action == "upload":
         try:
@@ -254,7 +255,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
                 if not (existing["assignee"] == actor or existing["creator"] == actor or is_manager):
                     audit({"kind": "todo-att", "op": "upload", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to upload attachment to this todo"}
@@ -317,7 +318,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
                     for r in conn.execute("SELECT project_id FROM project_members WHERE username = ?", (actor,)).fetchall()
                 }
                 pid = int(existing["project_id"]) if existing.get("project_id") is not None else None
-                is_manager = can_manage_todo(conn, existing, actor, user, allowed_pids) and existing["assignee"] != actor
+                is_manager = can_manage_row(Principal(actor, user, conn, allowed_pids), existing) and existing["assignee"] != actor
                 is_creator = existing["creator"] == actor
                 if existing["status"] == "done" and not (is_creator or is_manager):
                     return 403, {"ok": False, "error": "任务完成后不能删除附件"}
@@ -353,7 +354,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
                 if not att:
                     return 404, {"ok": False, "error": "attachment not found"}
                 todo_row = conn.execute("SELECT * FROM todos WHERE id = ?", (att["todo_id"],)).fetchone()
-                if not todo_row or not _can_view_todo(conn, dict(todo_row), actor, user):
+                if not todo_row or not can_read_row(Principal(actor, user, conn), dict(todo_row)):
                     audit({"kind": "todo-att", "op": "read", "account": actor, "attId": att_id, "result": "denied"})
                     return 403, {"ok": False, "error": "not allowed to read this attachment"}
                 att_d = dict(att)
@@ -377,7 +378,7 @@ def todo_attachments_dispatch(actor: str, user: dict | None, body: dict) -> tupl
 
 def todo_attachment_download(actor: str, user: dict | None, att_id: int) -> tuple[int, dict | None, bytes | None, str | None, str | None]:
     """Authenticated binary download for GET /v1/op/todos/attachments/<id>."""
-    if not has_capability(actor, user, "tab.todos"):
+    if not decide(Principal(actor, user), "use", system_function("todos")):
         return 403, {"ok": False, "error": "this account has no tab.todos"}, None, None, None
     with TODOS_LOCK:
         conn = _todos_conn()
@@ -386,7 +387,7 @@ def todo_attachment_download(actor: str, user: dict | None, att_id: int) -> tupl
             if not att:
                 return 404, {"ok": False, "error": "attachment not found"}, None, None, None
             todo_row = conn.execute("SELECT * FROM todos WHERE id = ?", (att["todo_id"],)).fetchone()
-            if not todo_row or not _can_view_todo(conn, dict(todo_row), actor, user):
+            if not todo_row or not can_read_row(Principal(actor, user, conn), dict(todo_row)):
                 audit({"kind": "todo-att", "op": "download", "account": actor, "attId": att_id, "result": "denied"})
                 return 403, {"ok": False, "error": "not allowed to download this attachment"}, None, None, None
             att_d = dict(att)

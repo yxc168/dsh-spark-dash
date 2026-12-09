@@ -127,26 +127,29 @@ def project_ids_for(name: str, user: dict | None = None) -> set[int]:
 
 
 def has_capability(name: str, user: dict | None, need: str | None) -> bool:
-    """The single gate. Names in `need` are menu ids, plus the global functions.
+    """The menu/system-function door. The answer comes from `policy.decide()`.
 
-    Kept under its old name because it is one gate today (a menu is the
-    permission); the vocabulary is what changed.
+    Since 0.52.0 this function no longer decides anything: it translates a legacy
+    capability name into a `policy` question (`system-function`, `menu`, or a
+    project id) and returns the verdict. That keeps ONE decision point in the
+    gateway instead of two that can drift.
     """
     if not need:
         return True
-    if need in ("tab.todos", "todos.view_all", "comments", "members"):
-        # 待办 is a global function: everyone signed in may open it. What it can
+    # Imported here, not at module scope: policy.py imports this module for
+    # `menus_for` / `is_admin_user`, so a top-level import would close the cycle.
+    from policy import Principal, decide, function_for_capability, menu, system_function
+
+    principal = Principal(name, user)
+    fn = function_for_capability(need)
+    if fn:
+        # 待办 is a system function: everyone signed in may open it. What it can
         # READ is limited by `domain` rules, not by this gate.
-        return True
-    menus = menus_for(name, user)
-    if "*" in menus:
-        return True
+        return decide(principal, "use", system_function(fn))
     if need == "tab.projects":
-        return bool(project_ids_for(name, user))
-    if need.startswith(PROJECT_MENU_PREFIX):
-        return int(need[len(PROJECT_MENU_PREFIX):]) in project_ids_for(name, user)
+        return principal.is_admin or bool(principal.project_ids())
     translated = LEGACY_CAP_MENUS.get(need, need)
-    return translated in menus
+    return decide(principal, "read", menu(translated))
 
 
 def menus_public() -> dict:

@@ -24,6 +24,8 @@
       "roles": ["admin"]
     }
   ],
+  "systemFunctions": ["todos", "account"],
+  "systemFunctionsComment": "System functions (0.52.0): every signed-in account has them, so they are never granted and never revoked. `todos` = 待办 collaboration; `account` = the personal centre (profile, own token usage, own MCP token). A system function decides which DATA it may see through `domain` rules, not through a grant.",
   "generalDomain": {
     "id": "org",
     "visibility": "personal",

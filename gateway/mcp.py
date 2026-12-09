@@ -29,6 +29,7 @@ from pathlib import Path
 from config import *
 from storage import _read_json, _write_json, audit, token_hash
 from auth import has_capability, load_users
+from policy import Principal, decide, system_function
 from projects import _resolve_project_ref, op_members, op_projects, visible_projects_for
 from attachments import project_item_attachments_dispatch, todo_attachments_dispatch
 from comments import comments_dispatch
@@ -281,8 +282,10 @@ def _mcp_tool_result(data: dict, *, is_error: bool = False, text_summary: str | 
 def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> dict:
     args = args if isinstance(args, dict) else {}
 
-    if not has_capability(actor, user, "tab.todos"):
-        audit({"kind": "mcp", "op": name, "account": actor, "result": "denied", "status": 403, "need": "tab.todos"})
+    # 0.52.0: the four team_todo_* tools are the `todos` system function; the
+    # verdict comes from policy.py, not from a grant of their own.
+    if not decide(Principal(actor, user), "use", system_function("todos")):
+        audit({"kind": "mcp", "op": name, "account": actor, "result": "denied", "status": 403, "need": "todos"})
         return _mcp_tool_result({"ok": False, "status": 403, "error": "this account has no tab.todos"}, is_error=True, text_summary="[403] this account has no tab.todos")
 
     if name == "team_projects":

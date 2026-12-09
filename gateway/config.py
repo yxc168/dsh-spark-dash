@@ -115,6 +115,12 @@ def _load_menu_model() -> dict:
 
 MENU_MODEL = _load_menu_model()
 MENUS = tuple(entry["id"] for entry in MENU_MODEL["menus"])
+# System functions (0.52.0): had by every signed-in account, never granted, never
+# revoked -- the opposite of a menu. They are listed in the same vocabulary file so
+# `policy.py` and the client cannot disagree about what counts as one.
+SYSTEM_FUNCTIONS: tuple[str, ...] = tuple(MENU_MODEL.get("systemFunctions") or ())
+if not SYSTEM_FUNCTIONS:
+    raise RuntimeError("shared/menus.json must declare systemFunctions (0.52.0 model)")
 MENU_DOMAINS = {entry["id"]: entry["domain"] for entry in MENU_MODEL["menus"]}
 MENU_LABELS = {entry["id"]: entry.get("labelKey") or entry["id"] for entry in MENU_MODEL["menus"]}
 MENU_ROLES = {entry["id"]: list(entry.get("roles") or []) for entry in MENU_MODEL["menus"]}

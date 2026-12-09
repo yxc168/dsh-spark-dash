@@ -460,19 +460,14 @@ def op_projects(actor: str, user: dict | None) -> dict:
     }
 
 def _can_view_todo(conn: sqlite3.Connection, todo_row: dict, actor: str, user: dict | None) -> bool:
-    if is_admin_user(user):
-        return True
-    if todo_row["creator"] == actor or todo_row["assignee"] == actor or todo_row.get("transfer_to") == actor:
-        return True
-    pid = int(todo_row["project_id"]) if todo_row.get("project_id") is not None else None
-    if pid is not None:
-        is_member = conn.execute(
-            "SELECT 1 FROM project_members WHERE project_id = ? AND username = ?",
-            (pid, actor),
-        ).fetchone()
-        if is_member and has_capability(actor, user, "todos.view_all"):
-            return True
-    return False
+    """Compatibility wrapper: the row-visibility rule lives in `policy.py` (0.52.0).
+
+    Kept because `gateway.py` re-exports it and older callers import it; it now
+    answers through `policy.can_read_row` so there is one rule, not two.
+    """
+    from policy import Principal, can_read_row
+
+    return can_read_row(Principal(actor, user, conn), dict(todo_row))
 
 def _can_access_project(conn: sqlite3.Connection, project_id: int, actor: str, user: dict | None) -> tuple[bool, bool]:
     """Return (can_view, can_manage) for a project."""

@@ -505,6 +505,9 @@ function PeopleWorkbench({ t, accounts, projects, menus, actions }) {
       )
     ),
     noteLine(accounts.note),
+    // REQ-032: 待办 is a system function, so it is deliberately absent from the
+    // menu column. Say so out loud instead of leaving an empty-looking table cell.
+    h('div', { style: { ...S.dim, fontSize: 11.5 } }, t('usersSystemFunctions')),
     visibleMembers.length === 0
       ? h('div', { style: { ...S.dim, padding: '20px 0' } }, t('usersNoMatches'))
       : h(
