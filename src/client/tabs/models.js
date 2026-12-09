@@ -3,9 +3,10 @@
  * update it from its recipe, remove it. Also the deploy form: a GitHub link in,
  * a plan and a running job out.
  */
-import { h } from '../core.js';
+import { h, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
+import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
 import { SERVICES } from './services.js';
 
 function ModelsBody({ ctx }) {
@@ -16,8 +17,15 @@ function ModelsBody({ ctx }) {
   const section = sectionEl;
   const kv = kvRows;
   const setDeploy = (patch) => ctx.store.set('deploy', patch);
+  // 0.53.0: switching and deploying a model are L2 -- type the name to confirm.
+  const [deployAsk, setDeployAsk] = useState(false);
+  const [deployName, setDeployName] = useState('');
+  const [delName, setDelName] = useState('');
+  const [switchName, setSwitchName] = useState('');
 
   const llm = models.rows.filter((model) => model.kind !== 'small');
+  const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
+  const deployRepo = repoNameFromUrl(deploy.url);
 
   return h(
     'div',
@@ -36,10 +44,27 @@ function ModelsBody({ ctx }) {
         ),
         h(
           'button',
-          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void actions.startDeploy(), disabled: deploy.jobBusy || !deploy.url.trim() },
+          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
           deploy.jobBusy ? t('deployRunning') : t('deploy')
         )
       ),
+      deployAsk
+        ? h(ConfirmGate, {
+            t,
+            kind: 'modelDeploy',
+            detail: `${deployRepo || deploy.url} · 部署会拉镜像与权重并停掉同端口的旧配方。`,
+            resourceName: deployRepo,
+            value: deployName,
+            onChange: setDeployName,
+            onConfirm: (payload) => {
+              setDeployAsk(false);
+              setDeployName('');
+              void actions.startDeploy('llm', payload);
+            },
+            onCancel: () => setDeployAsk(false),
+            busy: deploy.jobBusy,
+          })
+        : null,
       deploy.plan
         ? h(
             'div',
@@ -72,6 +97,26 @@ function ModelsBody({ ctx }) {
       t('tabModels'),
       h('div', { style: { ...S.dim, marginBottom: 10 } }, t('modelsHint')),
       models.error ? h('div', { style: S.err }, `${t('error')}: ${models.error}`) : null,
+      switchTarget
+        ? h(ConfirmGate, {
+            t,
+            kind: 'modelSwitch',
+            detail: `正在运行的引擎会被停止，然后启动「${modelDisplayName(switchTarget)}」，期间模型不可用。`,
+            resourceName: modelDisplayName(switchTarget),
+            value: switchName,
+            onChange: setSwitchName,
+            onConfirm: (payload) => {
+              setSwitchName('');
+              ctx.store.set('models', { switchAsk: null });
+              void actions.switchModel(switchTarget, payload);
+            },
+            onCancel: () => {
+              setSwitchName('');
+              ctx.store.set('models', { switchAsk: null });
+            },
+            busy: models.switchJob?.state === 'running',
+          })
+        : null,
       models.busy && models.rows.length === 0
         ? h('div', { style: S.dim }, t('loading'))
         : models.rows.length === 0
@@ -159,15 +204,33 @@ function ModelsBody({ ctx }) {
           ),
           h(
             'div',
-            { style: { display: 'flex', gap: 8, marginTop: 10 } },
+            { style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 } },
+            h('div', { style: { ...S.dim, fontSize: 11.5 } }, `${t('confirmTypeName')}: ${modelDisplayName(models.delPlan.model)}`),
+            h('input', {
+              type: 'text',
+              className: 'sd-input',
+              value: delName,
+              placeholder: modelDisplayName(models.delPlan.model),
+              onChange: (event) => setDelName(event.target.value),
+              style: { ...S.input, fontFamily: 'ui-monospace, monospace' },
+            }),
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8 } },
             h(
               'button',
               {
                 type: 'button',
                 className: 'sd-btn',
                 style: S.danger,
-                disabled: models.delJob?.state === 'running',
-                onClick: () => void actions.deleteModel(models.rows.find((row) => row.id === models.delAsk) ?? {}),
+                disabled:
+                  models.delJob?.state === 'running' ||
+                  delName.trim() !== modelDisplayName(models.delPlan.model),
+                onClick: () => {
+                  const target = models.rows.find((row) => row.id === models.delAsk) ?? {};
+                  setDelName('');
+                  void actions.deleteModel(target, { confirm: true, confirmName: delName.trim() });
+                },
               },
               models.delJob?.state === 'running' ? t('removing') : t('removeConfirm')
             ),
@@ -177,9 +240,10 @@ function ModelsBody({ ctx }) {
                 type: 'button',
                 className: 'sd-btn',
                 style: S.btn,
-                onClick: () => ctx.store.set('models', { delPlan: null, delAsk: null, delJob: null }),
+                onClick: () => { setDelName(''); ctx.store.set('models', { delPlan: null, delAsk: null, delJob: null }); },
               },
               t('close')
+            )
             )
           ),
           models.delJob

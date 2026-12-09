@@ -2,9 +2,10 @@
  * Services: the small recipes (OCR engines and the like) with start / stop /
  * remove, and the same deploy form with `kind=small`.
  */
-import { h } from '../core.js';
+import { h, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
+import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
 
 function ServicesBody({ ctx }) {
   const { t, actions } = ctx;
@@ -13,7 +14,15 @@ function ServicesBody({ ctx }) {
   const deploy = useSlice('deploy');
   const section = sectionEl;
   const setDeploy = (patch) => ctx.store.set('deploy', patch);
+  // 0.53.0: the small recipes get the same L2 gate as the large ones.
+  const [deployAsk, setDeployAsk] = useState(false);
+  const [deployName, setDeployName] = useState('');
+  const [switchName, setSwitchName] = useState('');
+  const [serviceAsk, setServiceAsk] = useState(null);
+  const [serviceName, setServiceName] = useState('');
   const small = models.rows.filter((model) => model.kind === 'small');
+  const switchTarget = models.switchAsk ? small.find((model) => model.id === models.switchAsk) ?? null : null;
+  const deployRepo = repoNameFromUrl(deploy.url);
 
   return h(
     'div',
@@ -32,14 +41,78 @@ function ServicesBody({ ctx }) {
         ),
         h(
           'button',
-          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void actions.startDeploy('small'), disabled: deploy.jobBusy || !deploy.url.trim() },
+          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
           deploy.jobBusy ? t('deployRunning') : t('deploy')
         )
       ),
+      deployAsk
+        ? h(ConfirmGate, {
+            t,
+            kind: 'modelDeploy',
+            detail: `${deployRepo || deploy.url} · 部署会拉镜像与权重。`,
+            resourceName: deployRepo,
+            value: deployName,
+            onChange: setDeployName,
+            onConfirm: (payload) => {
+              setDeployAsk(false);
+              setDeployName('');
+              void actions.startDeploy('small', payload);
+            },
+            onCancel: () => setDeployAsk(false),
+            busy: deploy.jobBusy,
+          })
+        : null,
       deploy.job
         ? h('div', { style: { marginTop: 10 } }, stages(deploy.job.stages, 140))
         : null
     ),
+    serviceAsk
+      ? section(
+          '',
+          h(ConfirmGate, {
+            t,
+            kind: 'modelDelete',
+            detail: `删除小配方「${serviceAsk.name ?? serviceAsk.containerName ?? serviceAsk.id}」会移除它的容器与配方目录，权重按删除计划保留或清理。`,
+            resourceName: String(serviceAsk.name ?? serviceAsk.containerName ?? serviceAsk.id ?? ''),
+            value: serviceName,
+            onChange: setServiceName,
+            onConfirm: (payload) => {
+              const target = serviceAsk;
+              setServiceAsk(null);
+              setServiceName('');
+              void actions.serviceAct(target, 'delete', payload);
+            },
+            onCancel: () => {
+              setServiceAsk(null);
+              setServiceName('');
+            },
+            busy: services.busy != null,
+          })
+        )
+      : null,
+    switchTarget
+      ? section(
+          '',
+          h(ConfirmGate, {
+            t,
+            kind: 'modelSwitch',
+            detail: `正在运行的小模型会被停止，然后启动「${modelDisplayName(switchTarget)}」。`,
+            resourceName: modelDisplayName(switchTarget),
+            value: switchName,
+            onChange: setSwitchName,
+            onConfirm: (payload) => {
+              setSwitchName('');
+              ctx.store.set('models', { switchAsk: null });
+              void actions.switchModel(switchTarget, payload);
+            },
+            onCancel: () => {
+              setSwitchName('');
+              ctx.store.set('models', { switchAsk: null });
+            },
+            busy: models.switchJob?.state === 'running',
+          })
+        )
+      : null,
     small.length > 0
       ? section(
           t('models'),
@@ -110,7 +183,7 @@ function ServicesBody({ ctx }) {
                     ),
                     h(
                       'button',
-                      { type: 'button', className: 'sd-btn', style: S.btn, disabled: services.busy != null, onClick: () => void actions.serviceAct(service, 'delete') },
+                      { type: 'button', className: 'sd-btn', style: S.danger, disabled: services.busy != null, onClick: () => setServiceAsk(service) },
                       t('remove')
                     )
                   )

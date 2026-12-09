@@ -7,6 +7,7 @@
  * - Creator/admin retain edit, delete (two-step confirm), and reopen
  */
 import { h, useState } from '../core.js';
+import { ConfirmGate } from '../confirm.js';
 import { C, Card, Field, S } from '../ui.js';
 import { CommentsThread } from '../commentsUi.js';
 import { buildTodoAiPrompt, handOffToAi } from '../handoff.js';
@@ -608,7 +609,7 @@ function TodoComposer({ t, todos, projects, actions }) {
   );
 }
 
-function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions, uiWorkspace, closePanel }) {
+function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, onConfirmDelete, actions, uiWorkspace, closePanel }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? '');
   const [transferOpen, setTransferOpen] = useState(false);
@@ -823,6 +824,17 @@ function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDe
           : null
       )
     ),
+    askDelete
+      ? h(ConfirmGate, {
+          t,
+          kind: 'todoDelete',
+          detail: `「${todo.title}」${todo.project_name ? ` · ${todo.project_name}` : ''}${todo.attachments?.length ? ` · ${todo.attachments.length} 个附件` : ''}`,
+          resourceName: todo.title,
+          onConfirm: (payload) => onConfirmDelete?.(payload),
+          onCancel: () => onAskDelete?.(),
+          busy: saving,
+        })
+      : null,
     transferOpen
       ? h(
           'div',
@@ -1168,13 +1180,10 @@ function TodosBody({ ctx }) {
                 expanded: expandedId === todo.id,
                 onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),
                 askDelete: askDeleteId === todo.id,
-                onAskDelete: () => {
-                  if (askDeleteId === todo.id) {
-                    setAskDeleteId(null);
-                    void actions.deleteTodo(todo.id);
-                  } else {
-                    setAskDeleteId(todo.id);
-                  }
+                onAskDelete: () => setAskDeleteId(askDeleteId === todo.id ? null : todo.id),
+                onConfirmDelete: (payload) => {
+                  setAskDeleteId(null);
+                  void actions.deleteTodo(todo.id, payload);
                 },
                 actions,
                 uiWorkspace: ctx.uiWorkspace,

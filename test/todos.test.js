@@ -139,8 +139,8 @@ test("member isolation and write-permission boundaries enforce 403 and audit eve
       ["todo", ["bob", { action: "update", id: 1, status: "in_progress" }]],
       ["todo", ["bob", { action: "update", id: 1, status: "done", reply_text: "已盘点完成" }]],
       ["todo", ["bob", { action: "update", id: 1, assignee: "carol" }]],
-      ["todo", ["alice", { action: "update", id: 1, title: "盘点合肥仓库存（修订）", assignee: "carol", status: "open" }]],
-      ["todo", ["alice", { action: "delete", id: 1 }]],
+      ["todo", ["alice", { action: "update", id: 1, title: "盘点合肥仓库存（修订）", assignee: "carol", status: "open", confirm: true }]],
+      ["todo", ["alice", { action: "delete", id: 1, confirm: true }]],
       ["audit"],
     ]);
 

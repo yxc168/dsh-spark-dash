@@ -197,7 +197,7 @@ MCP_TOOLS = [
     },
     {
         "name": "team_todo_update",
-        "description": "更新或删除已有团队待办：提交/补充回执（reply_text/reply_summary，完成任务必须有非空回执文字或至少1个附件）、发起/接收/退回/撤回转交（transfer_to / transfer_action）、回写 synced_ref 去重编号；创建人或管理员可改派/编辑/重开/删除（delete=true 须配合 confirmed=true）。普通员工禁止编辑/删除或绕过确认直接改派。",
+        "description": "更新或删除已有团队待办：提交/补充回执（reply_text/reply_summary，完成任务必须有非空回执文字或至少1个附件）、发起/接收/退回/撤回转交（transfer_to / transfer_action）、回写 synced_ref 去重编号；创建人或管理员可改派/编辑/重开/删除（delete=true 或改派 assignee 前，必须先向用户说明并取得同意，再传 confirmed=true——服务端对删除/改派驻留 428 二次确认）。普通员工禁止编辑/删除或绕过确认直接改派。",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -394,7 +394,7 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
                 return _mcp_tool_result(
                     {"ok": True, "action": "delete", "id": todo_id, "dryRun": True, "needsConfirmation": True, "message": f"待确认删除 #{todo_id}，请先征得用户同意后再传 delete=true, confirmed=true"},
                 )
-            code, res = todo_dispatch(actor, user, {"action": "delete", "id": todo_id})
+            code, res = todo_dispatch(actor, user, {"action": "delete", "id": todo_id, "confirm": True})
             if code >= 400:
                 audit({"kind": "mcp", "op": name, "account": actor, "result": "denied" if code == 403 else "error", "status": code})
                 return _mcp_tool_result({"ok": False, "status": code, "error": res.get("error", "delete failed")}, is_error=True, text_summary=f"[{code}] {res.get('error', 'delete failed')}")
@@ -425,6 +425,22 @@ def _mcp_execute_tool(actor: str, user: dict | None, name: str, args: dict) -> d
         for field in ("status", "assignee", "project", "title", "description", "priority", "due_date", "reply_text", "reply_summary", "synced_ref"):
             if field in args and args[field] is not None:
                 payload[field] = args[field]
+        # 0.53.0: 改派他人任务 is an L1 destructive action. The tool must have asked
+        # the human first (confirmed=true), exactly like delete does.
+        if "assignee" in payload and args.get("confirmed") is not True:
+            return _mcp_tool_result(
+                {
+                    "ok": True,
+                    "action": "reassign",
+                    "id": args.get("id"),
+                    "assignee": payload["assignee"],
+                    "dryRun": True,
+                    "needsConfirmation": True,
+                    "message": f"待确认改派 #{args.get('id')} 给 {payload['assignee']}，请先征得用户同意后再传 assignee + confirmed=true",
+                },
+            )
+        if payload.get("assignee") is not None:
+            payload["confirm"] = True
         res = {"ok": True}
         if len(payload) > 2 or not comment_text:
             code, res = todo_dispatch(actor, user, payload)

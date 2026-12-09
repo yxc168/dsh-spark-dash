@@ -28,6 +28,7 @@ from pathlib import Path
 
 from config import *
 from storage import _todos_conn, audit, user_project_ids
+import confirm
 from auth import has_capability, is_admin_user, load_users
 
 def _has_any_projects(conn: sqlite3.Connection) -> bool:
@@ -266,7 +267,7 @@ def projects_admin_public() -> dict:
             conn.close()
 
 
-def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
+def admin_projects_dispatch(body: dict, actor: str | None = None) -> tuple[int, dict]:
     action = str(body.get("action") or "list").strip()
     if action == "list":
         return 200, projects_admin_public()
@@ -365,6 +366,12 @@ def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
             pid = int(body.get("id"))
         except (TypeError, ValueError):
             return 400, {"ok": False, "error": "valid project id is required"}
+        # 0.53.0: archiving a project hides it from everyone assigned to it, so it
+        # asks twice (L1). Re-activating does not: it only gives access back.
+        if action == "project-archive":
+            passed, code, payload = confirm.require("project.archive", body, actor or "admin", {"projectId": pid})
+            if not passed:
+                return code, payload
         new_status = "archived" if action == "project-archive" else "active"
         with TODOS_LOCK:
             conn = _todos_conn()
@@ -376,6 +383,8 @@ def admin_projects_dispatch(body: dict) -> tuple[int, dict]:
             finally:
                 conn.close()
         audit({"kind": "admin", "op": action, "projectId": pid, "result": "ok"})
+        if action == "project-archive":
+            confirm.record("project.archive", actor or "admin", {"projectId": pid}, "ok")
         return 200, projects_admin_public()
 
     if action == "assign-member":

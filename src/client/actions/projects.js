@@ -210,11 +210,12 @@ export const projectsActions = {
     }
   },
 
-  async toggleProjectStatus(project) {
+  async toggleProjectStatus(project, confirm = {}) {
     store.set('projects', { note: null });
     try {
       const action = project.status === 'archived' ? 'project-activate' : 'project-archive';
-      const res = await post('/spark-dash/api/admin', { op: 'projects', args: { action, id: project.id } });
+      // 0.53.0: archive is L1; the gate hands us { confirm: true }.
+      const res = await post('/spark-dash/api/admin', { op: 'projects', args: { action, id: project.id, ...confirm } });
       if (!res?.ok) store.set('projects', { note: { tone: 'bad', text: res?.error ?? 'failed' } });
       else {
         store.set('projects', { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });

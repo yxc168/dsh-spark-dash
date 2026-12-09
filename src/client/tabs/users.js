@@ -13,6 +13,7 @@ import { C, Card, Field, PasswordField, S, sectionEl } from '../ui.js';
 import { FeishuWebhookCard } from '../commentsUi.js';
 import { useSlice } from '../state.js';
 import { MENU_IDS, menuLabelKey } from '../permissions.js';
+import { ConfirmGate } from '../confirm.js';
 
 const noteLine = (note, style) => (note ? h('div', { style: { ...(style ?? {}), fontSize: 12, color: note.tone === 'ok' ? C.okc : C.bad } }, note.text) : null);
 
@@ -177,6 +178,8 @@ function UserRow({ row, t, activeProjects, menuCatalog, actions }) {
   const [pwOpen, setPwOpen] = useState(false);
   const [pwVal, setPwVal] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
+  // 0.53.0 L2: deleting an account needs its name typed.
+  const [delName, setDelName] = useState('');
 
   const isAdmin = row.role === 'admin';
   const userProjIds = (row.projects ?? []).map(Number);
@@ -408,26 +411,31 @@ function UserRow({ row, t, activeProjects, menuCatalog, actions }) {
                     { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => setPwOpen(!pwOpen) },
                     t('resetPassword')
                   ),
-                  confirmDel
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'sd-btn',
-                          style: { ...S.danger, padding: '2px 8px', fontSize: 11 },
-                          onClick: () => {
-                            setConfirmDel(false);
-                            void actions.accountAct('accounts', { action: 'delete', username: row.username });
-                          },
-                        },
-                        t('usersDeleteConfirm')
-                      )
-                    : h(
-                        'button',
-                        { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => setConfirmDel(true) },
-                        t('deleteAccount')
-                      )
+                  h(
+                    'button',
+                    { type: 'button', className: 'sd-btn', style: { ...S.danger, padding: '2px 8px', fontSize: 11 }, onClick: () => setConfirmDel(!confirmDel) },
+                    confirmDel ? t('usersDeleteConfirm') : t('deleteAccount')
+                  )
                 )
+              : null,
+            confirmDel
+              ? h(ConfirmGate, {
+                  t,
+                  kind: 'accountDelete',
+                  detail: `删除「${row.username}」会同时吊销它的登录会话与 MCP Token，历史用量保留。`,
+                  resourceName: row.username,
+                  value: delName,
+                  onChange: setDelName,
+                  onConfirm: (payload) => {
+                    setConfirmDel(false);
+                    setDelName('');
+                    void actions.accountAct('accounts', { action: 'delete', username: row.username, ...payload });
+                  },
+                  onCancel: () => {
+                    setConfirmDel(false);
+                    setDelName('');
+                  },
+                })
               : null,
             pwOpen
               ? h(

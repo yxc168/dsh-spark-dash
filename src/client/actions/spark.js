@@ -154,10 +154,11 @@ export const sparkActions = {
     }
   },
 
-  async switchModel(model) {
+  // 0.53.0: switch / deploy / delete carry the L2 confirmation from ConfirmGate.
+  async switchModel(model, confirm = {}) {
     store.set('models', { switchAsk: null, switchJob: { state: 'running', stages: [] }, error: null });
     try {
-      const res = await post('/spark-dash/api/switch', { host: resolvedHost(), id: model.id, model });
+      const res = await post('/spark-dash/api/switch', { host: resolvedHost(), id: model.id, model, ...confirm });
       if (res.job) store.set('models', { switchJob: res.job });
       if (!res.ok && res.error) store.set('models', { error: res.error });
     } catch (e) {
@@ -187,10 +188,10 @@ export const sparkActions = {
     }
   },
 
-  async deleteModel(model) {
+  async deleteModel(model, confirm = {}) {
     store.set('models', { delJob: { state: 'running', stages: [] } });
     try {
-      const res = await post('/spark-dash/api/delete', { host: resolvedHost(), model });
+      const res = await post('/spark-dash/api/delete', { host: resolvedHost(), model, ...confirm });
       if (res.job) store.set('models', { delJob: res.job });
       if (!res.ok && res.error) store.set('models', { error: res.error });
     } catch (e) {
@@ -246,10 +247,10 @@ export const sparkActions = {
     }
   },
 
-  async serviceAct(service, action) {
+  async serviceAct(service, action, confirm = {}) {
     store.set('services', { busy: `${service.id}:${action}`, error: null });
     try {
-      const res = await post('/spark-dash/api/services/action', { host: resolvedHost(), service, action });
+      const res = await post('/spark-dash/api/services/action', { host: resolvedHost(), service, action, ...confirm });
       const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
       store.set('services', { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? 'action failed' });
       await actions.loadServices();
@@ -292,11 +293,11 @@ export const sparkActions = {
     }
   },
 
-  async startDeploy(kind = 'llm') {
+  async startDeploy(kind = 'llm', confirm = {}) {
     store.set('deploy', { planKind: kind, jobBusy: true });
     store.set('status', { error: null });
     try {
-      const res = await post('/spark-dash/api/deploy', { host: resolvedHost(), url: store.get('deploy').url, kind });
+      const res = await post('/spark-dash/api/deploy', { host: resolvedHost(), url: store.get('deploy').url, kind, ...confirm });
       if (res.job) store.set('deploy', { job: { ...res.job, stages: res.job.stages ?? [] } });
       if (!res.ok && res.error) store.set('status', { error: res.error });
     } catch (e) {

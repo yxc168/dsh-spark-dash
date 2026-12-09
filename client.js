@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.52.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.53.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -374,6 +374,10 @@
       feedbackTitle: "Report a problem",
       feedbackPlaceholder: "What went wrong? (optional, but it helps)",
       feedbackSubmit: "Send",
+      confirmTitle: "This is a destructive action",
+      confirmTypeName: "Type the name to confirm",
+      confirmYes: "Yes, do it",
+      confirmWorking: "Working\u2026",
       cancel: "Cancel",
       showPassword: "Show",
       hidePassword: "Hide",
@@ -844,6 +848,10 @@
       feedbackTitle: "\u53CD\u9988\u95EE\u9898",
       feedbackPlaceholder: "\u53D1\u751F\u4E86\u4EC0\u4E48\uFF1F\uFF08\u53EF\u7559\u7A7A\uFF0C\u4F46\u5199\u4E86\u66F4\u5BB9\u6613\u5B9A\u4F4D\uFF09",
       feedbackSubmit: "\u63D0\u4EA4",
+      confirmTitle: "\u8FD9\u662F\u5371\u9669\u64CD\u4F5C",
+      confirmTypeName: "\u8BF7\u8F93\u5165\u540D\u79F0\u4EE5\u786E\u8BA4",
+      confirmYes: "\u786E\u8BA4\u6267\u884C",
+      confirmWorking: "\u6267\u884C\u4E2D\u2026",
       cancel: "\u53D6\u6D88",
       showPassword: "\u663E\u793A",
       hidePassword: "\u9690\u85CF",
@@ -2271,11 +2279,11 @@
         store.set("projects", { note: { tone: "bad", text: message(e) } });
       }
     },
-    async toggleProjectStatus(project) {
+    async toggleProjectStatus(project, confirm = {}) {
       store.set("projects", { note: null });
       try {
         const action = project.status === "archived" ? "project-activate" : "project-archive";
-        const res = await post("/spark-dash/api/admin", { op: "projects", args: { action, id: project.id } });
+        const res = await post("/spark-dash/api/admin", { op: "projects", args: { action, id: project.id, ...confirm } });
         if (!res?.ok) store.set("projects", { note: { tone: "bad", text: res?.error ?? "failed" } });
         else {
           store.set("projects", { orgs: res.orgs ?? [], rows: res.projects ?? [], note: null });
@@ -2460,10 +2468,11 @@
         store.set("models", { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}` });
       }
     },
-    async switchModel(model) {
+    // 0.53.0: switch / deploy / delete carry the L2 confirmation from ConfirmGate.
+    async switchModel(model, confirm = {}) {
       store.set("models", { switchAsk: null, switchJob: { state: "running", stages: [] }, error: null });
       try {
-        const res = await post("/spark-dash/api/switch", { host: resolvedHost(), id: model.id, model });
+        const res = await post("/spark-dash/api/switch", { host: resolvedHost(), id: model.id, model, ...confirm });
         if (res.job) store.set("models", { switchJob: res.job });
         if (!res.ok && res.error) store.set("models", { error: res.error });
       } catch (e) {
@@ -2490,10 +2499,10 @@
         store.set("models", { error: message(e) });
       }
     },
-    async deleteModel(model) {
+    async deleteModel(model, confirm = {}) {
       store.set("models", { delJob: { state: "running", stages: [] } });
       try {
-        const res = await post("/spark-dash/api/delete", { host: resolvedHost(), model });
+        const res = await post("/spark-dash/api/delete", { host: resolvedHost(), model, ...confirm });
         if (res.job) store.set("models", { delJob: res.job });
         if (!res.ok && res.error) store.set("models", { error: res.error });
       } catch (e) {
@@ -2542,10 +2551,10 @@
         store.set("services", { busy: null, error: message(e) });
       }
     },
-    async serviceAct(service, action) {
+    async serviceAct(service, action, confirm = {}) {
       store.set("services", { busy: `${service.id}:${action}`, error: null });
       try {
-        const res = await post("/spark-dash/api/services/action", { host: resolvedHost(), service, action });
+        const res = await post("/spark-dash/api/services/action", { host: resolvedHost(), service, action, ...confirm });
         const note = { action, detail: res.detail ?? null, kept: res.kept ?? null };
         store.set("services", { note, busy: null, error: res.ok ? null : res.error ?? res.detail ?? "action failed" });
         await actions.loadServices();
@@ -2583,11 +2592,11 @@
         store.set("status", { error: message(e) });
       }
     },
-    async startDeploy(kind = "llm") {
+    async startDeploy(kind = "llm", confirm = {}) {
       store.set("deploy", { planKind: kind, jobBusy: true });
       store.set("status", { error: null });
       try {
-        const res = await post("/spark-dash/api/deploy", { host: resolvedHost(), url: store.get("deploy").url, kind });
+        const res = await post("/spark-dash/api/deploy", { host: resolvedHost(), url: store.get("deploy").url, kind, ...confirm });
         if (res.job) store.set("deploy", { job: { ...res.job, stages: res.job.stages ?? [] } });
         if (!res.ok && res.error) store.set("status", { error: res.error });
       } catch (e) {
@@ -3063,7 +3072,10 @@
           assignee: form.assignee,
           project_id: projectField,
           priority: form.priority,
-          due_date: form.due_date
+          due_date: form.due_date,
+          // The editor is an explicit submit; a reassignment made here has
+          // already been asked for. The quick reassign path uses ConfirmGate.
+          confirm: true
         } : {
           action: "create",
           title: form.title,
@@ -3103,10 +3115,10 @@
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
     },
-    async reassignTodo(id, assignee) {
+    async reassignTodo(id, assignee, confirm = {}) {
       store.set("todos", { saving: true, note: null });
       try {
-        const res = await post("/spark-dash/api/todos", { action: "update", id, assignee });
+        const res = await post("/spark-dash/api/todos", { action: "update", id, assignee, ...confirm });
         if (!res?.ok) {
           store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
           return;
@@ -3117,10 +3129,12 @@
         store.set("todos", { saving: false, note: { tone: "bad", text: message(e) } });
       }
     },
-    async deleteTodo(id) {
+    // 0.53.0: deletion is an L1 destructive action -- the caller passes the
+    // confirmation payload it got from ConfirmGate; the gateway refuses a bare call.
+    async deleteTodo(id, confirm = {}) {
       store.set("todos", { saving: true, note: null });
       try {
-        const res = await post("/spark-dash/api/todos", { action: "delete", id });
+        const res = await post("/spark-dash/api/todos", { action: "delete", id, ...confirm });
         if (!res?.ok) {
           store.set("todos", { saving: false, note: { tone: "bad", text: res?.error ?? "failed" } });
           return;
@@ -3885,6 +3899,94 @@
     render: (ctx) => h(AiAgentBody, { ctx })
   };
 
+  // src/client/confirm.js
+  var LEVELS = Object.freeze({
+    todoDelete: "L1",
+    todoReassign: "L1",
+    projectArchive: "L1",
+    projectDelete: "L2",
+    accountDelete: "L2",
+    modelSwitch: "L2",
+    modelDeploy: "L2",
+    modelDelete: "L2"
+  });
+  var levelOf = (kind) => LEVELS[kind] ?? null;
+  var needsTypedName = (kind) => levelOf(kind) === "L2";
+  var normalizeName = (value) => String(value ?? "").trim();
+  var nameMatches = (kind, expected, typed) => !needsTypedName(kind) || normalizeName(typed) === normalizeName(expected);
+  function confirmPayload(kind, typed) {
+    return needsTypedName(kind) ? { confirm: true, confirmName: normalizeName(typed) } : { confirm: true };
+  }
+  function modelDisplayName(model) {
+    if (!model) return "";
+    const served = String(model.servedModelName ?? "").trim();
+    if (served) return served;
+    const container = String(model.containerName ?? "").trim();
+    if (container) return container;
+    const dir = String(model.dir ?? "").trim();
+    return dir ? dir.split("/").filter(Boolean).pop() ?? "" : "";
+  }
+  function repoNameFromUrl(url) {
+    const match = String(url ?? "").trim().match(/github\.com[/:]([^/]+)\/([^/#?]+)/i);
+    return match ? `${match[1]}/${match[2].replace(/\.git$/i, "")}` : "";
+  }
+  function ConfirmGate({ t: t2, kind, detail, resourceName = "", value = "", onChange = () => {
+  }, onConfirm, onCancel, busy = false }) {
+    const level = levelOf(kind) ?? "L1";
+    const typed = needsTypedName(kind);
+    const ready = nameMatches(kind, resourceName, value);
+    return h(
+      "div",
+      {
+        style: {
+          border: `1px solid ${C.bad}`,
+          borderRadius: 8,
+          padding: 10,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          background: C.layer1
+        }
+      },
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+        h("span", { style: S.pill(C.bad) }, level),
+        h("span", { style: { fontWeight: 600, fontSize: 12.5 } }, t2("confirmTitle"))
+      ),
+      detail ? h("div", { style: { ...S.dim, fontSize: 11.5 } }, detail) : null,
+      typed ? h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", gap: 4 } },
+        h("div", { style: { ...S.dim, fontSize: 11.5 } }, `${t2("confirmTypeName")}: ${resourceName}`),
+        h("input", {
+          type: "text",
+          className: "sd-input",
+          value,
+          placeholder: resourceName,
+          onChange: (event) => onChange(event.target.value),
+          style: { ...S.input, width: "100%", fontFamily: "ui-monospace, monospace" }
+        })
+      ) : null,
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center" } },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "sd-btn",
+            style: { ...S.danger, opacity: ready && !busy ? 1 : 0.5 },
+            disabled: !ready || busy,
+            onClick: () => onConfirm(confirmPayload(kind, value))
+          },
+          busy ? t2("confirmWorking") : t2("confirmYes")
+        ),
+        h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: onCancel }, t2("cancel"))
+      )
+    );
+  }
+
   // src/client/tabs/services.js
   function ServicesBody({ ctx }) {
     const { t: t2, actions: actions2 } = ctx;
@@ -3893,7 +3995,14 @@
     const deploy = useSlice("deploy");
     const section = sectionEl;
     const setDeploy = (patch) => ctx.store.set("deploy", patch);
+    const [deployAsk, setDeployAsk] = useState(false);
+    const [deployName, setDeployName] = useState("");
+    const [switchName, setSwitchName] = useState("");
+    const [serviceAsk, setServiceAsk] = useState(null);
+    const [serviceName, setServiceName] = useState("");
     const small = models.rows.filter((model) => model.kind === "small");
+    const switchTarget = models.switchAsk ? small.find((model) => model.id === models.switchAsk) ?? null : null;
+    const deployRepo = repoNameFromUrl(deploy.url);
     return h(
       "div",
       null,
@@ -3911,12 +4020,70 @@
           ),
           h(
             "button",
-            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy("small"), disabled: deploy.jobBusy || !deploy.url.trim() },
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
             deploy.jobBusy ? t2("deployRunning") : t2("deploy")
           )
         ),
+        deployAsk ? h(ConfirmGate, {
+          t: t2,
+          kind: "modelDeploy",
+          detail: `${deployRepo || deploy.url} \xB7 \u90E8\u7F72\u4F1A\u62C9\u955C\u50CF\u4E0E\u6743\u91CD\u3002`,
+          resourceName: deployRepo,
+          value: deployName,
+          onChange: setDeployName,
+          onConfirm: (payload) => {
+            setDeployAsk(false);
+            setDeployName("");
+            void actions2.startDeploy("small", payload);
+          },
+          onCancel: () => setDeployAsk(false),
+          busy: deploy.jobBusy
+        }) : null,
         deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
       ),
+      serviceAsk ? section(
+        "",
+        h(ConfirmGate, {
+          t: t2,
+          kind: "modelDelete",
+          detail: `\u5220\u9664\u5C0F\u914D\u65B9\u300C${serviceAsk.name ?? serviceAsk.containerName ?? serviceAsk.id}\u300D\u4F1A\u79FB\u9664\u5B83\u7684\u5BB9\u5668\u4E0E\u914D\u65B9\u76EE\u5F55\uFF0C\u6743\u91CD\u6309\u5220\u9664\u8BA1\u5212\u4FDD\u7559\u6216\u6E05\u7406\u3002`,
+          resourceName: String(serviceAsk.name ?? serviceAsk.containerName ?? serviceAsk.id ?? ""),
+          value: serviceName,
+          onChange: setServiceName,
+          onConfirm: (payload) => {
+            const target = serviceAsk;
+            setServiceAsk(null);
+            setServiceName("");
+            void actions2.serviceAct(target, "delete", payload);
+          },
+          onCancel: () => {
+            setServiceAsk(null);
+            setServiceName("");
+          },
+          busy: services.busy != null
+        })
+      ) : null,
+      switchTarget ? section(
+        "",
+        h(ConfirmGate, {
+          t: t2,
+          kind: "modelSwitch",
+          detail: `\u6B63\u5728\u8FD0\u884C\u7684\u5C0F\u6A21\u578B\u4F1A\u88AB\u505C\u6B62\uFF0C\u7136\u540E\u542F\u52A8\u300C${modelDisplayName(switchTarget)}\u300D\u3002`,
+          resourceName: modelDisplayName(switchTarget),
+          value: switchName,
+          onChange: setSwitchName,
+          onConfirm: (payload) => {
+            setSwitchName("");
+            ctx.store.set("models", { switchAsk: null });
+            void actions2.switchModel(switchTarget, payload);
+          },
+          onCancel: () => {
+            setSwitchName("");
+            ctx.store.set("models", { switchAsk: null });
+          },
+          busy: models.switchJob?.state === "running"
+        })
+      ) : null,
       small.length > 0 ? section(
         t2("models"),
         h(ModelRows, {
@@ -3981,7 +4148,7 @@
                   ),
                   h(
                     "button",
-                    { type: "button", className: "sd-btn", style: S.btn, disabled: services.busy != null, onClick: () => void actions2.serviceAct(service, "delete") },
+                    { type: "button", className: "sd-btn", style: S.danger, disabled: services.busy != null, onClick: () => setServiceAsk(service) },
                     t2("remove")
                   )
                 )
@@ -4009,7 +4176,13 @@
     const section = sectionEl;
     const kv = kvRows;
     const setDeploy = (patch) => ctx.store.set("deploy", patch);
+    const [deployAsk, setDeployAsk] = useState(false);
+    const [deployName, setDeployName] = useState("");
+    const [delName, setDelName] = useState("");
+    const [switchName, setSwitchName] = useState("");
     const llm = models.rows.filter((model) => model.kind !== "small");
+    const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
+    const deployRepo = repoNameFromUrl(deploy.url);
     return h(
       "div",
       null,
@@ -4027,10 +4200,25 @@
           ),
           h(
             "button",
-            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.startDeploy(), disabled: deploy.jobBusy || !deploy.url.trim() },
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
             deploy.jobBusy ? t2("deployRunning") : t2("deploy")
           )
         ),
+        deployAsk ? h(ConfirmGate, {
+          t: t2,
+          kind: "modelDeploy",
+          detail: `${deployRepo || deploy.url} \xB7 \u90E8\u7F72\u4F1A\u62C9\u955C\u50CF\u4E0E\u6743\u91CD\u5E76\u505C\u6389\u540C\u7AEF\u53E3\u7684\u65E7\u914D\u65B9\u3002`,
+          resourceName: deployRepo,
+          value: deployName,
+          onChange: setDeployName,
+          onConfirm: (payload) => {
+            setDeployAsk(false);
+            setDeployName("");
+            void actions2.startDeploy("llm", payload);
+          },
+          onCancel: () => setDeployAsk(false),
+          busy: deploy.jobBusy
+        }) : null,
         deploy.plan ? h(
           "div",
           { style: { marginTop: 10 } },
@@ -4057,6 +4245,24 @@
         t2("tabModels"),
         h("div", { style: { ...S.dim, marginBottom: 10 } }, t2("modelsHint")),
         models.error ? h("div", { style: S.err }, `${t2("error")}: ${models.error}`) : null,
+        switchTarget ? h(ConfirmGate, {
+          t: t2,
+          kind: "modelSwitch",
+          detail: `\u6B63\u5728\u8FD0\u884C\u7684\u5F15\u64CE\u4F1A\u88AB\u505C\u6B62\uFF0C\u7136\u540E\u542F\u52A8\u300C${modelDisplayName(switchTarget)}\u300D\uFF0C\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\u3002`,
+          resourceName: modelDisplayName(switchTarget),
+          value: switchName,
+          onChange: setSwitchName,
+          onConfirm: (payload) => {
+            setSwitchName("");
+            ctx.store.set("models", { switchAsk: null });
+            void actions2.switchModel(switchTarget, payload);
+          },
+          onCancel: () => {
+            setSwitchName("");
+            ctx.store.set("models", { switchAsk: null });
+          },
+          busy: models.switchJob?.state === "running"
+        }) : null,
         models.busy && models.rows.length === 0 ? h("div", { style: S.dim }, t2("loading")) : models.rows.length === 0 ? h(
           "div",
           null,
@@ -4134,27 +4340,47 @@
         ),
         h(
           "div",
-          { style: { display: "flex", gap: 8, marginTop: 10 } },
+          { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 10 } },
+          h("div", { style: { ...S.dim, fontSize: 11.5 } }, `${t2("confirmTypeName")}: ${modelDisplayName(models.delPlan.model)}`),
+          h("input", {
+            type: "text",
+            className: "sd-input",
+            value: delName,
+            placeholder: modelDisplayName(models.delPlan.model),
+            onChange: (event) => setDelName(event.target.value),
+            style: { ...S.input, fontFamily: "ui-monospace, monospace" }
+          }),
           h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn",
-              style: S.danger,
-              disabled: models.delJob?.state === "running",
-              onClick: () => void actions2.deleteModel(models.rows.find((row) => row.id === models.delAsk) ?? {})
-            },
-            models.delJob?.state === "running" ? t2("removing") : t2("removeConfirm")
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn",
-              style: S.btn,
-              onClick: () => ctx.store.set("models", { delPlan: null, delAsk: null, delJob: null })
-            },
-            t2("close")
+            "div",
+            { style: { display: "flex", gap: 8 } },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: S.danger,
+                disabled: models.delJob?.state === "running" || delName.trim() !== modelDisplayName(models.delPlan.model),
+                onClick: () => {
+                  const target = models.rows.find((row) => row.id === models.delAsk) ?? {};
+                  setDelName("");
+                  void actions2.deleteModel(target, { confirm: true, confirmName: delName.trim() });
+                }
+              },
+              models.delJob?.state === "running" ? t2("removing") : t2("removeConfirm")
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "sd-btn",
+                style: S.btn,
+                onClick: () => {
+                  setDelName("");
+                  ctx.store.set("models", { delPlan: null, delAsk: null, delJob: null });
+                }
+              },
+              t2("close")
+            )
           )
         ),
         models.delJob ? h(
@@ -4980,7 +5206,7 @@ ${item.content}`);
       }
     );
   }
-  function TodoRow({ todo, me, t: t2, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, actions: actions2, uiWorkspace, closePanel }) {
+  function TodoRow({ todo, me, t: t2, members, saving, expanded, onToggleExpand, askDelete, onAskDelete, onConfirmDelete, actions: actions2, uiWorkspace, closePanel }) {
     const [replyOpen, setReplyOpen] = useState(false);
     const [replyDraft, setReplyDraft] = useState(todo.reply_text ?? "");
     const [transferOpen, setTransferOpen] = useState(false);
@@ -5168,6 +5394,15 @@ ${item.content}`);
           ) : null
         )
       ),
+      askDelete ? h(ConfirmGate, {
+        t: t2,
+        kind: "todoDelete",
+        detail: `\u300C${todo.title}\u300D${todo.project_name ? ` \xB7 ${todo.project_name}` : ""}${todo.attachments?.length ? ` \xB7 ${todo.attachments.length} \u4E2A\u9644\u4EF6` : ""}`,
+        resourceName: todo.title,
+        onConfirm: (payload) => onConfirmDelete?.(payload),
+        onCancel: () => onAskDelete?.(),
+        busy: saving
+      }) : null,
       transferOpen ? h(
         "div",
         {
@@ -5468,13 +5703,10 @@ ${item.content}`);
             expanded: expandedId === todo.id,
             onToggleExpand: () => setExpandedId(expandedId === todo.id ? null : todo.id),
             askDelete: askDeleteId === todo.id,
-            onAskDelete: () => {
-              if (askDeleteId === todo.id) {
-                setAskDeleteId(null);
-                void actions2.deleteTodo(todo.id);
-              } else {
-                setAskDeleteId(todo.id);
-              }
+            onAskDelete: () => setAskDeleteId(askDeleteId === todo.id ? null : todo.id),
+            onConfirmDelete: (payload) => {
+              setAskDeleteId(null);
+              void actions2.deleteTodo(todo.id, payload);
             },
             actions: actions2,
             uiWorkspace: ctx.uiWorkspace,
@@ -5646,6 +5878,7 @@ ${item.content}`);
     const [pwOpen, setPwOpen] = useState(false);
     const [pwVal, setPwVal] = useState("");
     const [confirmDel, setConfirmDel] = useState(false);
+    const [delName, setDelName] = useState("");
     const isAdmin = row.role === "admin";
     const userProjIds = (row.projects ?? []).map(Number);
     const myProjects = activeProjects.filter((p) => userProjIds.includes(Number(p.id)));
@@ -5856,24 +6089,29 @@ ${item.content}`);
               { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setPwOpen(!pwOpen) },
               t2("resetPassword")
             ),
-            confirmDel ? h(
+            h(
               "button",
-              {
-                type: "button",
-                className: "sd-btn",
-                style: { ...S.danger, padding: "2px 8px", fontSize: 11 },
-                onClick: () => {
-                  setConfirmDel(false);
-                  void actions2.accountAct("accounts", { action: "delete", username: row.username });
-                }
-              },
-              t2("usersDeleteConfirm")
-            ) : h(
-              "button",
-              { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => setConfirmDel(true) },
-              t2("deleteAccount")
+              { type: "button", className: "sd-btn", style: { ...S.danger, padding: "2px 8px", fontSize: 11 }, onClick: () => setConfirmDel(!confirmDel) },
+              confirmDel ? t2("usersDeleteConfirm") : t2("deleteAccount")
             )
           ) : null,
+          confirmDel ? h(ConfirmGate, {
+            t: t2,
+            kind: "accountDelete",
+            detail: `\u5220\u9664\u300C${row.username}\u300D\u4F1A\u540C\u65F6\u540A\u9500\u5B83\u7684\u767B\u5F55\u4F1A\u8BDD\u4E0E MCP Token\uFF0C\u5386\u53F2\u7528\u91CF\u4FDD\u7559\u3002`,
+            resourceName: row.username,
+            value: delName,
+            onChange: setDelName,
+            onConfirm: (payload) => {
+              setConfirmDel(false);
+              setDelName("");
+              void actions2.accountAct("accounts", { action: "delete", username: row.username, ...payload });
+            },
+            onCancel: () => {
+              setConfirmDel(false);
+              setDelName("");
+            }
+          }) : null,
           pwOpen ? h(
             "div",
             { style: { display: "flex", flexDirection: "column", gap: 4 } },
@@ -6350,6 +6588,7 @@ ${item.content}`);
     );
   }
   function AdminProjectsManage({ projectsState, t: t2, actions: actions2 }) {
+    const [archiveAsk, setArchiveAsk] = useState(null);
     const orgs = projectsState.orgs ?? [];
     const rows = projectsState.rows ?? [];
     const orgForm = projectsState.orgForm ?? { id: "", name: "" };
@@ -6360,6 +6599,18 @@ ${item.content}`);
         Card,
         {
           children: [
+            archiveAsk ? h(ConfirmGate, {
+              t: t2,
+              kind: "projectArchive",
+              detail: `\u300C${archiveAsk.name}\u300D\u5F52\u6863\u540E\u9879\u76EE\u4F1A\u88AB\u79FB\u51FA\u6210\u5458\u9879\u76EE\u83DC\u5355\uFF0C\u5173\u8054\u5F85\u529E\u4E0E\u9700\u6C42\u4ECD\u5728\u3002`,
+              resourceName: archiveAsk.name,
+              onConfirm: (payload) => {
+                const target = archiveAsk;
+                setArchiveAsk(null);
+                void actions2.toggleProjectStatus(target, payload);
+              },
+              onCancel: () => setArchiveAsk(null)
+            }) : null,
             h(
               "div",
               { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 10 } },
@@ -6443,7 +6694,12 @@ ${item.content}`);
                     h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => actions2.editProject(p) }, t2("todoEdit")),
                     h(
                       "button",
-                      { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.toggleProjectStatus(p) },
+                      {
+                        type: "button",
+                        className: "sd-btn",
+                        style: p.status === "archived" ? S.btn : S.danger,
+                        onClick: () => p.status === "archived" ? void actions2.toggleProjectStatus(p) : setArchiveAsk(archiveAsk?.id === p.id ? null : p)
+                      },
                       p.status === "archived" ? t2("activate") : t2("archive")
                     )
                   )
@@ -7445,7 +7701,7 @@ ${item.content}`);
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, confirm: { LEVELS, confirmPayload, levelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

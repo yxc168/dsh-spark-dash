@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from config import *
+import confirm
 from storage import (
     _write_json,
     add_usage,
@@ -648,12 +649,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(code, payload)
             if action == "delete":
                 if target in users:
+                    # 0.53.0 L2: removing an account kills its session and its MCP
+                    # token. The user must type the account name; the server compares
+                    # it against the name it just looked up, not against the request.
+                    actor = (self._todo_actor() or (None,))[0] or "admin"
+                    passed, ccode, cpayload = confirm.require("account.delete", body, actor, {"username": target}, expected_name=target)
+                    if not passed:
+                        return self._send(ccode, cpayload)
                     users.pop(target)
                     save_users(users)
                     sessions = prune_sessions(load_sessions())
                     sessions = {k: v for k, v in sessions.items() if v.get("username") != target}
                     _write_json(SESSIONS, sessions)
                     audit({"kind": "admin", "op": "account-deleted", "account": target})
+                    confirm.record("account.delete", actor, {"username": target}, "ok")
                 return self._send(200, {"ok": True})
             usage = load_usage()
             rows = []
@@ -672,7 +681,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
             return self._send(200, {"ok": True, "reports": rows})
         if op == "projects":
-            code, payload = admin_projects_dispatch(body)
+            code, payload = admin_projects_dispatch(body, (self._todo_actor() or (None,))[0])
             return self._send(code, payload)
         if op == "notify":
             code, payload = admin_notify_dispatch(body)
@@ -686,6 +695,22 @@ class Handler(BaseHTTPRequestHandler):
                 code, out = set_account_menus(target, body.get("menus") or [])
                 return self._send(code, {**out, **menus_public()})
             return self._send(200, menus_public())
+        if op == "confirm-audit":
+            # 0.53.0: the host-side L2 gates (模型切换/部署/删除) run on the owner's
+            # machine but must land in the ONE audit.log people read. Whitelisted
+            # fields only -- this is an append, not a general write endpoint.
+            entry = {
+                "kind": "confirm",
+                "op": str(body.get("op") or "")[:60],
+                "account": str(body.get("actor") or "host")[:80],
+                "resource": str(body.get("resource"))[:200] if body.get("resource") is not None else None,
+                "confirmLevel": str(body.get("confirmLevel") or "")[:8],
+                "result": str(body.get("result") or "")[:16],
+            }
+            if body.get("reason"):
+                entry["reason"] = str(body.get("reason"))[:200]
+            audit(entry)
+            return self._send(200, {"ok": True})
         if op == "sites":
             action = str(body.get("action") or "list")
             if action == "save":

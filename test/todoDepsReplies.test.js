@@ -135,7 +135,7 @@ c_del_att_done, _ = gw.todo_attachments_dispatch("bob", users["bob"], {"action":
 # Deleting todo tid2 removes its disk directory too!
 att_dir = gw.ATTACHMENTS_DIR / "todos" / str(tid2)
 dir_existed_before = att_dir.exists()
-c_owner_del, _ = gw.todo_dispatch("owner", users["owner"], {"action": "delete", "id": tid2})
+c_owner_del, _ = gw.todo_dispatch("owner", users["owner"], {"action": "delete", "id": tid2, "confirm": True})
 dir_exists_after = att_dir.exists()
 
 print(json.dumps({

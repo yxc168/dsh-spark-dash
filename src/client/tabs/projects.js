@@ -7,6 +7,7 @@
 import { h, useEffect, useState } from '../core.js';
 import { C, Card, CardGrid, Field, S, sectionEl } from '../ui.js';
 import { CommentsThread, FeishuWebhookCard } from '../commentsUi.js';
+import { ConfirmGate } from '../confirm.js';
 import { buildProjectItemAiPrompt, handOffToAi } from '../handoff.js';
 import { useSlice } from '../state.js';
 
@@ -299,6 +300,8 @@ function ProjectInboxDetail({ project, projectsState, t, actions, uiWorkspace, c
 }
 
 function AdminProjectsManage({ projectsState, t, actions }) {
+  // 0.53.0: archiving a project (L1) asks here, not inside the action.
+  const [archiveAsk, setArchiveAsk] = useState(null);
   const orgs = projectsState.orgs ?? [];
   const rows = projectsState.rows ?? [];
   const orgForm = projectsState.orgForm ?? { id: '', name: '' };
@@ -310,6 +313,20 @@ function AdminProjectsManage({ projectsState, t, actions }) {
       Card,
       {
         children: [
+          archiveAsk
+            ? h(ConfirmGate, {
+                t,
+                kind: 'projectArchive',
+                detail: `「${archiveAsk.name}」归档后项目会被移出成员项目菜单，关联待办与需求仍在。`,
+                resourceName: archiveAsk.name,
+                onConfirm: (payload) => {
+                  const target = archiveAsk;
+                  setArchiveAsk(null);
+                  void actions.toggleProjectStatus(target, payload);
+                },
+                onCancel: () => setArchiveAsk(null),
+              })
+            : null,
           h(
             'div',
             { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 } },
@@ -396,7 +413,15 @@ function AdminProjectsManage({ projectsState, t, actions }) {
                       h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => actions.editProject(p) }, t('todoEdit')),
                       h(
                         'button',
-                        { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.toggleProjectStatus(p) },
+                        {
+                          type: 'button',
+                          className: 'sd-btn',
+                          style: p.status === 'archived' ? S.btn : S.danger,
+                          onClick: () =>
+                            p.status === 'archived'
+                              ? void actions.toggleProjectStatus(p)
+                              : setArchiveAsk(archiveAsk?.id === p.id ? null : p),
+                        },
                         p.status === 'archived' ? t('activate') : t('archive')
                       )
                     )

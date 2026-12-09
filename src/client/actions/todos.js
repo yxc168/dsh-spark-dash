@@ -266,6 +266,9 @@ export const todosActions = {
             project_id: projectField,
             priority: form.priority,
             due_date: form.due_date,
+            // The editor is an explicit submit; a reassignment made here has
+            // already been asked for. The quick reassign path uses ConfirmGate.
+            confirm: true,
           }
         : {
             action: 'create',
@@ -308,10 +311,10 @@ export const todosActions = {
     }
   },
 
-  async reassignTodo(id, assignee) {
+  async reassignTodo(id, assignee, confirm = {}) {
     store.set('todos', { saving: true, note: null });
     try {
-      const res = await post('/spark-dash/api/todos', { action: 'update', id, assignee });
+      const res = await post('/spark-dash/api/todos', { action: 'update', id, assignee, ...confirm });
       if (!res?.ok) {
         store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
         return;
@@ -323,10 +326,12 @@ export const todosActions = {
     }
   },
 
-  async deleteTodo(id) {
+  // 0.53.0: deletion is an L1 destructive action -- the caller passes the
+  // confirmation payload it got from ConfirmGate; the gateway refuses a bare call.
+  async deleteTodo(id, confirm = {}) {
     store.set('todos', { saving: true, note: null });
     try {
-      const res = await post('/spark-dash/api/todos', { action: 'delete', id });
+      const res = await post('/spark-dash/api/todos', { action: 'delete', id, ...confirm });
       if (!res?.ok) {
         store.set('todos', { saving: false, note: { tone: 'bad', text: res?.error ?? 'failed' } });
         return;

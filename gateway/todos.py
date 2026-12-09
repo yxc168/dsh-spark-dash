@@ -42,6 +42,7 @@ from attachments import _load_todo_attachments_map
 from comments import _delete_comments_for, _load_comments_map
 from notify import notify_event_async
 from domains import GLOBAL_DOMAIN, todo_domain
+import confirm
 from policy import Principal, can_manage_row, decide, system_function, visible_domains
 from todo_helpers import (
     _maybe_spawn_reply_summary,
@@ -292,6 +293,14 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                     audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": ["assignee"], "result": "denied"})
                     return 403, {"ok": False, "error": "员工不能直接改派，请使用转交并等待对方确认"}
 
+                # 0.53.0: handing someone else's work to a third person is an L1
+                # destructive action -- allowed by the menu, but it must be asked
+                # for twice. A no-op (same assignee) does not ask.
+                if "assignee" in body and str(body.get("assignee") or "").strip() != str(existing["assignee"]):
+                    passed, code, payload = confirm.require("todo.reassign", body, actor, {"todoId": todo_id, "assignee": str(body.get("assignee") or "").strip()})
+                    if not passed:
+                        return code, payload
+
                 updates = {}
                 if "title" in body:
                     title = str(body.get("title") or "").strip()
@@ -421,6 +430,8 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         if spawn_summary_payload and body.get("summarize", True) is not False:
             _maybe_spawn_reply_summary(*spawn_summary_payload, summarizer=body.get("_summarizer"))
         audit({"kind": "todo", "op": "update", "account": actor, "todoId": todo_id, "fields": sorted(k for k in updates if k != "updated_at"), "result": "ok"})
+        if "assignee" in updates:
+            confirm.record("todo.reassign", actor, {"todoId": todo_id, "assignee": updates["assignee"]}, "ok")
         return 200, {
             "ok": True,
             "todo": _todo_public(fresh, actor, can_view_all, today, project_map, admin, allowed_pids, attachments_map, True),
@@ -714,6 +725,10 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                 if row["creator"] != actor and not is_manager:
                     audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "denied"})
                     return 403, {"ok": False, "error": "only the creator or an admin can delete this todo"}
+                # 0.53.0: L1. Permission said yes; this asks "did you mean to".
+                passed, code, payload = confirm.require("todo.delete", body, actor, {"todoId": todo_id})
+                if not passed:
+                    return code, payload
                 _delete_comments_for(conn, "todo", todo_id)
                 conn.execute("DELETE FROM todo_attachments WHERE todo_id = ?", (todo_id,))
                 conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
@@ -729,6 +744,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         except Exception:
             pass
         audit({"kind": "todo", "op": "delete", "account": actor, "todoId": todo_id, "result": "ok"})
+        confirm.record("todo.delete", actor, {"todoId": todo_id}, "ok")
         return 200, {"ok": True, "id": todo_id, "summary": todo_summary(actor, user)}
 
     return 400, {"ok": False, "error": f"unknown todo action {action}"}

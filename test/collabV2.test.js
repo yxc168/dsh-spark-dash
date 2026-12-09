@@ -61,7 +61,7 @@ todo_comments = listed["todos"][0]["comments"]
 item_comments = inbox["items"][0]["comments"]
 
 # Cascade delete: deleting todo & project_item clears collab_comments
-gw.todo_dispatch("owner", users["owner"], {"action": "delete", "id": tid})
+gw.todo_dispatch("owner", users["owner"], {"action": "delete", "id": tid, "confirm": True})
 gw.project_items_dispatch("owner", users["owner"], {"action": "delete", "id": iid})
 conn = gw._todos_conn()
 leftover = conn.execute("SELECT COUNT(*) FROM collab_comments").fetchone()[0]
