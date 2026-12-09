@@ -491,8 +491,16 @@ def _can_access_project(conn: sqlite3.Connection, project_id: int, actor: str, u
     return True, (row["role"] == "owner")
 
 def _check_project_assignment(conn: sqlite3.Connection, actor: str, user: dict | None, project_row: dict | None, assignee: str) -> tuple[int | None, str | None]:
-    """Enforce project membership isolation on create/update/reassign (REQ-017)."""
+    """Enforce project membership isolation on create/update/reassign (REQ-017).
+
+    An active admin is allowed to receive work in any project (REQ-034): feedback
+    from project users is routed to the owner/admin even when the admin is not a
+    listed member of that project.
+    """
     admin = is_admin_user(user)
+    users = load_users()
+    target_user = users.get(assignee)
+    assignee_is_admin = isinstance(target_user, dict) and is_admin_user(target_user)
     if project_row is not None:
         pid = int(project_row["id"])
         members = {
@@ -501,7 +509,7 @@ def _check_project_assignment(conn: sqlite3.Connection, actor: str, user: dict |
         }
         if not admin and actor not in members:
             return 403, f"you are not a member of project '{project_row['name']}'"
-        if assignee not in members:
+        if assignee not in members and not assignee_is_admin:
             return 400, f"assignee '{assignee}' is not authorized for project '{project_row['name']}'"
         return None, None
     # Unassigned (project_id=None): when projects exist in the system, regular
@@ -518,6 +526,6 @@ def _check_project_assignment(conn: sqlite3.Connection, actor: str, user: dict |
         ).fetchall()
         peers = {r["username"] for r in rows}
         peers.add(actor)
-        if assignee not in peers:
+        if assignee not in peers and not assignee_is_admin:
             return 403, f"assignee '{assignee}' is outside your authorized projects"
     return None, None

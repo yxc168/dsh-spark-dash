@@ -719,6 +719,9 @@ function TodoRow({ todo, me, t, members, saving, expanded, onToggleExpand, askDe
           { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4, fontSize: 11.5, color: C.dim } },
           h('span', null, `${t('todoAssignee')}: ${todo.assignee}`),
           h('span', null, `${t('todoCreator')}: ${todo.creator}`),
+          todo.project_name
+            ? h('span', null, `${t('todoProject')}: ${todo.project_name}`)
+            : null,
           todo.due_date
             ? h(
                 'span',

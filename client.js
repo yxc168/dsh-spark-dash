@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.4" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.5" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -2246,21 +2246,27 @@
         store.set("projects", { inboxBusy: false, note: { tone: "bad", text: message(e) } });
       }
     },
+    /** REQ-034: project feedback becomes a todo on the owner's board (auto-linked). */
     async submitProjectItem({ project_id, kind, title, content, files = [] }) {
       store.set("projects", { submitting: true, note: null });
+      const label = kind === "bug" ? "[Bug] " : "[\u9700\u6C42] ";
+      const bodyText = String(content ?? "").trim();
+      const me = store.get("todos")?.summary?.username || store.get("auth")?.session?.session?.username || "";
+      const heading = `${label}${String(title ?? "").trim()}`.slice(0, 120);
       try {
-        const res = await post("/spark-dash/api/projects/items", {
+        const res = await post("/spark-dash/api/todos", {
           action: "create",
+          title: heading,
+          description: [bodyText, me ? `\u63D0\u4EA4\u4EBA\uFF1A${me}` : ""].filter(Boolean).join("\n\n").slice(0, 2e3),
           project_id: Number(project_id),
-          kind,
-          title: String(title ?? "").trim(),
-          content: String(content ?? "").trim()
+          feedback: true,
+          priority: kind === "bug" ? "high" : "normal"
         });
-        if (!res?.ok || !res.item?.id) {
+        if (!res?.ok || !res.todo?.id) {
           store.set("projects", { submitting: false, note: { tone: "bad", text: res?.error ?? "\u63D0\u4EA4\u5931\u8D25" } });
           return false;
         }
-        const itemId = res.item.id;
+        const todoId = res.todo.id;
         for (const file of Array.from(files ?? [])) {
           if (!file || file.size > 20 * 1024 * 1024) continue;
           const base64 = await new Promise((resolve, reject) => {
@@ -2273,9 +2279,9 @@
             reader.onerror = () => reject(new Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
             reader.readAsDataURL(file);
           });
-          await post("/spark-dash/api/projects/attachments", {
+          await post("/spark-dash/api/todos/attachments", {
             action: "upload",
-            item_id: itemId,
+            todo_id: todoId,
             filename: file.name || "attachment.bin",
             mime: file.type || "",
             content_base64: base64
@@ -5357,6 +5363,7 @@ ${item.content}`);
             { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4, fontSize: 11.5, color: C.dim } },
             h("span", null, `${t2("todoAssignee")}: ${todo.assignee}`),
             h("span", null, `${t2("todoCreator")}: ${todo.creator}`),
+            todo.project_name ? h("span", null, `${t2("todoProject")}: ${todo.project_name}`) : null,
             todo.due_date ? h(
               "span",
               { className: "sd-num", style: { color: todo.overdue ? C.bad : C.dim, fontWeight: todo.overdue ? 600 : 400 } },

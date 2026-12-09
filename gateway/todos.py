@@ -52,6 +52,26 @@ from todo_helpers import (
     todo_summary,
 )
 
+
+def _feedback_assignee(conn: sqlite3.Connection, project_row: dict | None) -> str:
+    """REQ-034: project feedback lands on the project owner, else the active admin.
+
+    Project users open a requirement/bug from the project menu; it must become a
+    todo on the owner's board without asking the reporter to pick an assignee.
+    """
+    if project_row is not None:
+        owner = conn.execute(
+            "SELECT username FROM project_members WHERE project_id = ? AND role = 'owner' ORDER BY rowid ASC LIMIT 1",
+            (int(project_row["id"]),),
+        ).fetchone()
+        if owner and owner["username"] in active_members():
+            return str(owner["username"])
+    for name, row in load_users().items():
+        if isinstance(row, dict) and row.get("status") == "active" and row.get("role") == "admin":
+            return name
+    return ""
+
+
 def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]:
     """Handle /v1/op/todos with strict server-side permission, project isolation and audit checks."""
     # 0.52.0: 待办 is a system function, so the door is `policy.decide`, not a grant.
@@ -188,10 +208,7 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
         if len(description) > 2000:
             return 400, {"ok": False, "error": "description must be at most 2000 characters"}
         assignee = str(body.get("assignee") or "").strip()
-        if not assignee:
-            return 400, {"ok": False, "error": "assignee is required"}
-        if assignee not in active_members():
-            return 400, {"ok": False, "error": f"assignee '{assignee}' is not an active account"}
+        feedback = body.get("feedback") is True
         priority = str(body.get("priority") or "normal").strip()
         if priority not in TODO_PRIORITIES:
             return 400, {"ok": False, "error": "priority must be high, normal or low"}
@@ -214,6 +231,18 @@ def todo_dispatch(actor: str, user: dict | None, body: dict) -> tuple[int, dict]
                         audit({"kind": "todo", "op": "create", "account": actor, "project": str(raw_proj), "result": "denied"})
                     return p_code or 400, {"ok": False, "error": p_err}
                 project_row = proj_ref if isinstance(proj_ref, dict) else None
+                if feedback and project_row is None:
+                    return 400, {"ok": False, "error": "feedback requires a project"}
+                # REQ-034: feedback without an explicit assignee lands on the
+                # project owner (or the active admin when the project has none).
+                if not assignee and feedback:
+                    assignee = _feedback_assignee(conn, project_row)
+                    if not assignee:
+                        return 400, {"ok": False, "error": "no project owner or active admin to receive this feedback"}
+                if not assignee:
+                    return 400, {"ok": False, "error": "assignee is required"}
+                if assignee not in active_members():
+                    return 400, {"ok": False, "error": f"assignee '{assignee}' is not an active account"}
                 a_code, a_err = _check_project_assignment(conn, actor, user, project_row, assignee)
                 if a_err:
                     audit({"kind": "todo", "op": "create", "account": actor, "assignee": assignee, "projectId": project_row["id"] if project_row else None, "result": "denied"})

@@ -128,21 +128,27 @@ export const projectsActions = {
     }
   },
 
+  /** REQ-034: project feedback becomes a todo on the owner's board (auto-linked). */
   async submitProjectItem({ project_id, kind, title, content, files = [] }) {
     store.set('projects', { submitting: true, note: null });
+    const label = kind === 'bug' ? '[Bug] ' : '[需求] ';
+    const bodyText = String(content ?? '').trim();
+    const me = store.get('todos')?.summary?.username || store.get('auth')?.session?.session?.username || '';
+    const heading = `${label}${String(title ?? '').trim()}`.slice(0, 120);
     try {
-      const res = await post('/spark-dash/api/projects/items', {
+      const res = await post('/spark-dash/api/todos', {
         action: 'create',
+        title: heading,
+        description: [bodyText, me ? `提交人：${me}` : ''].filter(Boolean).join('\n\n').slice(0, 2000),
         project_id: Number(project_id),
-        kind,
-        title: String(title ?? '').trim(),
-        content: String(content ?? '').trim(),
+        feedback: true,
+        priority: kind === 'bug' ? 'high' : 'normal',
       });
-      if (!res?.ok || !res.item?.id) {
+      if (!res?.ok || !res.todo?.id) {
         store.set('projects', { submitting: false, note: { tone: 'bad', text: res?.error ?? '提交失败' } });
         return false;
       }
-      const itemId = res.item.id;
+      const todoId = res.todo.id;
       for (const file of Array.from(files ?? [])) {
         if (!file || file.size > 20 * 1024 * 1024) continue;
         const base64 = await new Promise((resolve, reject) => {
@@ -155,9 +161,9 @@ export const projectsActions = {
           reader.onerror = () => reject(new Error('读取文件失败'));
           reader.readAsDataURL(file);
         });
-        await post('/spark-dash/api/projects/attachments', {
+        await post('/spark-dash/api/todos/attachments', {
           action: 'upload',
-          item_id: itemId,
+          todo_id: todoId,
           filename: file.name || 'attachment.bin',
           mime: file.type || '',
           content_base64: base64,
