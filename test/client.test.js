@@ -1505,3 +1505,47 @@ test("REQ-025 renders comments thread, Send-to-AI handoff (session + clipboard f
 
   store.reset();
 });
+
+/**
+ * 0.54.1: the tab is entered when the visit changes, not when a render happens.
+ *
+ * `viewer.projects` falls back to a fresh `[]` whenever the session carries no
+ * project list, so putting that array in an effect's dependency list re-ran
+ * `enter()` on every render. On 待办 that was a few cheap requests; on 模型管理
+ * `enter()` asks for the model list and the services, and the resulting
+ * render→fetch→store→render loop flooded the host until the window stopped
+ * responding. The dependency list must therefore compare VALUES.
+ */
+test("0.54.1: the tab-enter effect depends on values, not array identity", () => {
+  const panel = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "client", "panel.js"), "utf8");
+  assert.match(panel, /const menusKey = listKey\(viewer\.menus\), projectsKey = listKey\(viewer\.projects\);/, "the viewer lists are reduced to value keys");
+  assert.match(panel, /\}, \[open, tab, menusKey, projectsKey\]\);/, "the effect depends on those keys");
+  assert.doesNotMatch(panel, /\[open, tab, viewer\.menus, viewer\.projects\]/, "array identity must never be a dependency here");
+});
+
+test("0.54.1: listKey gives equal arrays the same key and never invents one", async () => {
+  const definition = await loadClient();
+  const { listKey } = definition.factory((name) => (name === "react" ? React : undefined)).__internals;
+  assert.equal(listKey(["a", "b"]), listKey(["a", "b"]), "same content, same key");
+  assert.notEqual(listKey(["a"]), listKey(["b"]), "different content, different key");
+  assert.equal(listKey(undefined), "", "a missing list has one key");
+  assert.equal(listKey(null), "", "null is the same as missing");
+});
+
+test("0.54.1: two model-list loads at once share one request", async () => {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, models: [] }), json: async () => ({ ok: true, models: [] }) };
+  };
+  try {
+    const definition = await loadClient();
+    const { actions } = definition.factory((name) => (name === "react" ? React : undefined)).__internals;
+    await Promise.all([actions.loadModels(), actions.loadModels(), actions.loadModels()]);
+    assert.equal(calls.filter((url) => url.includes("/spark-dash/api/models")).length, 1, "a repeat call while one is in flight is a no-op");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

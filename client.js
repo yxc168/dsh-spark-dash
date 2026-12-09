@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.1" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -26,6 +26,7 @@
     return () => listeners.delete(fn);
   };
   var useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
+  var listKey = (value) => Array.isArray(value) ? value.join(",") : "";
   var traceStep = (event, detail = null) => {
     try {
       if (typeof fetch !== "function") return;
@@ -2485,6 +2486,8 @@
       }
     },
     async loadModels() {
+      if (actions.__loadingModels) return;
+      actions.__loadingModels = true;
       store.set("models", { busy: true, error: null });
       try {
         const url = `/spark-dash/api/models${query(resolvedHost())}`;
@@ -2511,6 +2514,8 @@
         if (!res.ok && res.error) store.set("models", { error: res.error });
       } catch (e) {
         store.set("models", { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? "Error"} \xB7 ${e?.message ?? e}` });
+      } finally {
+        actions.__loadingModels = false;
       }
     },
     // 0.53.0: switch / deploy / delete carry the L2 confirmation from ConfirmGate.
@@ -2587,6 +2592,8 @@
       }
     },
     async loadServices() {
+      if (actions.__loadingServices) return;
+      actions.__loadingServices = true;
       store.set("services", { busy: "load", error: null });
       try {
         const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
@@ -2594,6 +2601,8 @@
         if (!res.ok && res.error) store.set("services", { error: res.error });
       } catch (e) {
         store.set("services", { busy: null, error: message(e) });
+      } finally {
+        actions.__loadingServices = false;
       }
     },
     async serviceAct(service, action, confirm = {}) {
@@ -7411,12 +7420,13 @@ ${item.content}`);
       if (!open || !canMetrics) return void 0;
       return pollDashboard({ load: loadDashboard });
     }, [open, loadDashboard, canMetrics]);
+    const menusKey = listKey(viewer.menus), projectsKey = listKey(viewer.projects);
     useEffect(() => {
       if (!open) return;
       const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : "todos";
       const entry = tabEntryFor(id, t2);
       if (entry?.enter) void entry.enter(ctx);
-    }, [open, tab, viewer.menus, viewer.projects]);
+    }, [open, tab, menusKey, projectsKey]);
     useEffect(() => {
       const job = models.switchJob;
       if (!job || job.state !== "running") return;
@@ -7740,7 +7750,7 @@ ${item.content}`);
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, confirm: { LEVELS, confirmPayload, levelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, listKey, actions, confirm: { LEVELS, confirmPayload, levelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

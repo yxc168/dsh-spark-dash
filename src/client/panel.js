@@ -1,4 +1,4 @@
-import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, traceStep, useIsOpen, useEffect, useRef, useState } from './core.js';
+import { BUNDLE, api, featureLevel, fill, h, listKey, quitHint, setOpen, traceStep, useIsOpen, useEffect, useRef, useState } from './core.js';
 import { pollDashboard } from './poll.js';
 import { permits } from './permissions.js';
 import { C, Field, PasswordField, S, ensurePanelCss, kvRows } from './ui.js';
@@ -523,12 +523,14 @@ export function SparkPage(props) {
 
   // Opening a tab asks it to refresh what it shows, so a tab never opens on the
   // previous visit's data. This is the only place a tab is entered.
+  // Value deps: `viewer.projects` is a fresh [] per render when there is none.
+  const menusKey = listKey(viewer.menus), projectsKey = listKey(viewer.projects);
   useEffect(() => {
     if (!open) return;
     const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : 'todos';
     const entry = tabEntryFor(id, t);
     if (entry?.enter) void entry.enter(ctx);
-  }, [open, tab, viewer.menus, viewer.projects]);
+  }, [open, tab, menusKey, projectsKey]);
 
   // Poll a running switch until it settles, then refresh what it changed.
   useEffect(() => {

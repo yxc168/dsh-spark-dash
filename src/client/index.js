@@ -4,7 +4,7 @@
  * Source lives in this directory; `scripts/build-client.mjs` bundles it into
  * the single `client.js` the harness evaluates.
  */
-import { setReact, BUNDLE, fill, h, optionalService } from './core.js';
+import { setReact, BUNDLE, fill, h, listKey, optionalService } from './core.js';
 import { DICT } from './i18n.js';
 import { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, ensurePanelCss, sectionEl, S, PanelBoundary } from './ui.js';
 import {
@@ -22,6 +22,7 @@ import { UsersBody, filterUsersList } from './tabs/users.js';
 import { buildProjectItemAiPrompt, buildTodoAiPrompt, handOffToAi } from './handoff.js';
 import { usageSparkline } from './tabs/overview.js';
 import { store } from './state.js';
+import { actions } from './actions.js';
 import { permits, MENU_IDS, PERMISSIONS as MENU_PERMISSIONS, MENUS as MENU_ENTRIES } from './permissions.js';
 import { ConfirmGate, LEVELS as CONFIRM_LEVELS, confirmPayload, levelOf as confirmLevelOf, modelDisplayName, nameMatches, repoNameFromUrl } from './confirm.js';
 
@@ -32,7 +33,7 @@ window.__ModuleLoader__.load({
     setReact(React);
     return {
       inject: ['slots', 'locale'],
-      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS: MENU_PERMISSIONS, MENUS: MENU_ENTRIES }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, confirm: { LEVELS: CONFIRM_LEVELS, confirmPayload, levelOf: confirmLevelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
+      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS: MENU_PERMISSIONS, MENUS: MENU_ENTRIES }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, listKey, actions, confirm: { LEVELS: CONFIRM_LEVELS, confirmPayload, levelOf: confirmLevelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
       apply(ctx) {
         ensurePanelCss();
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));

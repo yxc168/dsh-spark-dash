@@ -42,6 +42,9 @@ export const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () 
  * line on disk still names the step the renderer reached. Fire-and-forget: a
  * breadcrumb must never be the reason a click fails.
  */
+/** A value key for an array-shaped dependency: identity changes must not re-run effects. */
+export const listKey = (value) => (Array.isArray(value) ? value.join(',') : '');
+
 export const traceStep = (event, detail = null) => {
   try {
     if (typeof fetch !== 'function') return;

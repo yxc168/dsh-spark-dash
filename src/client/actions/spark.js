@@ -123,6 +123,11 @@ export const sparkActions = {
   },
 
   async loadModels() {
+    // Single flight: a second call while this one runs is a no-op. The tab's
+    // enter() used to be able to fire this on every render, and each call scans
+    // recipes over SSH -- cheap to guard, expensive to repeat.
+    if (actions.__loadingModels) return;
+    actions.__loadingModels = true;
     store.set('models', { busy: true, error: null });
     try {
       const url = `/spark-dash/api/models${query(resolvedHost())}`;
@@ -151,6 +156,8 @@ export const sparkActions = {
       if (!res.ok && res.error) store.set('models', { error: res.error });
     } catch (e) {
       store.set('models', { busy: false, error: message(e), debug: `fetch failed: ${e?.name ?? 'Error'} · ${e?.message ?? e}` });
+    } finally {
+      actions.__loadingModels = false;
     }
   },
 
@@ -237,6 +244,8 @@ export const sparkActions = {
   },
 
   async loadServices() {
+    if (actions.__loadingServices) return;
+    actions.__loadingServices = true;
     store.set('services', { busy: 'load', error: null });
     try {
       const res = await api(`/spark-dash/api/services${query(resolvedHost())}`);
@@ -244,6 +253,8 @@ export const sparkActions = {
       if (!res.ok && res.error) store.set('services', { error: res.error });
     } catch (e) {
       store.set('services', { busy: null, error: message(e) });
+    } finally {
+      actions.__loadingServices = false;
     }
   },
 
