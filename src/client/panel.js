@@ -739,9 +739,8 @@ export function SparkPage(props) {
     ...projectMenus.filter((entry) => permits(viewer, entry.needs)),
   ];
 
-  // A hand-edited tab id must never render an admin menu: fall back to 待办.
-  const allowedTabs = new Set(railTabs.map((entry) => entry.id));
-  const activeTab = allowedTabs.has(tab) ? tab : 'todos';
+  // Off-rail menus (账号) must open too; canOpenTab still refuses an admin menu.
+  const activeTab = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : 'todos';
   const activeEntry = entryFor(activeTab);
   const body = locked ? upgradeGate : needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
 
@@ -776,7 +775,7 @@ export function SparkPage(props) {
         h('span', { style: { flex: 1 } }),
         // The account lives in this panel's own status bar, not the DSH shell:
         // it is this panel's session, and it must not clutter the harness UI.
-        AccountChip({ auth: auth.session, t, onOpen: () => setTab('account') }),
+        AccountChip({ auth: auth.session, t, onOpen: () => setTab('accounts') }),
         // Owner only: flip the page to the member view and back, for checking a
         // colleague's screen (or developing one) without a second account.
         gw?.mode !== 'member'
