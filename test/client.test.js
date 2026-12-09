@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -239,14 +240,66 @@ test("the permission table says what a member may see, and admin implies member"
   const source = sourceText();
   // 0.50.0: a menu is the permission. The rail is derived from menu ids, and a
   // preview forgets the owner's real menus so it renders the member experience.
-  assert.match(source, /'menu\.overview': \['member', 'admin'\]/, "the machine menu is the base menu");
-  assert.match(source, /'menu\.models': \['admin'\]/, "model management stays the owner's job by default");
-  assert.match(source, /MENU_IDS = \['menu\.overview', 'menu\.aiagent', 'menu\.models'\]/, "one vocabulary for every menu");
-  assert.match(source, /menus: previewMember \? null/, "a preview ignores the owner's real menus");
+  assert.match(source, /import MENU_MODEL from '\.\.\/\.\.\/shared\/menus\.json'/, "the client reads the shared vocabulary");
+  assert.match(source, /\.\.\.Object\.fromEntries\(MENUS\.map\(\(entry\) => \[entry\.id, entry\.roles \?\? \[\]\]\)\)/, "the offline role table is derived, not retyped");
+  assert.match(source, /menus: previewMember \? \[\]/, "a preview shows the fresh-account experience (no menus)");
+  assert.match(source, /roleFallback: !previewMember && !auth\.session\?\.ok/, "the role table is ONLY for an unpaired machine");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every permission question");
   assert.match(source, /TABS\.filter\(\(entry\) => \(gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)\)/, "the tab rail is derived from the menu table");
   assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
+});
+
+/**
+ * 0.51.0: one vocabulary file. The client's menu ids and the gateway's
+ * domain/op mapping must both come from `shared/menus.json` -- retyping the same
+ * mapping in three places is how a permission silently drifts.
+ */
+test("the menu vocabulary has exactly one source: shared/menus.json", async () => {
+  const shared = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "shared", "menus.json"), "utf8"));
+  const sharedIds = shared.menus.map((entry) => entry.id).sort();
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  assert.deepEqual([...mod.__internals.permissions.MENU_IDS].sort(), sharedIds, "the client reads the shared file");
+
+  const probe = execFileSync(
+    "python3",
+    [
+      "-c",
+      [
+        "import importlib.util,json,os,sys",
+        "os.environ['SPARK_DASH_GATEWAY_STATE']='/tmp/dsh-vocab-check'",
+        "spec=importlib.util.spec_from_file_location('gw', sys.argv[1])",
+        "gw=importlib.util.module_from_spec(spec); spec.loader.exec_module(gw)",
+        "print(json.dumps({'menus': list(gw.MENUS), 'domains': gw.MENU_DOMAINS, 'ops': gw.MENU_OPS, 'general': gw.GENERAL_DOMAIN}))",
+      ].join("\n"),
+      path.join(import.meta.dirname, "..", "gateway", "gateway.py"),
+    ],
+    { encoding: "utf8" }
+  );
+  const gw = JSON.parse(probe);
+  assert.deepEqual([...gw.menus].sort(), sharedIds, "the gateway reads the same file");
+  assert.deepEqual(
+    gw.domains,
+    Object.fromEntries(shared.menus.map((entry) => [entry.id, entry.domain])),
+    "domains are derived, not retyped"
+  );
+  assert.deepEqual(
+    gw.ops,
+    Object.fromEntries(shared.menus.flatMap((entry) => (entry.ops ?? []).map((op) => [op, entry.id]))),
+    "gateway ops are derived from the same file"
+  );
+  assert.equal(gw.general, shared.generalDomain.id, "the general domain id is shared too");
+});
+
+test("permissions fail closed when a session carries no menu list", async () => {
+  const definition = await loadClient();
+  const mod = definition.factory((name) => (name === "react" ? React : undefined));
+  const { permits } = mod.__internals.permissions;
+  assert.equal(permits({ roles: ["member", "admin"], admin: true }, "menu.models"), false, "no menus and no fallback: refused");
+  assert.equal(permits({ roles: ["member"], menus: [], projects: [] }, "menu.overview"), false, "an empty grant opens nothing");
+  assert.equal(permits({ roles: ["member"], roleFallback: true }, "menu.overview"), true, "only an unpaired machine uses the role table");
+  assert.equal(permits({ roles: ["member"], roleFallback: true }, "menu.models"), false, "and the table still keeps models admin-only");
 });
 
 test("the owner can preview the member view without a second account", async () => {
@@ -852,8 +905,9 @@ test("capabilities decide, and the role table is only the fallback", async () =>
   assert.equal(permits({ menus: ["*"] }, "menu.models"), true, "admin is everything");
   assert.equal(permits({ menus: ["menu.overview"], projects: [3] }, "project:3"), true, "a project menu comes from project membership");
   assert.equal(permits({ menus: ["menu.overview"], projects: [3] }, "project:4"), false, "other projects stay closed");
-  assert.equal(permits({ roles: ["admin"] }, "menu.models"), true, "no menu list: fall back to the role table");
-  assert.equal(permits({ roles: ["member"] }, "menu.models"), false);
+  assert.equal(permits({ roles: ["admin"], roleFallback: true }, "menu.models"), true, "unpaired machine: role table applies");
+  assert.equal(permits({ roles: ["admin"] }, "menu.models"), false, "a session without menus is refused, even for an admin-ish role");
+  assert.equal(permits({ roles: ["member"], roleFallback: true }, "menu.models"), false);
 
   store.reset();
   store.set("gateway", { data: { ok: true, mode: "member" } });

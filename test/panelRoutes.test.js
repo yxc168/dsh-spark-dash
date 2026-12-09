@@ -319,6 +319,13 @@ test("0.50.0: the panel API refuses a route whose menu the session does not hold
     const modelRoute = build(["menu.overview"]).find((r) => r.path === "/spark-dash/api/models");
     await modelRoute.handler({ method: "GET", url: "/spark-dash/api/models" }, modelDenied);
     assert.equal(modelDenied.status, 403, "a model route is not covered by an unrelated menu");
+
+    // 0.51.0 fail-closed: a session whose menu list went missing is refused, not
+    // waved through "for compatibility".
+    const noList = mockRes();
+    const noListRoute = build(undefined).find((r) => r.path === "/spark-dash/api/status");
+    await noListRoute.handler({ method: "GET", url: "/spark-dash/api/status" }, noList);
+    assert.equal(noList.status, 403, "no menu list at all means no access");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

@@ -22,7 +22,7 @@ import { UsersBody, filterUsersList } from './tabs/users.js';
 import { buildProjectItemAiPrompt, buildTodoAiPrompt, handOffToAi } from './handoff.js';
 import { usageSparkline } from './tabs/overview.js';
 import { store } from './state.js';
-import { permits } from './permissions.js';
+import { permits, MENU_IDS, PERMISSIONS as MENU_PERMISSIONS, MENUS as MENU_ENTRIES } from './permissions.js';
 
 window.__ModuleLoader__.load({
   id: 'dsh-spark-dash',
@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
     setReact(React);
     return {
       inject: ['slots', 'locale'],
-      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+      __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS: MENU_PERMISSIONS, MENUS: MENU_ENTRIES }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
       apply(ctx) {
         ensurePanelCss();
         ctx.effect(() => ctx.locale.register('sparkDash', 'en', DICT.en));

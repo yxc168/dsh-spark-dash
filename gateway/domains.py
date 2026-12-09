@@ -6,23 +6,27 @@ A todo belongs to exactly one domain and the domain is what a menu grants:
     menu.aiagent  → aiagent    (token usage, writing agents)
     menu.models   → models     (large & small models)
     project:<id>  → that project's data
-    org           → the general domain every signed-in account may read
+    org           → the general domain, which has NO menu (see below)
 
 待办 itself is a global function, so it is never granted; it only decides which
 of these domains its rows may come from. Kept in its own module so both
 `todos`-side and `attachments`-side code can use it without an import cycle.
+
+The vocabulary is NOT defined here: it comes from `shared/menus.json` through
+config.py, so the gateway, the client and this module cannot drift apart.
 """
 from __future__ import annotations
 
-from config import MENUS, PROJECT_MENU_PREFIX
+from config import GENERAL_DOMAIN, GENERAL_DOMAIN_VISIBILITY, MENU_DOMAINS, MENUS, PROJECT_MENU_PREFIX
 from auth import is_admin_user, menus_for
 
-MENU_DOMAINS = {
-    "menu.overview": "overview",
-    "menu.aiagent": "aiagent",
-    "menu.models": "models",
-}
-GLOBAL_DOMAIN = "org"
+# The single documented exception to `domain = permission`: the general domain has
+# no menu behind it, so only the people a todo concerns (and the admin) may read or
+# manage it. `shared/menus.json` pins the visibility, and this assertion keeps a
+# future edit from silently turning "everyone has 待办" into "everyone reads all".
+if GENERAL_DOMAIN_VISIBILITY != "personal":
+    raise RuntimeError("the general domain must stay personal (see shared/menus.json)")
+GLOBAL_DOMAIN = GENERAL_DOMAIN
 
 
 def todo_domain(row) -> str:

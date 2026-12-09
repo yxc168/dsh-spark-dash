@@ -103,6 +103,15 @@ src/client/
 - 菜单重排：待办第一；Spark 概览合并主机/资源/容器/引擎/接入点 + 128K 基准；AI Agent = token 用量 + 写入 Agent（原 agents 菜单删除）；模型管理 = 大模型 + 小模型（原 models + services）；取消「项目」总菜单，一个项目一个菜单。
 - 测试：`menus.test.js`（菜单词汇/授权/admin 不可收窄/旧组迁移）、`todos` 数据域、`panelRoutes` 的菜单门控 403、客户端菜单表与 rail 断言。
 
+## 四·负一、0.51.0 加固（菜单词表单一来源 / fail-closed / 通用域规则）
+
+- **唯一词表**：`shared/menus.json` 是菜单词汇的唯一定义（id、labelKey、domain、ops、role fallback、项目前缀、通用域）。网关 `config.py` 运行时读它（部署时把 `menus.json` 复制到 `~/.spark-dash-gateway/`），客户端构建时把同一文件内联进 bundle。加一个菜单只需改这一个文件。
+  - 部署命令要带上词表：`scp gateway/*.py shared/menus.json spark:~/.spark-dash-gateway/`。
+  - 读不到词表时网关**启动即失败**（fail fast），不会带着空权限跑。
+- **fail-closed**：本机 Host 路由的 `menuGuard` 与客户端 `permits()` 都不再"菜单列表缺失就放行"。只有两种情况例外：① 老板本机（无 session + 网关 admin 模式）；② admin 会话。未配对桌面（根本没网关）由 `roleFallback` 标志单独兜底，只用于渲染。
+- **通用域（org）规则固化**：`shared/menus.json` 的 `generalDomain.visibility` 必须是 `personal`；`domains.py` 启动时断言，`storage.py` 的列默认值与回填也读同一个常量。通用待办只对创建人/被指派人/被转交人（及管理员）可见可管——这是「域即权限」唯一写死的例外。
+- 测试：新增"词表只有一份"（客户端 id + 网关 domains/ops 对齐 shared）、"无菜单列表一律拒绝"（客户端 + Host 路由各一条）。
+
 ## 四·补：按账号能力（0.49.0，取代分组）
 
 - `users.json` 的账号行多一个 `caps: [能力 id]`；没有该字段（老数据/新建账号）时回落 `DEFAULT_ACCOUNT_CAPS`（原基础组成员的那 6 个能力），升级不改任何人的界面。

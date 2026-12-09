@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.50.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.51.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -1602,13 +1602,51 @@
     );
   }
 
+  // shared/menus.json
+  var menus_default = {
+    version: 1,
+    comment: "Single source of truth for the menu vocabulary (0.50.0). Read by gateway/config.py at runtime and inlined into the client bundle at build time. Adding a menu means editing this file only; both sides pick it up. `ops` lists the gateway read operations the menu opens, `roles` is used only by the panel's offline role fallback on an unpaired machine.",
+    menus: [
+      {
+        id: "menu.overview",
+        labelKey: "tabOverview",
+        domain: "overview",
+        ops: ["metrics", "dashboard"],
+        roles: ["member", "admin"]
+      },
+      {
+        id: "menu.aiagent",
+        labelKey: "tabAiAgent",
+        domain: "aiagent",
+        ops: [],
+        roles: ["member", "admin"]
+      },
+      {
+        id: "menu.models",
+        labelKey: "tabModels",
+        domain: "models",
+        ops: ["models"],
+        roles: ["admin"]
+      }
+    ],
+    generalDomain: {
+      id: "org",
+      visibility: "personal",
+      comment: "The general domain has no menu behind it. It is readable/manageable only by the people a todo concerns (creator, assignee, transfer target) and the admin \u2014 otherwise `everyone has \u5F85\u529E` would mean `everyone reads every unclassified task`. This is the ONE documented exception to `domain = permission`."
+    },
+    projectMenuPrefix: "project:",
+    defaultMenus: []
+  };
+
   // src/client/permissions.js
+  var PROJECT_PREFIX = menus_default.projectMenuPrefix || "project:";
+  var MENUS = menus_default.menus;
+  var MENU_IDS = MENUS.map((entry) => entry.id);
   var PERMISSIONS = {
-    "menu.overview": ["member", "admin"],
-    "menu.aiagent": ["member", "admin"],
-    "menu.models": ["admin"],
+    ...Object.fromEntries(MENUS.map((entry) => [entry.id, entry.roles ?? []])),
     "menu.users": ["admin"]
   };
+  var menuLabelKey = (menu) => MENUS.find((entry) => entry.id === menu)?.labelKey ?? null;
   var permits = (viewer, need) => {
     if (!need) return true;
     if (need === "tab.todos") return true;
@@ -1616,11 +1654,12 @@
     const menus = viewer?.menus;
     if (Array.isArray(menus)) {
       if (menus.includes("*") || menus.includes(need)) return true;
-      if (need.startsWith("project:") && Array.isArray(viewer?.projects)) {
-        return viewer.projects.map(Number).includes(Number(need.slice("project:".length)));
+      if (need.startsWith(PROJECT_PREFIX) && Array.isArray(viewer?.projects)) {
+        return viewer.projects.map(Number).includes(Number(need.slice(PROJECT_PREFIX.length)));
       }
       return false;
     }
+    if (!viewer?.roleFallback) return false;
     return (PERMISSIONS[need] ?? []).some((role) => (viewer?.roles ?? []).includes(role));
   };
 
@@ -5458,12 +5497,10 @@ ${item.content}`);
 
   // src/client/tabs/users.js
   var noteLine2 = (note, style) => note ? h("div", { style: { ...style ?? {}, fontSize: 12, color: note.tone === "ok" ? C.okc : C.bad } }, note.text) : null;
-  var MENU_CATALOG = ["menu.overview", "menu.aiagent", "menu.models"];
-  var menuLabel = (t2, menu) => ({
-    "menu.overview": t2("tabOverview"),
-    "menu.aiagent": t2("tabAiAgent"),
-    "menu.models": t2("tabModels")
-  })[menu] ?? menu;
+  var menuLabel = (t2, menu) => {
+    const key = menuLabelKey(menu);
+    return key ? t2(key) : menu;
+  };
   function filterUsersList(rows, { filter, search }) {
     const q = String(search || "").trim().toLowerCase();
     return (rows ?? []).filter((row) => {
@@ -5871,7 +5908,7 @@ ${item.content}`);
     const rows = accounts.rows ?? [];
     const pending = rows.filter((r) => r.status === "pending");
     const activeProjects = (projects.rows ?? []).filter((p) => p.status !== "archived");
-    const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_CATALOG;
+    const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_IDS;
     const disabledCount = rows.filter((r) => r.status === "disabled").length;
     const visibleMembers = filterUsersList(rows, { filter: showDisabled ? { kind: "all" } : { kind: "active" }, search });
     const headers = [t2("usersColUser"), t2("usersColRole"), t2("usersColProjects"), t2("usersColMenus"), t2("usersColUsage"), t2("usersColActions")];
@@ -7019,10 +7056,10 @@ ${item.content}`);
       member: memberView,
       admin: gw?.mode !== "member" && !previewMember,
       roles: memberView ? ["member"] : ["member", "admin"],
-      // A preview must fall back to the role table; the owner's real menus would
-      // hand back every admin permission and defeat the point.
-      menus: previewMember ? null : Array.isArray(sessionMenus) ? sessionMenus : null,
-      projects: previewMember ? [] : Array.isArray(auth.session?.projects) ? auth.session.projects : []
+      menus: previewMember ? [] : Array.isArray(sessionMenus) ? sessionMenus : null,
+      projects: previewMember ? [] : Array.isArray(auth.session?.projects) ? auth.session.projects : [],
+      // Fail closed: the role table is only a rendering aid for an unpaired desktop.
+      roleFallback: !previewMember && !auth.session?.ok
     };
     const canMetrics = permits(viewer, "menu.overview");
     const tab = ui.tab;
@@ -7401,7 +7438,7 @@ ${item.content}`);
       setReact(React2);
       return {
         inject: ["slots", "locale"],
-        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
+        __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos },
         apply(ctx) {
           ensurePanelCss();
           ctx.effect(() => ctx.locale.register("sparkDash", "en", DICT.en));

@@ -1,6 +1,7 @@
 """Shared constants, file paths, locks, and RBAC vocabulary for spark-dash-gateway."""
 from __future__ import annotations
 
+import json
 import os
 import threading
 from pathlib import Path
@@ -80,21 +81,58 @@ LOCK_AFTER_FAILURES = 5
 LOCK_MINUTES = 15
 
 # ── menus (0.50.0: one menu = one permission) ──────────────────────────────
-# A menu id is the permission. Granting `menu.models` gives everything inside the
-# 模型管理 menu -- its cards, its APIs and its data -- and nothing outside it.
-# Two things are deliberately not in this list:
+# The vocabulary lives in ONE file, `shared/menus.json`, read here at runtime and
+# inlined into the client bundle at build time. Adding a menu means editing that
+# file only -- the previous version kept the same mapping in three places (this
+# module, domains.py, the client), which is exactly how a permission silently
+# goes out of sync.
+#
+# Two things are deliberately not menus:
 #   * 待办 (todos) is a global function every signed-in account has, so it is
-#     never granted; what it may READ is limited by the account's menus (the
-#     `domain` rules in todos.py).
+#     never granted; what it may READ is limited by the account's menus.
 #   * a project menu (`project:<id>`) is materialised from `project_members`,
 #     so project access keeps exactly one source of truth.
-MENUS = ("menu.overview", "menu.aiagent", "menu.models")
-# What a brand-new account gets. Nothing: it can use 待办 and 账号, and sees a
-# machine only after the owner grants a menu.
-DEFAULT_MENUS: tuple[str, ...] = ()
+def _load_menu_model() -> dict:
+    """Read `shared/menus.json`: sibling copy first (deployed gateway), then repo."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "menus.json", here.parent / "shared" / "menus.json"):
+        if candidate.exists():
+            try:
+                model = json.loads(candidate.read_text("utf-8"))
+            except Exception as error:  # noqa: BLE001 - a broken vocabulary is fatal
+                raise RuntimeError(f"cannot read the menu vocabulary at {candidate}: {error}") from error
+            if not isinstance(model.get("menus"), list) or not model["menus"]:
+                raise RuntimeError(f"{candidate} must declare a non-empty menus list")
+            for entry in model["menus"]:
+                if not str(entry.get("id") or "").startswith("menu.") or not entry.get("domain"):
+                    raise RuntimeError(f"{candidate}: every menu needs an id (menu.*) and a domain")
+            return model
+    raise RuntimeError(
+        "shared/menus.json is missing: copy it next to gateway/config.py when deploying, "
+        "or keep the repo layout (gateway/ + shared/)."
+    )
+
+
+MENU_MODEL = _load_menu_model()
+MENUS = tuple(entry["id"] for entry in MENU_MODEL["menus"])
+MENU_DOMAINS = {entry["id"]: entry["domain"] for entry in MENU_MODEL["menus"]}
+MENU_LABELS = {entry["id"]: entry.get("labelKey") or entry["id"] for entry in MENU_MODEL["menus"]}
+MENU_ROLES = {entry["id"]: list(entry.get("roles") or []) for entry in MENU_MODEL["menus"]}
+# The read operations that need a menu. Everything else is either personal
+# (usage = your own tokens), project-scoped (checked against `project_members`),
+# or global (todos, member directory, site list).
+MENU_OPS = {op: entry["id"] for entry in MENU_MODEL["menus"] for op in entry.get("ops") or []}
+PROJECT_MENU_PREFIX = MENU_MODEL.get("projectMenuPrefix") or "project:"
+DEFAULT_MENUS: tuple[str, ...] = tuple(MENU_MODEL.get("defaultMenus") or ())
+# The one documented exception to `domain = permission`: the general domain has
+# no menu, so it stays personal to the people a todo concerns (plus the admin).
+GENERAL_DOMAIN = MENU_MODEL["generalDomain"]["id"]
+GENERAL_DOMAIN_VISIBILITY = MENU_MODEL["generalDomain"].get("visibility") or "personal"
+if GENERAL_DOMAIN_VISIBILITY == "shared":
+    raise RuntimeError("generalDomain visibility must stay personal (0.50.0 rule)")
 # One-time translation of the retired capability vocabulary (0.30.0-0.49.0).
-# Anything absent here simply disappears: 待办 is global, project access is
-# `project_members`, and the old per-card switches fold into their menu.
+# Historical mapping, not a menu definition: keep it here so an old machine can
+# be upgraded without someone re-deriving it.
 LEGACY_CAP_MENUS = {
     "tab.overview": "menu.overview",
     "view.overview.metrics": "menu.overview",
@@ -103,15 +141,6 @@ LEGACY_CAP_MENUS = {
     "tab.models": "menu.models",
     "tab.services": "menu.models",
 }
-# The read operations that need a menu. Everything else is either personal
-# (usage = your own tokens), project-scoped (checked against `project_members`),
-# or global (todos, member directory, site list).
-MENU_OPS = {
-    "metrics": "menu.overview",
-    "dashboard": "menu.overview",
-    "models": "menu.models",
-}
-PROJECT_MENU_PREFIX = "project:"
 
 WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

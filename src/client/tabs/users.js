@@ -12,19 +12,15 @@ import { bigNumber, h, useState } from '../core.js';
 import { C, Card, Field, PasswordField, S, sectionEl } from '../ui.js';
 import { FeishuWebhookCard } from '../commentsUi.js';
 import { useSlice } from '../state.js';
+import { MENU_IDS, menuLabelKey } from '../permissions.js';
 
 const noteLine = (note, style) => (note ? h('div', { style: { ...(style ?? {}), fontSize: 12, color: note.tone === 'ok' ? C.okc : C.bad } }, note.text) : null);
 
-/** Fallback vocabulary when the gateway has not answered yet (0.50.0 menus). */
-const MENU_CATALOG = ['menu.overview', 'menu.aiagent', 'menu.models'];
-
-/** One menu = one permission: the label is the menu's own tab title. */
-export const menuLabel = (t, menu) =>
-  ({
-    'menu.overview': t('tabOverview'),
-    'menu.aiagent': t('tabAiAgent'),
-    'menu.models': t('tabModels'),
-  })[menu] ?? menu;
+/** One menu = one permission: labels and ids both come from the shared model. */
+export const menuLabel = (t, menu) => {
+  const key = menuLabelKey(menu);
+  return key ? t(key) : menu;
+};
 
 /** Pure filter helper for the account table (also covered by unit tests). */
 export function filterUsersList(rows, { filter, search }) {
@@ -480,7 +476,7 @@ function PeopleWorkbench({ t, accounts, projects, menus, actions }) {
   const rows = accounts.rows ?? [];
   const pending = rows.filter((r) => r.status === 'pending');
   const activeProjects = (projects.rows ?? []).filter((p) => p.status !== 'archived');
-  const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_CATALOG;
+  const menuCatalog = (menus.catalog ?? []).length > 0 ? menus.catalog : MENU_IDS;
   const disabledCount = rows.filter((r) => r.status === 'disabled').length;
   const visibleMembers = filterUsersList(rows, { filter: showDisabled ? { kind: 'all' } : { kind: 'active' }, search });
 

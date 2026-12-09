@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "comment": "Single source of truth for the menu vocabulary (0.50.0). Read by gateway/config.py at runtime and inlined into the client bundle at build time. Adding a menu means editing this file only; both sides pick it up. `ops` lists the gateway read operations the menu opens, `roles` is used only by the panel's offline role fallback on an unpaired machine.",
+  "menus": [
+    {
+      "id": "menu.overview",
+      "labelKey": "tabOverview",
+      "domain": "overview",
+      "ops": ["metrics", "dashboard"],
+      "roles": ["member", "admin"]
+    },
+    {
+      "id": "menu.aiagent",
+      "labelKey": "tabAiAgent",
+      "domain": "aiagent",
+      "ops": [],
+      "roles": ["member", "admin"]
+    },
+    {
+      "id": "menu.models",
+      "labelKey": "tabModels",
+      "domain": "models",
+      "ops": ["models"],
+      "roles": ["admin"]
+    }
+  ],
+  "generalDomain": {
+    "id": "org",
+    "visibility": "personal",
+    "comment": "The general domain has no menu behind it. It is readable/manageable only by the people a todo concerns (creator, assignee, transfer target) and the admin — otherwise `everyone has 待办` would mean `everyone reads every unclassified task`. This is the ONE documented exception to `domain = permission`."
+  },
+  "projectMenuPrefix": "project:",
+  "defaultMenus": []
+}

@@ -106,7 +106,15 @@ test("a write to an unreachable endpoint is refused and touches no file", async 
   const before = fs.readFileSync(config, "utf8");
 
   const port = await deadPort();
-  const routes = panelRoutes({ home, agents: ["dsh"], defaultHost: "spark" });
+  // 0.51.0: routes are menu-gated, so the test states who is acting instead of
+  // inheriting whatever session this machine happens to have.
+  const routes = panelRoutes(
+    { home, agents: ["dsh"], defaultHost: "spark" },
+    {
+      gatewayConfig: () => ({ mode: "admin", admin: true, baseURL: "https://gw.test" }),
+      sessionInfo: () => ({ username: "owner", role: "admin", expiresAt: 9999999999 }),
+    }
+  );
   const { json } = await post(routes.get("/spark-dash/api/agents"), {
     action: "write",
     baseURL: `http://127.0.0.1:${port}/v1`,

@@ -450,10 +450,10 @@ export function SparkPage(props) {
     member: memberView,
     admin: gw?.mode !== 'member' && !previewMember,
     roles: memberView ? ['member'] : ['member', 'admin'],
-    // A preview must fall back to the role table; the owner's real menus would
-    // hand back every admin permission and defeat the point.
-    menus: previewMember ? null : Array.isArray(sessionMenus) ? sessionMenus : null,
+    menus: previewMember ? [] : Array.isArray(sessionMenus) ? sessionMenus : null,
     projects: previewMember ? [] : Array.isArray(auth.session?.projects) ? auth.session.projects : [],
+    // Fail closed: the role table is only a rendering aid for an unpaired desktop.
+    roleFallback: !previewMember && !auth.session?.ok,
   };
   // The dashboard is the one read a menu can withhold; without it the panel must
   // not poll a 403 every two seconds.
