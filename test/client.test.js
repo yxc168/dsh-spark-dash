@@ -549,7 +549,13 @@ test("the decode tile states its aggregate basis and the panel polls at collecti
   assert.match(text, /aggregate 4 streams/, "the tile says aggregate · 4 streams");
 
   const source = sourceText();
-  assert.match(source, /void loadDashboard\(\);[\s\S]{0,80}\}, 2000\)/, "the dashboard polls every 2 s, matching sparkDash collection");
+  // 0.54.0: one sample at a time, and a slow round trip widens the gap. The old
+  // setInterval fired every 2 s no matter how long the previous call took.
+  const poll = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "client", "poll.js"), "utf8");
+  assert.match(poll, /export function pollDashboard/, "the poll lives in one place");
+  assert.match(poll, /await load\(\)/, "the next round waits for the previous one");
+  assert.match(poll, /took > slowMs \? Math\.min\(maxMs, Math\.max\(everyMs, took \* 3\)\)/, "a slow sample stretches the gap");
+  assert.doesNotMatch(source, /setInterval\(\(\) => \{\s*if \(!document\.hidden\) void loadDashboard/, "the dashboard poll no longer stacks");
 });
 
 test("a dashboard with no data yet shows a state, not a broken tree", async () => {

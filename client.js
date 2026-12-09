@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.53.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -26,6 +26,19 @@
     return () => listeners.delete(fn);
   };
   var useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
+  var traceStep = (event, detail = null) => {
+    try {
+      if (typeof fetch !== "function") return;
+      void fetch("/spark-dash/api/trace", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ event, detail, at: Date.now() }),
+        keepalive: true
+      }).catch(() => {
+      });
+    } catch {
+    }
+  };
   var featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
   var tps = (value) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "\u2014";
   var secs = (ms) => typeof ms === "number" && Number.isFinite(ms) ? `${(ms / 1e3).toFixed(1)}s` : "\u2014";
@@ -1610,6 +1623,38 @@
         )
       )
     );
+  }
+
+  // src/client/poll.js
+  var later = (fn, ms) => typeof window !== "undefined" && typeof window.setTimeout === "function" ? window.setTimeout(fn, ms) : setTimeout(fn, ms);
+  var cancel = (id) => typeof window !== "undefined" && typeof window.clearTimeout === "function" ? window.clearTimeout(id) : clearTimeout(id);
+  var pageHidden = () => typeof document !== "undefined" && document.hidden === true;
+  var bg = (id) => {
+    if (id && typeof id.unref === "function") id.unref();
+    return id;
+  };
+  function pollDashboard({ load, everyMs = 2e3, slowMs = 1500, maxMs = 3e4, hidden = pageHidden }) {
+    let stopped = false;
+    let timer = null;
+    let gap = everyMs;
+    const tick = async () => {
+      if (stopped) return;
+      if (!hidden()) {
+        const started = Date.now();
+        try {
+          await load();
+        } catch {
+        }
+        const took = Date.now() - started;
+        gap = took > slowMs ? Math.min(maxMs, Math.max(everyMs, took * 3)) : everyMs;
+      }
+      if (!stopped) timer = bg(later(tick, gap));
+    };
+    timer = bg(later(tick, 0));
+    return () => {
+      stopped = true;
+      if (timer) cancel(timer);
+    };
   }
 
   // shared/menus.json
@@ -6961,14 +7006,8 @@ ${item.content}`);
     const lastCheckAtRef = useRef(0);
     const openPanel = (targetTab = null) => {
       if (targetTab) actions.openTab(targetTab);
+      traceStep("panel-open", targetTab ?? null);
       setOpen(true);
-      try {
-        if (typeof Notification !== "undefined" && Notification.permission === "default" && typeof Notification.requestPermission === "function") {
-          void Notification.requestPermission().catch(() => {
-          });
-        }
-      } catch {
-      }
     };
     useEffect(() => {
       let alive = true;
@@ -7366,11 +7405,11 @@ ${item.content}`);
       return () => window.clearInterval(timer);
     }, [open]);
     useEffect(() => {
-      if (!open || !canMetrics) return;
-      const timer = window.setInterval(() => {
-        if (!document.hidden) void loadDashboard();
-      }, 2e3);
-      return () => window.clearInterval(timer);
+      if (open) traceStep("panel-rendered");
+    }, [open]);
+    useEffect(() => {
+      if (!open || !canMetrics) return void 0;
+      return pollDashboard({ load: loadDashboard });
     }, [open, loadDashboard, canMetrics]);
     useEffect(() => {
       if (!open) return;

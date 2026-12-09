@@ -1,4 +1,5 @@
-import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, useIsOpen, useEffect, useRef, useState } from './core.js';
+import { BUNDLE, api, featureLevel, fill, h, quitHint, setOpen, traceStep, useIsOpen, useEffect, useRef, useState } from './core.js';
+import { pollDashboard } from './poll.js';
 import { permits } from './permissions.js';
 import { C, Field, PasswordField, S, ensurePanelCss, kvRows } from './ui.js';
 import { store, useSlice } from './state.js';
@@ -56,15 +57,10 @@ export function SparkButton(props) {
 
   const openPanel = (targetTab = null) => {
     if (targetTab) actions.openTab(targetTab);
+    // A pure render: asking the OS for a permission here put a native prompt on
+    // the click path, and a prompt the window cannot show leaves the app waiting.
+    traceStep('panel-open', targetTab ?? null);
     setOpen(true);
-    // Request desktop notification permission lazily inside a user click gesture.
-    try {
-      if (typeof Notification !== 'undefined' && Notification.permission === 'default' && typeof Notification.requestPermission === 'function') {
-        void Notification.requestPermission().catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
   };
 
   useEffect(() => {
@@ -512,15 +508,17 @@ export function SparkPage(props) {
     return () => window.clearInterval(timer);
   }, [open]);
 
-  // The dashboard is live data: keep it fresh while the page stays open.
-  // 2s matches sparkDash's own collection interval (Settings → Poll interval,
-  // default 2000ms), so the panel never shows a stale window between samples.
+  // Second breadcrumb: a trace that stops at "panel-open" means the block is in
+  // the first render, not in a request that never came back.
   useEffect(() => {
-    if (!open || !canMetrics) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void loadDashboard();
-    }, 2000);
-    return () => window.clearInterval(timer);
+    if (open) traceStep('panel-rendered');
+  }, [open]);
+
+  // Live samples, one at a time: a slow round trip widens the gap instead of
+  // stacking another request (see pollDashboard).
+  useEffect(() => {
+    if (!open || !canMetrics) return undefined;
+    return pollDashboard({ load: loadDashboard });
   }, [open, loadDashboard, canMetrics]);
 
   // Opening a tab asks it to refresh what it shows, so a tab never opens on the

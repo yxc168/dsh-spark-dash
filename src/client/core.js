@@ -35,6 +35,27 @@ export const subscribe = (fn) => {
 };
 export const useIsOpen = () => useSyncExternalStore(subscribe, () => isOpen, () => isOpen);
 
+/**
+ * A breadcrumb for "the page opened and then the window stopped responding".
+ *
+ * The host appends it to <state>/open-trace.log, so after a force quit the last
+ * line on disk still names the step the renderer reached. Fire-and-forget: a
+ * breadcrumb must never be the reason a click fails.
+ */
+export const traceStep = (event, detail = null) => {
+  try {
+    if (typeof fetch !== 'function') return;
+    void fetch('/spark-dash/api/trace', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ event, detail, at: Date.now() }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+};
+
 // ── style tokens ────────────────────────────────────────────────────────
 export const featureLevel = (version) => String(version ?? "").split(".").slice(0, 2).join(".");
 

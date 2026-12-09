@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "version": "0.54.0",
+  "codeHash": "f5e5553fadd391c828da7957100927785c05d0d52c631bc831a57818bb4dd87e",
+  "at": "2026-12-09T04:15:17.436Z",
+  "platform": "darwin",
+  "host": "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
+  "checks": [
+    {
+      "name": "host-boots",
+      "ok": true,
+      "detail": "dsh web is serving"
+    },
+    {
+      "name": "browser-starts",
+      "ok": true,
+      "detail": "CDP is answering"
+    },
+    {
+      "name": "trigger-present",
+      "ok": true,
+      "detail": "sidebar trigger is in the DOM"
+    },
+    {
+      "name": "panel-renders",
+      "ok": true,
+      "detail": "panel box 718x377"
+    },
+    {
+      "name": "panel-chrome",
+      "ok": true,
+      "detail": "panel header is visible"
+    }
+  ],
+  "error": null
+}
