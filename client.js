@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.5" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.6" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -7433,6 +7433,7 @@ ${item.content}`);
       const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : "todos";
       const entry = tabEntryFor(id, t2);
       if (entry?.enter) void entry.enter(ctx);
+      if (gw?.mode !== "unpaired" && (viewer.projects ?? []).length > 0) void actions.loadProjects();
     }, [open, tab, menusKey, projectsKey]);
     useEffect(() => {
       const job = models.switchJob;
@@ -7600,7 +7601,7 @@ ${item.content}`);
         )
       )
     ) : null;
-    const projectMenus = gw?.mode === "unpaired" ? [] : projectMenusFor(viewer, projectsSlice.rows, t2);
+    const projectMenus = gw?.mode === "unpaired" ? [] : projectMenusFor(viewer, projectsSlice.visible ?? projectsSlice.rows, t2);
     const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
     const entryFor = (id) => tabEntryFor(id, t2);
     const railTabs = [

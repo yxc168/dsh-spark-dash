@@ -530,6 +530,7 @@ export function SparkPage(props) {
     const id = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : 'todos';
     const entry = tabEntryFor(id, t);
     if (entry?.enter) void entry.enter(ctx);
+    if (gw?.mode !== 'unpaired' && (viewer.projects ?? []).length > 0) void actions.loadProjects();
   }, [open, tab, menusKey, projectsKey]);
 
   // Poll a running switch until it settles, then refresh what it changed.
@@ -729,7 +730,7 @@ export function SparkPage(props) {
       )
     : null;
 
-  const projectMenus = gw?.mode === 'unpaired' ? [] : projectMenusFor(viewer, projectsSlice.rows, t);
+  const projectMenus = gw?.mode === 'unpaired' ? [] : projectMenusFor(viewer, projectsSlice.visible ?? projectsSlice.rows, t);
 
   const TAB_BODIES = Object.fromEntries(Object.entries(ALL_TABS).map(([id, entry]) => [id, entry.render]));
   const entryFor = (id) => tabEntryFor(id, t);

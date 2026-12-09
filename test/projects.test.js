@@ -59,6 +59,8 @@ for step in json.loads(sys.stdin.read()):
         actor = arg
         user = gw.load_users().get(actor)
         out.append(gw.op_members(actor, user))
+    elif kind == "session_projects":
+        out.append(sorted(gw.project_ids_for(arg, gw.load_users().get(arg))))
     elif kind == "set_menus":
         out.append(gw.set_account_menus(arg[0], arg[1])[1])
     elif kind == "todo":
@@ -212,6 +214,23 @@ test("cross-org isolation restricts projects, members, todos, assignments, and s
 
     assert.ok(auditRows.some((r) => r.kind === "admin" && r.op === "project-assign"));
     assert.ok(auditRows.some((r) => r.kind === "todo" && r.result === "denied"));
+  } finally {
+    state.restore();
+  }
+});
+
+test("REQ-034 admin session carries every project id so the rail renders project menus", () => {
+  const state = withState();
+  try {
+    const [, , , adminIds, memberIds] = state.run([
+      ["seed_users", USERS],
+      ["admin_projects", { action: "project-save", org_id: 1, name: "三只松鼠 · 合肥" }],
+      ["admin_projects", { action: "project-save", org_id: 1, name: "三只松鼠 · 长沙" }],
+      ["session_projects", "owner"],
+      ["session_projects", "alice"],
+    ]);
+    assert.deepEqual(adminIds, [1, 2], "admin gets both project menus");
+    assert.deepEqual(memberIds, [], "a member without membership gets no project menu");
   } finally {
     state.restore();
   }

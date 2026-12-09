@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from config import *
-from storage import _read_json, _write_json, audit, token_hash, user_project_ids
+from storage import _read_json, _write_json, _todos_conn, audit, token_hash, user_project_ids
 
 def hash_password(password: str, salt: bytes | None = None) -> tuple[str, str]:
     """scrypt with a per-user salt. The plaintext is never written anywhere."""
@@ -121,8 +121,17 @@ def menus_for(name: str, user: dict | None = None) -> list[str]:
 
 def project_ids_for(name: str, user: dict | None = None) -> set[int]:
     """The projects whose menu this account may open (admin: every project)."""
-    if (user or {}).get("role") == "admin":
-        return set()
+    row = user if isinstance(user, dict) and "role" in user else (load_users().get(name) or {})
+    if row.get("role") == "admin":
+        # The admin's session carries every project so the client can render one
+        # rail entry per project (0.54.5); the empty set made project menus vanish
+        # for the owner while members saw theirs.
+        with TODOS_LOCK:
+            conn = _todos_conn()
+            try:
+                return {int(r["id"]) for r in conn.execute("SELECT id FROM projects").fetchall()}
+            finally:
+                conn.close()
     return {int(pid) for pid in user_project_ids(name)}
 
 
@@ -214,7 +223,7 @@ def user_public(name: str, row: dict) -> dict:
         "createdAt": row.get("createdAt"),
         "lastLoginAt": row.get("lastLoginAt"),
         "devices": row.get("devices", []),
-        "projects": sorted(user_project_ids(name)),
+        "projects": sorted(project_ids_for(name, row)),
         "menus": menus_for(name, row),
     }
 
