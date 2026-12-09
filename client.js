@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.54.2" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -7635,7 +7635,7 @@ ${item.content}`);
           h("span", { style: { flex: 1 } }),
           // The account lives in this panel's own status bar, not the DSH shell:
           // it is this panel's session, and it must not clutter the harness UI.
-          AccountChip({ auth: auth.session, t: t2, onOpen: () => setTab("accounts") }),
+          AccountChip({ auth: auth.session, t: t2, onOpen: () => setTab("account") }),
           // Owner only: flip the page to the member view and back, for checking a
           // colleague's screen (or developing one) without a second account.
           gw?.mode !== "member" ? h(

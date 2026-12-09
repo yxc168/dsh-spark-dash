@@ -330,3 +330,46 @@ test("0.50.0: the panel API refuses a route whose menu the session does not hold
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+/**
+ * 0.54.2: the owner's own machine must never be refused its own data.
+ *
+ * The menu guard read `gatewayConfig` / `sessionInfo` only from `deps`, and the
+ * production wiring did not pass them: `gw` came back empty, so the admin bypass
+ * never matched and EVERY guarded route answered 403 — the panel looked like a
+ * member account with nothing to show, which is exactly how it read in the app.
+ */
+test("0.54.2: a guarded route answers the owner (admin mode, no session)", async () => {
+  const { createPanelApi } = await import("../lib/panelApi.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-owner-"));
+  try {
+    const routes = [];
+    const register = createPanelApi({
+      cfg: { home, defaultHost: "spark", hosts: [] },
+      deps: {
+        resolveHost: () => null,
+        probeHost: async () => false,
+        readSpark: () => ({}),
+        discoverEndpoint: async () => null,
+        version: "0.54.2",
+        gatewayConfig: () => ({ mode: "admin", admin: true, baseURL: "https://gw.test" }),
+        sessionInfo: () => null,
+        readOp: async () => ({ ok: true, metrics: {} }),
+        dashboardFor: async () => ({ ok: true }),
+      },
+    });
+    register({ register: (entry) => { routes.push(entry); return () => {}; } });
+    const route = routes.find((entry) => entry.path === "/spark-dash/api/models");
+    const res = mockRes();
+    await route.handler({ method: "GET", url: "/spark-dash/api/models" }, res);
+    assert.equal(res.status, 200, "the owner reaches the handler instead of a 403");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("0.54.2: the host passes the real gateway state into the panel API", () => {
+  const index = fs.readFileSync(path.join(import.meta.dirname, "..", "index.js"), "utf8");
+  assert.match(index, /import \{ gatewayConfig, sessionInfo \} from "\.\/lib\/gateway\.js"/, "the host imports the real state");
+  assert.match(index, /version: pluginVersion, gatewayConfig, sessionInfo/, "and hands it to createPanelApi");
+});

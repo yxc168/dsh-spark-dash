@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { bench128k, DEFAULT_CONTEXT_TOKENS } from "./lib/bench.js";
 import { createPanelApi } from "./lib/panelApi.js";
+import { gatewayConfig, sessionInfo } from "./lib/gateway.js";
 import { registerTeamTools } from "./lib/teamTools.js";
 import { scanModels, switchModel } from "./lib/catalog.js";
 import { probeCapabilities, probeChatEndpoint } from "./lib/manage.js";
@@ -658,7 +659,9 @@ export function apply(ctx, config = {}) {
   ctx.inject(["webServer"], (webCtx) => {
     const register = createPanelApi({
       cfg,
-      deps: { resolveHost, probeHost, readSpark, discoverEndpoint, version: pluginVersion },
+      // The menu guard decides whether this machine is the owner's; it needs the
+      // real gateway state, so pass it rather than letting the guard guess.
+      deps: { resolveHost, probeHost, readSpark, discoverEndpoint, version: pluginVersion, gatewayConfig, sessionInfo },
     });
     const disposers = register(webCtx.webServer);
     return () => {

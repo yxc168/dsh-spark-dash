@@ -776,7 +776,7 @@ export function SparkPage(props) {
         h('span', { style: { flex: 1 } }),
         // The account lives in this panel's own status bar, not the DSH shell:
         // it is this panel's session, and it must not clutter the harness UI.
-        AccountChip({ auth: auth.session, t, onOpen: () => setTab('accounts') }),
+        AccountChip({ auth: auth.session, t, onOpen: () => setTab('account') }),
         // Owner only: flip the page to the member view and back, for checking a
         // colleague's screen (or developing one) without a second account.
         gw?.mode !== 'member'

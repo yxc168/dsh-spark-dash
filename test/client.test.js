@@ -246,7 +246,9 @@ test("the permission table says what a member may see, and admin implies member"
   assert.match(source, /roleFallback: !previewMember && !auth\.session\?\.ok/, "the role table is ONLY for an unpaired machine");
   assert.match(source, /const permits = \(viewer, need\)/, "one function answers every permission question");
   assert.match(source, /TABS\.filter\(\(entry\) => \(gw\?\.mode === 'unpaired' \? entry\.id === 'overview' : permits\(viewer, entry\.needs\)\)\)/, "the tab rail is derived from the menu table");
-  assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('accounts'\) \}\)/, "the panel's own status bar opens the account view");
+  // 0.54.2: the tab id is "account"; "accounts" matched nothing, so the chip did
+  // nothing at all when clicked and the panel fell back to 待办.
+  assert.match(source, /AccountChip\(\{ auth: auth\.session, t, onOpen: \(\) => setTab\('account'\) \}\)/, "the panel's own status bar opens the account view");
   assert.doesNotMatch(source, /h\(AccountChip, /, "the account is not injected into the DSH sidebar");
 });
 
