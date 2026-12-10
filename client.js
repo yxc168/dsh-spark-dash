@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.60.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.60.1" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -3907,6 +3907,7 @@ ${item.content}`);
     else lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
     lines.push(kind === "small" ? "- \u8FD9\u662F\u5C0F\u670D\u52A1\u914D\u65B9\uFF08OCR / ASR / embedding \u7B49\uFF0C\u975E\u5927\u6A21\u578B\uFF09\uFF1A\u6309\u914D\u65B9 compose / start.sh \u8D77\u5BB9\u5668\uFF0C\u9A8C\u6536\u6807\u51C6\u662F\u5BB9\u5668 healthy\u3001\u5065\u5EB7\u68C0\u67E5\u6216\u7AEF\u53E3\u53EF\u7528\uFF0C\u4E0D\u662F /v1/models\uFF1B" : "- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B");
     lines.push("\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
+    lines.push("- \u4E0D\u8981\u4F7F\u7528 ask_user_question \u7B49\u9700\u8981\u4EBA\u5DE5\u56DE\u7B54\u7684\u5DE5\u5177\uFF1A\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\uFF0C\u6309\u9884\u8BBE\u76F4\u63A5\u505C\u6389\u65E7\u5F15\u64CE\u518D\u90E8\u7F72\uFF08\u7528\u6237\u5DF2\u6388\u6743\uFF09\uFF0C\u5B8C\u6210\u540E\u5728\u62A5\u544A\u91CC\u5199\u660E\u505C\u4E86\u4EC0\u4E48\u3002");
     lines.push("");
     if (plan?.model) {
       lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
@@ -4068,7 +4069,12 @@ ${item.content}`);
           ai.job ? h(
             "div",
             { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+            h(
+              "button",
+              { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
+              "\u67E5\u770B\u4F1A\u8BDD"
+            )
           ) : null
         )
       ),
@@ -4372,7 +4378,12 @@ ${item.content}`);
         ai.job ? h(
           "div",
           { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
+            "\u67E5\u770B\u4F1A\u8BDD"
+          )
         ) : null
       ),
       serviceAsk ? section(
@@ -4567,7 +4578,12 @@ ${item.content}`);
         ai.job ? h(
           "div",
           { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
+            "\u67E5\u770B\u4F1A\u8BDD"
+          )
         ) : null,
         deployAsk ? (() => {
           const pre = deploy.plan?.preflight ?? null;

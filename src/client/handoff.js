@@ -70,6 +70,7 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = '
     ? '- 这是小服务配方（OCR / ASR / embedding 等，非大模型）：按配方 compose / start.sh 起容器，验收标准是容器 healthy、健康检查或端口可用，不是 /v1/models；'
     : '- 成功后把 dsh / zcode / hermes / mimo 的 provider 指向新 endpoint（旧配置留备份）；');
   lines.push('失败回滚，不要假成功。');
+  lines.push('- 不要使用 ask_user_question 等需要人工回答的工具：内存 / 端口不足时，按预设直接停掉旧引擎再部署（用户已授权），完成后在报告里写明停了什么。');
   lines.push('');
   if (plan?.model) {
     lines.push(`配方摘要：model=${plan.model} · served=${plan.servedModelName ?? '?'} · port=${plan.port ?? '?'} · image=${plan.image ?? '?'} · 最低内存=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : '见配方'} · 量化=${plan.kvDtype || plan.kv || plan.quantization || '未声明'}`);
