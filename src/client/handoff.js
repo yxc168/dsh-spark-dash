@@ -56,7 +56,7 @@ export function buildProjectItemAiPrompt(item, project) {
   return lines.join('\n');
 }
 
-export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = 'llm' }) {
+export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = 'llm', stopFirst = false, stopper = null }) {
   const lines = [];
   lines.push(`请把 Spark 配方部署上线：${url}`);
   lines.push('');
@@ -70,7 +70,11 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = '
     ? '- 这是小服务配方（OCR / ASR / embedding 等，非大模型）：按配方 compose / start.sh 起容器，验收标准是容器 healthy、健康检查或端口可用，不是 /v1/models；'
     : '- 成功后把 dsh / zcode / hermes / mimo 的 provider 指向新 endpoint（旧配置留备份）；');
   lines.push('失败回滚，不要假成功。');
-  lines.push('- 不要使用 ask_user_question 等需要人工回答的工具：内存 / 端口不足时，按预设直接停掉旧引擎再部署（用户已授权），完成后在报告里写明停了什么。');
+  if (stopFirst && stopper?.container) {
+    lines.push(`- 用户已在面板确认：先停掉旧引擎「${stopper.model || stopper.container}」（容器 ${stopper.container}）再部署；直接执行，不要提问。`);
+  } else {
+    lines.push('- 不要使用 ask_user_question 等需要人工回答的工具：内存 / 端口不足时按预设处理；若必须停掉旧引擎而面板未授权，就停下并在报告里说明原因。');
+  }
   lines.push('');
   if (plan?.model) {
     lines.push(`配方摘要：model=${plan.model} · served=${plan.servedModelName ?? '?'} · port=${plan.port ?? '?'} · image=${plan.image ?? '?'} · 最低内存=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : '见配方'} · 量化=${plan.kvDtype || plan.kv || plan.quantization || '未声明'}`);

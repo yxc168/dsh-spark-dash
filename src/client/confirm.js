@@ -57,7 +57,7 @@ export function repoNameFromUrl(url) {
   return match ? `${match[1]}/${match[2].replace(/\.git$/i, '')}` : '';
 }
 
-export function ConfirmGate({ t, kind, detail, resourceName = '', value = '', onChange = () => {}, onConfirm, onCancel, busy = false }) {
+export function ConfirmGate({ t, kind, detail, resourceName = '', value = '', onChange = () => {}, onConfirm, onCancel, busy = false, extra = null }) {
   const level = levelOf(kind) ?? 'L1';
   const typed = needsTypedName(kind);
   const ready = nameMatches(kind, resourceName, value);
@@ -81,6 +81,7 @@ export function ConfirmGate({ t, kind, detail, resourceName = '', value = '', on
       h('span', { style: { fontWeight: 600, fontSize: 12.5 } }, t('confirmTitle'))
     ),
     detail ? h('div', { style: { ...S.dim, fontSize: 11.5 } }, detail) : null,
+    extra,
     typed
       ? h(
           'div',

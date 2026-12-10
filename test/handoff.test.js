@@ -47,3 +47,16 @@ test("small-service deploys verify the service, not /v1/models", () => {
   assert.match(update, /healthy/);
   assert.doesNotMatch(update, /smoke 用该 model/);
 });
+
+test("a confirmed stop-first is passed into the prompt as an authorization", () => {
+  const prompt = buildDeployAiPrompt({
+    url: "https://github.com/x/glm",
+    stopFirst: true,
+    stopper: { container: "qwen4-35b-a3b-fp8", model: "Qwen4-35B-FP8" },
+  });
+  assert.match(prompt, /用户已在面板确认/);
+  assert.match(prompt, /qwen4-35b-a3b-fp8/);
+  assert.doesNotMatch(prompt, /不要使用 ask_user_question/);
+  const blocked = buildDeployAiPrompt({ url: "https://github.com/x/glm" });
+  assert.match(blocked, /不要使用 ask_user_question/);
+});

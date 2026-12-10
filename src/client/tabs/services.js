@@ -19,6 +19,7 @@ function ServicesBody({ ctx }) {
   // 0.53.0: the small recipes get the same L2 gate as the large ones.
   const [deployAsk, setDeployAsk] = useState(false);
   const [deployName, setDeployName] = useState('');
+  const [stopFirstAsk, setStopFirstAsk] = useState(true);
   const [switchName, setSwitchName] = useState('');
   const [serviceAsk, setServiceAsk] = useState(null);
   const [serviceName, setServiceName] = useState('');
@@ -50,7 +51,10 @@ function ServicesBody({ ctx }) {
         ),
         h(
           'button',
-          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
+          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => {
+              setStopFirstAsk(true);
+              setDeployAsk(true);
+            }, disabled: deploy.jobBusy || !deploy.url.trim() },
           deploy.jobBusy ? t('deployRunning') : t('deploy')
         )
       ),
@@ -62,15 +66,37 @@ function ServicesBody({ ctx }) {
             resourceName: deployRepo,
             value: deployName,
             onChange: setDeployName,
+            extra: (() => {
+              const pre = deploy.plan?.preflight ?? null;
+              const stopper = pre?.stopper ?? null;
+              const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes('内存')));
+              return memoryBlocked && stopper
+                ? h(
+                    'label',
+                    { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5 } },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: stopFirstAsk,
+                      onChange: (event) => setStopFirstAsk(event.target.checked),
+                    }),
+                    `停掉「${stopper.model || stopper.container}」后部署（期间模型不可用）`
+                  )
+                : null;
+            })(),
             onConfirm: () => {
+              const pre = deploy.plan?.preflight ?? null;
+              const stopper = pre?.stopper ?? null;
+              const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes('内存')));
               setDeployAsk(false);
               setDeployName('');
               void actions.startAiTask(
                 buildDeployAiPrompt({
                   url: deploy.url,
                   plan: deploy.plan?.plan ?? {},
-                  preflight: deploy.plan?.preflight ?? null,
+                  preflight: pre,
                   kind: 'small',
+                  stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                  stopper: memoryBlocked ? stopper : null,
                 }),
                 `部署小服务 ${deployRepo || deploy.url}`,
                 'deploy'
@@ -87,7 +113,7 @@ function ServicesBody({ ctx }) {
         ? h(
             'div',
             { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
-            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`,
+            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId} · 长时间无进展点「查看会话」`,
             h(
               'button',
               { type: 'button', className: 'sd-btn', style: { ...S.btn, marginLeft: 8, padding: '2px 8px', fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },

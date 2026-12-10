@@ -22,6 +22,7 @@ function ModelsBody({ ctx }) {
   // 0.53.0: switching and deploying a model are L2 -- type the name to confirm.
   const [deployAsk, setDeployAsk] = useState(false);
   const [deployName, setDeployName] = useState('');
+  const [stopFirstAsk, setStopFirstAsk] = useState(true);
   const [delName, setDelName] = useState('');
   const [switchName, setSwitchName] = useState('');
 
@@ -66,13 +67,8 @@ function ModelsBody({ ctx }) {
             style: S.btn,
             disabled: !deploy.url.trim(),
             onClick: () => {
-              const prompt = buildDeployAiPrompt({
-                url: deploy.url,
-                plan: deploy.plan?.plan ?? {},
-                preflight: deploy.plan?.preflight ?? null,
-              });
-              // Silent background: the Host creates a hidden Session on DeepSeek.
-              void actions.startAiTask(prompt, `部署 ${deployRepo || deploy.url}`);
+              setStopFirstAsk(true);
+              setDeployAsk(true);
             },
           },
           t('aiDeploy')
@@ -82,7 +78,7 @@ function ModelsBody({ ctx }) {
         ? h(
             'div',
             { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
-            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`,
+            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId} · 长时间无进展点「查看会话」`,
             h(
               'button',
               { type: 'button', className: 'sd-btn', style: { ...S.btn, marginLeft: 8, padding: '2px 8px', fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -104,13 +100,35 @@ function ModelsBody({ ctx }) {
               resourceName: deployRepo,
               value: deployName,
               onChange: setDeployName,
-              onConfirm: (payload) => {
+              extra: memoryBlocked && stopper
+                ? h(
+                    'label',
+                    { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5 } },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: stopFirstAsk,
+                      onChange: (event) => setStopFirstAsk(event.target.checked),
+                    }),
+                    `停掉「${stopper.model || stopper.container}」后部署（期间模型不可用）`
+                  )
+                : null,
+              onConfirm: () => {
                 setDeployAsk(false);
                 setDeployName('');
-                void actions.startDeploy('llm', { ...payload, stopFirst: Boolean(memoryBlocked && stopper) });
+                void actions.startAiTask(
+                  buildDeployAiPrompt({
+                    url: deploy.url,
+                    plan: deploy.plan?.plan ?? {},
+                    preflight: deploy.plan?.preflight ?? null,
+                    stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                    stopper: memoryBlocked ? stopper : null,
+                  }),
+                  `部署 ${deployRepo || deploy.url}`,
+                  'deploy'
+                );
               },
               onCancel: () => setDeployAsk(false),
-              busy: deploy.jobBusy,
+              busy: ai.job?.state === 'running',
             });
           })()
         : null,

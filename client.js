@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.60.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.60.2" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -3895,7 +3895,7 @@ ${item.content}`);
     lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
     return lines.join("\n");
   }
-  function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = "llm" }) {
+  function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = "llm", stopFirst = false, stopper = null }) {
     const lines = [];
     lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
     lines.push("");
@@ -3907,7 +3907,11 @@ ${item.content}`);
     else lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
     lines.push(kind === "small" ? "- \u8FD9\u662F\u5C0F\u670D\u52A1\u914D\u65B9\uFF08OCR / ASR / embedding \u7B49\uFF0C\u975E\u5927\u6A21\u578B\uFF09\uFF1A\u6309\u914D\u65B9 compose / start.sh \u8D77\u5BB9\u5668\uFF0C\u9A8C\u6536\u6807\u51C6\u662F\u5BB9\u5668 healthy\u3001\u5065\u5EB7\u68C0\u67E5\u6216\u7AEF\u53E3\u53EF\u7528\uFF0C\u4E0D\u662F /v1/models\uFF1B" : "- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B");
     lines.push("\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
-    lines.push("- \u4E0D\u8981\u4F7F\u7528 ask_user_question \u7B49\u9700\u8981\u4EBA\u5DE5\u56DE\u7B54\u7684\u5DE5\u5177\uFF1A\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\uFF0C\u6309\u9884\u8BBE\u76F4\u63A5\u505C\u6389\u65E7\u5F15\u64CE\u518D\u90E8\u7F72\uFF08\u7528\u6237\u5DF2\u6388\u6743\uFF09\uFF0C\u5B8C\u6210\u540E\u5728\u62A5\u544A\u91CC\u5199\u660E\u505C\u4E86\u4EC0\u4E48\u3002");
+    if (stopFirst && stopper?.container) {
+      lines.push(`- \u7528\u6237\u5DF2\u5728\u9762\u677F\u786E\u8BA4\uFF1A\u5148\u505C\u6389\u65E7\u5F15\u64CE\u300C${stopper.model || stopper.container}\u300D\uFF08\u5BB9\u5668 ${stopper.container}\uFF09\u518D\u90E8\u7F72\uFF1B\u76F4\u63A5\u6267\u884C\uFF0C\u4E0D\u8981\u63D0\u95EE\u3002`);
+    } else {
+      lines.push("- \u4E0D\u8981\u4F7F\u7528 ask_user_question \u7B49\u9700\u8981\u4EBA\u5DE5\u56DE\u7B54\u7684\u5DE5\u5177\uFF1A\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5904\u7406\uFF1B\u82E5\u5FC5\u987B\u505C\u6389\u65E7\u5F15\u64CE\u800C\u9762\u677F\u672A\u6388\u6743\uFF0C\u5C31\u505C\u4E0B\u5E76\u5728\u62A5\u544A\u91CC\u8BF4\u660E\u539F\u56E0\u3002");
+    }
     lines.push("");
     if (plan?.model) {
       lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
@@ -4069,7 +4073,7 @@ ${item.content}`);
           ai.job ? h(
             "div",
             { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
             h(
               "button",
               { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -4250,7 +4254,7 @@ ${item.content}`);
     return match ? `${match[1]}/${match[2].replace(/\.git$/i, "")}` : "";
   }
   function ConfirmGate({ t: t2, kind, detail, resourceName = "", value = "", onChange = () => {
-  }, onConfirm, onCancel, busy = false }) {
+  }, onConfirm, onCancel, busy = false, extra = null }) {
     const level = levelOf(kind) ?? "L1";
     const typed = needsTypedName(kind);
     const ready = nameMatches(kind, resourceName, value);
@@ -4274,6 +4278,7 @@ ${item.content}`);
         h("span", { style: { fontWeight: 600, fontSize: 12.5 } }, t2("confirmTitle"))
       ),
       detail ? h("div", { style: { ...S.dim, fontSize: 11.5 } }, detail) : null,
+      extra,
       typed ? h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: 4 } },
@@ -4317,6 +4322,7 @@ ${item.content}`);
     const setDeploy = (patch) => ctx.store.set("deploy", patch);
     const [deployAsk, setDeployAsk] = useState(false);
     const [deployName, setDeployName] = useState("");
+    const [stopFirstAsk, setStopFirstAsk] = useState(true);
     const [switchName, setSwitchName] = useState("");
     const [serviceAsk, setServiceAsk] = useState(null);
     const [serviceName, setServiceName] = useState("");
@@ -4346,7 +4352,10 @@ ${item.content}`);
           ),
           h(
             "button",
-            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => {
+              setStopFirstAsk(true);
+              setDeployAsk(true);
+            }, disabled: deploy.jobBusy || !deploy.url.trim() },
             deploy.jobBusy ? t2("deployRunning") : t2("deploy")
           )
         ),
@@ -4357,15 +4366,35 @@ ${item.content}`);
           resourceName: deployRepo,
           value: deployName,
           onChange: setDeployName,
+          extra: (() => {
+            const pre = deploy.plan?.preflight ?? null;
+            const stopper = pre?.stopper ?? null;
+            const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes("\u5185\u5B58")));
+            return memoryBlocked && stopper ? h(
+              "label",
+              { style: { display: "flex", gap: 6, alignItems: "center", fontSize: 11.5 } },
+              h("input", {
+                type: "checkbox",
+                checked: stopFirstAsk,
+                onChange: (event) => setStopFirstAsk(event.target.checked)
+              }),
+              `\u505C\u6389\u300C${stopper.model || stopper.container}\u300D\u540E\u90E8\u7F72\uFF08\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\uFF09`
+            ) : null;
+          })(),
           onConfirm: () => {
+            const pre = deploy.plan?.preflight ?? null;
+            const stopper = pre?.stopper ?? null;
+            const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes("\u5185\u5B58")));
             setDeployAsk(false);
             setDeployName("");
             void actions2.startAiTask(
               buildDeployAiPrompt({
                 url: deploy.url,
                 plan: deploy.plan?.plan ?? {},
-                preflight: deploy.plan?.preflight ?? null,
-                kind: "small"
+                preflight: pre,
+                kind: "small",
+                stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                stopper: memoryBlocked ? stopper : null
               }),
               `\u90E8\u7F72\u5C0F\u670D\u52A1 ${deployRepo || deploy.url}`,
               "deploy"
@@ -4378,7 +4407,7 @@ ${item.content}`);
         ai.job ? h(
           "div",
           { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
           h(
             "button",
             { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -4524,6 +4553,7 @@ ${item.content}`);
     const setDeploy = (patch) => ctx.store.set("deploy", patch);
     const [deployAsk, setDeployAsk] = useState(false);
     const [deployName, setDeployName] = useState("");
+    const [stopFirstAsk, setStopFirstAsk] = useState(true);
     const [delName, setDelName] = useState("");
     const [switchName, setSwitchName] = useState("");
     useEffect(() => {
@@ -4564,12 +4594,8 @@ ${item.content}`);
               style: S.btn,
               disabled: !deploy.url.trim(),
               onClick: () => {
-                const prompt = buildDeployAiPrompt({
-                  url: deploy.url,
-                  plan: deploy.plan?.plan ?? {},
-                  preflight: deploy.plan?.preflight ?? null
-                });
-                void actions2.startAiTask(prompt, `\u90E8\u7F72 ${deployRepo || deploy.url}`);
+                setStopFirstAsk(true);
+                setDeployAsk(true);
               }
             },
             t2("aiDeploy")
@@ -4578,7 +4604,7 @@ ${item.content}`);
         ai.job ? h(
           "div",
           { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`,
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
           h(
             "button",
             { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -4596,13 +4622,33 @@ ${item.content}`);
             resourceName: deployRepo,
             value: deployName,
             onChange: setDeployName,
-            onConfirm: (payload) => {
+            extra: memoryBlocked && stopper ? h(
+              "label",
+              { style: { display: "flex", gap: 6, alignItems: "center", fontSize: 11.5 } },
+              h("input", {
+                type: "checkbox",
+                checked: stopFirstAsk,
+                onChange: (event) => setStopFirstAsk(event.target.checked)
+              }),
+              `\u505C\u6389\u300C${stopper.model || stopper.container}\u300D\u540E\u90E8\u7F72\uFF08\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\uFF09`
+            ) : null,
+            onConfirm: () => {
               setDeployAsk(false);
               setDeployName("");
-              void actions2.startDeploy("llm", { ...payload, stopFirst: Boolean(memoryBlocked && stopper) });
+              void actions2.startAiTask(
+                buildDeployAiPrompt({
+                  url: deploy.url,
+                  plan: deploy.plan?.plan ?? {},
+                  preflight: deploy.plan?.preflight ?? null,
+                  stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                  stopper: memoryBlocked ? stopper : null
+                }),
+                `\u90E8\u7F72 ${deployRepo || deploy.url}`,
+                "deploy"
+              );
             },
             onCancel: () => setDeployAsk(false),
-            busy: deploy.jobBusy
+            busy: ai.job?.state === "running"
           });
         })() : null,
         deploy.plan ? h(
