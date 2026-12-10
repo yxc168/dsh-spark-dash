@@ -99,3 +99,20 @@ test("the profile file overrides defaults and a broken file falls back", () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a confirmed stop-first turns the memory blocker into a planned step", () => {
+  const base = {
+    plan: { servedModelName: "GLM-5.3-Flash", minAvailGiB: 100 },
+    memory: { availableGiB: 40, holders: ["qwen4-35b-a3b-fp8"] },
+    port: { number: 8888, used: true, servedModel: "Qwen4-35B-FP8" },
+    disk: { freeGiB: 100 },
+    image: { name: "img", present: true },
+    stopper: { container: "qwen4-35b-a3b-fp8", model: "Qwen4-35B-FP8" },
+  };
+  const pending = preflightVerdict(base);
+  assert.equal(pending.ok, false, "without confirmation it is still a blocker");
+  const confirmed = preflightVerdict({ ...base, stopFirst: true });
+  assert.equal(confirmed.ok, true);
+  assert.match(confirmed.warnings.join("\n"), /Qwen4-35B-FP8/);
+  assert.match(confirmed.warnings.join("\n"), /先停掉/);
+});

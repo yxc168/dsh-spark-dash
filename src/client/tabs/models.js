@@ -3,7 +3,7 @@
  * update it from its recipe, remove it. Also the deploy form: a GitHub link in,
  * a plan and a running job out.
  */
-import { h, useState } from '../core.js';
+import { api, h, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
@@ -34,6 +34,7 @@ function ModelsBody({ ctx }) {
     section(
       t('addRecipe'),
       h('div', { style: { ...S.dim, marginBottom: 8 } }, t('addRecipeHint')),
+      deploy.note ? h('div', { style: { ...S.err, marginBottom: 6 } }, deploy.note) : null,
       h(Field, { label: t('deployURL'), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
       h(
         'div',
@@ -55,36 +56,61 @@ function ModelsBody({ ctx }) {
             className: 'sd-btn',
             style: S.btn,
             disabled: !deploy.url.trim(),
-            onClick: () =>
-              void handOffToAi({
-                prompt: buildDeployAiPrompt({
-                  url: deploy.url,
-                  plan: deploy.plan?.plan ?? {},
-                  preflight: deploy.plan?.preflight ?? null,
-                }),
-                uiWorkspace: ctx.uiWorkspace,
-                closePanel: ctx.closePanel,
-              }),
+            onClick: async () => {
+              const prompt = buildDeployAiPrompt({
+                url: deploy.url,
+                plan: deploy.plan?.plan ?? {},
+                preflight: deploy.plan?.preflight ?? null,
+              });
+              // A deploy session must not run on the engine it is about to stop.
+              // The default model decides a new Session's model, so read it first.
+              let route = null;
+              try {
+                route = await api('/spark-dash/api/deploy/ai-route');
+              } catch {
+                route = null;
+              }
+              if (route?.ok && route.local) {
+                try {
+                  await navigator.clipboard?.writeText(prompt);
+                } catch {
+                  /* clipboard permission is best-effort */
+                }
+                setDeploy({
+                  note: `当前默认模型是本地「${route.provider}/${route.model}」，部署助手会依赖它；已复制部署指令，请切到 DeepSeek 会话后粘贴发送。`,
+                });
+                return;
+              }
+              const res = await handOffToAi({ prompt, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel });
+              if (res?.mode === 'clipboard') setDeploy({ note: '部署指令已复制到剪贴板。' });
+            },
           },
           t('aiDeploy')
         )
       ),
       deployAsk
-        ? h(ConfirmGate, {
-            t,
-            kind: 'modelDeploy',
-            detail: `${deployRepo || deploy.url} · 部署会拉镜像与权重并停掉同端口的旧配方。`,
-            resourceName: deployRepo,
-            value: deployName,
-            onChange: setDeployName,
-            onConfirm: (payload) => {
-              setDeployAsk(false);
-              setDeployName('');
-              void actions.startDeploy('llm', payload);
-            },
-            onCancel: () => setDeployAsk(false),
-            busy: deploy.jobBusy,
-          })
+        ? (() => {
+            const pre = deploy.plan?.preflight ?? null;
+            const stopper = pre?.stopper ?? null;
+            const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes('内存')));
+            return h(ConfirmGate, {
+              t,
+              kind: 'modelDeploy',
+              detail: memoryBlocked && stopper
+                ? `${deployRepo || deploy.url} · 内存不足：确认后将先停掉「${stopper.model}」再部署新配方，期间模型不可用。`
+                : `${deployRepo || deploy.url} · 部署会拉镜像与权重并停掉同端口的旧配方。`,
+              resourceName: deployRepo,
+              value: deployName,
+              onChange: setDeployName,
+              onConfirm: (payload) => {
+                setDeployAsk(false);
+                setDeployName('');
+                void actions.startDeploy('llm', { ...payload, stopFirst: Boolean(memoryBlocked && stopper) });
+              },
+              onCancel: () => setDeployAsk(false),
+              busy: deploy.jobBusy,
+            });
+          })()
         : null,
       deploy.plan
         ? h(

@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.55.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.56.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -4349,6 +4349,7 @@ ${item.content}`);
       section(
         t2("addRecipe"),
         h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("addRecipeHint")),
+        deploy.note ? h("div", { style: { ...S.err, marginBottom: 6 } }, deploy.note) : null,
         h(Field, { label: t2("deployURL"), value: deploy.url, onChange: (url) => setDeploy({ url }) }),
         h(
           "div",
@@ -4370,34 +4371,55 @@ ${item.content}`);
               className: "sd-btn",
               style: S.btn,
               disabled: !deploy.url.trim(),
-              onClick: () => void handOffToAi({
-                prompt: buildDeployAiPrompt({
+              onClick: async () => {
+                const prompt = buildDeployAiPrompt({
                   url: deploy.url,
                   plan: deploy.plan?.plan ?? {},
                   preflight: deploy.plan?.preflight ?? null
-                }),
-                uiWorkspace: ctx.uiWorkspace,
-                closePanel: ctx.closePanel
-              })
+                });
+                let route = null;
+                try {
+                  route = await api("/spark-dash/api/deploy/ai-route");
+                } catch {
+                  route = null;
+                }
+                if (route?.ok && route.local) {
+                  try {
+                    await navigator.clipboard?.writeText(prompt);
+                  } catch {
+                  }
+                  setDeploy({
+                    note: `\u5F53\u524D\u9ED8\u8BA4\u6A21\u578B\u662F\u672C\u5730\u300C${route.provider}/${route.model}\u300D\uFF0C\u90E8\u7F72\u52A9\u624B\u4F1A\u4F9D\u8D56\u5B83\uFF1B\u5DF2\u590D\u5236\u90E8\u7F72\u6307\u4EE4\uFF0C\u8BF7\u5207\u5230 DeepSeek \u4F1A\u8BDD\u540E\u7C98\u8D34\u53D1\u9001\u3002`
+                  });
+                  return;
+                }
+                const res = await handOffToAi({ prompt, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel });
+                if (res?.mode === "clipboard") setDeploy({ note: "\u90E8\u7F72\u6307\u4EE4\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002" });
+              }
             },
             t2("aiDeploy")
           )
         ),
-        deployAsk ? h(ConfirmGate, {
-          t: t2,
-          kind: "modelDeploy",
-          detail: `${deployRepo || deploy.url} \xB7 \u90E8\u7F72\u4F1A\u62C9\u955C\u50CF\u4E0E\u6743\u91CD\u5E76\u505C\u6389\u540C\u7AEF\u53E3\u7684\u65E7\u914D\u65B9\u3002`,
-          resourceName: deployRepo,
-          value: deployName,
-          onChange: setDeployName,
-          onConfirm: (payload) => {
-            setDeployAsk(false);
-            setDeployName("");
-            void actions2.startDeploy("llm", payload);
-          },
-          onCancel: () => setDeployAsk(false),
-          busy: deploy.jobBusy
-        }) : null,
+        deployAsk ? (() => {
+          const pre = deploy.plan?.preflight ?? null;
+          const stopper = pre?.stopper ?? null;
+          const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes("\u5185\u5B58")));
+          return h(ConfirmGate, {
+            t: t2,
+            kind: "modelDeploy",
+            detail: memoryBlocked && stopper ? `${deployRepo || deploy.url} \xB7 \u5185\u5B58\u4E0D\u8DB3\uFF1A\u786E\u8BA4\u540E\u5C06\u5148\u505C\u6389\u300C${stopper.model}\u300D\u518D\u90E8\u7F72\u65B0\u914D\u65B9\uFF0C\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\u3002` : `${deployRepo || deploy.url} \xB7 \u90E8\u7F72\u4F1A\u62C9\u955C\u50CF\u4E0E\u6743\u91CD\u5E76\u505C\u6389\u540C\u7AEF\u53E3\u7684\u65E7\u914D\u65B9\u3002`,
+            resourceName: deployRepo,
+            value: deployName,
+            onChange: setDeployName,
+            onConfirm: (payload) => {
+              setDeployAsk(false);
+              setDeployName("");
+              void actions2.startDeploy("llm", { ...payload, stopFirst: Boolean(memoryBlocked && stopper) });
+            },
+            onCancel: () => setDeployAsk(false),
+            busy: deploy.jobBusy
+          });
+        })() : null,
         deploy.plan ? h(
           "div",
           { style: { marginTop: 10 } },
