@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.58.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.58.2" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -1901,13 +1901,13 @@
   var resolvedHost = () => store.get("status").row?.host?.alias ?? hostChoice() ?? void 0;
   var query = (host) => host ? `?host=${encodeURIComponent(host)}` : "";
 
-  // src/client/actions/aiDeploy.js
-  var aiDeployActions = {
+  // src/client/actions/aiTask.js
+  var aiTaskActions = {
     /** REQ-038: silent background AI deploy; the Host creates a hidden Session. */
-    async startAiDeploy(prompt, title) {
+    async startAiTask(prompt, title, task = "deploy") {
       store.set("deploy", { aiBusy: true, aiJob: null, note: null });
       try {
-        const res = await post("/spark-dash/api/deploy/ai", { prompt, title });
+        const res = await post("/spark-dash/api/ai/task", { prompt, title, task });
         if (res?.job) store.set("deploy", { aiJob: res.job });
         else store.set("deploy", { note: res?.error ?? "\u540E\u53F0\u90E8\u7F72\u542F\u52A8\u5931\u8D25" });
       } catch (e) {
@@ -1916,9 +1916,9 @@
         store.set("deploy", { aiBusy: false });
       }
     },
-    async pollAiDeploy(job) {
+    async pollAiTask(job) {
       try {
-        const res = await api(`/spark-dash/api/deploy/ai/status?id=${encodeURIComponent(job.id)}`);
+        const res = await api(`/spark-dash/api/ai/task/status?id=${encodeURIComponent(job.id)}`);
         if (res?.job) {
           if (res.job.state === "done" && job.state !== "done") void actions.loadModels();
           store.set("deploy", { aiJob: res.job });
@@ -3415,7 +3415,7 @@
   // src/client/actions.js
   var actions = {
     ...sparkActions,
-    ...aiDeployActions,
+    ...aiTaskActions,
     ...pluginActions,
     ...authActions,
     ...usersActions,
@@ -4391,7 +4391,7 @@ ${item.content}`);
     useEffect(() => {
       const job = deploy.aiJob;
       if (!job || job.state !== "running") return void 0;
-      const timer = window.setInterval(() => void actions2.pollAiDeploy(job), 3e3);
+      const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
       return () => window.clearInterval(timer);
     }, [deploy.aiJob]);
     const llm = models.rows.filter((model) => model.kind !== "small");
@@ -4431,7 +4431,7 @@ ${item.content}`);
                   plan: deploy.plan?.plan ?? {},
                   preflight: deploy.plan?.preflight ?? null
                 });
-                void actions2.startAiDeploy(prompt, `\u90E8\u7F72 ${deployRepo || deploy.url}`);
+                void actions2.startAiTask(prompt, `\u90E8\u7F72 ${deployRepo || deploy.url}`);
               }
             },
             t2("aiDeploy")
@@ -4547,9 +4547,10 @@ ${item.content}`);
           onSwitch: (model) => actions2.switchModel(model),
           delAsk: models.delAsk,
           onDelete: (model) => actions2.askDelete(model),
-          onUpdate: (model, restart) => void actions2.startAiDeploy(
+          onUpdate: (model, restart) => void actions2.startAiTask(
             buildUpdateAiPrompt(model, { restart }),
-            `\u66F4\u65B0 ${model.servedModelName ?? model.id}`
+            `\u66F4\u65B0 ${model.servedModelName ?? model.id}`,
+            "update"
           ),
           updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
           capsOf: (model) => status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null

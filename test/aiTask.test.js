@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AI_DEPLOY_MODEL, AI_DEPLOY_PROVIDER, createAiDeploy, deployMessage } from "../lib/aiDeploy.js";
+import { AI_TASK_MODEL, AI_TASK_PROVIDER, createAiTask, taskMessage } from "../lib/aiTask.js";
 
 /**
  * REQ-038: a background deploy Session created by the Host, pinned to DeepSeek
@@ -39,23 +39,24 @@ function fakeCtx(overrides = {}) {
 
 test("a silent deploy creates a hidden DSH session pinned to DeepSeek", async () => {
   const { ctx, created, attached } = fakeCtx();
-  const ai = createAiDeploy(ctx, { cwd: "/tmp/ws" });
-  const out = await ai.start({ prompt: "deploy GLM", title: "部署 GLM" });
+  const ai = createAiTask(ctx, { cwd: "/tmp/ws" });
+  const out = await ai.start({ prompt: "deploy GLM", title: "部署 GLM", task: "deploy" });
   assert.equal(out.ok, true);
   assert.match(out.job.sessionId, /^spark-deploy-/);
   assert.equal(out.job.state, "running");
+  assert.equal(out.job.task, "deploy");
   assert.equal(created.length, 1);
-  assert.equal(created[0].agentOptions.provider, AI_DEPLOY_PROVIDER);
-  assert.equal(created[0].agentOptions.model, AI_DEPLOY_MODEL);
+  assert.equal(created[0].agentOptions.provider, AI_TASK_PROVIDER);
+  assert.equal(created[0].agentOptions.model, AI_TASK_MODEL);
   assert.deepEqual(attached, [out.job.sessionId]);
-  const message = deployMessage("deploy GLM");
+  const message = taskMessage("deploy GLM");
   assert.equal(message.role, "user");
   assert.deepEqual(message.content, [{ type: "text", text: "deploy GLM" }]);
 });
 
 test("the job settles when the session goes idle", async () => {
   const { ctx, handlers } = fakeCtx();
-  const ai = createAiDeploy(ctx);
+  const ai = createAiTask(ctx);
   const started = await ai.start({ prompt: "deploy" });
   assert.equal(handlers.length, 1);
   assert.equal(ai.status(started.job.id).job.state, "running");
@@ -65,7 +66,7 @@ test("the job settles when the session goes idle", async () => {
 
 test("an empty prompt is refused before any session is created", async () => {
   const { ctx, created } = fakeCtx();
-  const ai = createAiDeploy(ctx);
+  const ai = createAiTask(ctx);
   await assert.rejects(() => ai.start({ prompt: "   " }), /prompt is required/);
   assert.equal(created.length, 0);
 });

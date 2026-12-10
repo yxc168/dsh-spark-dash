@@ -22,7 +22,7 @@ import { probeCapabilities, probeChatEndpoint } from "./lib/manage.js";
 import { autoUpdateOnBoot } from "./lib/update-channel.js";
 import { getDashboard } from "./lib/dashboard.js";
 import { deployFromGithub } from "./lib/deploy.js";
-import { createAiDeploy } from "./lib/aiDeploy.js";
+import { createAiTask } from "./lib/aiTask.js";
 import { AGENT_NAMES, inspectAgents, writeAgents } from "./lib/agents.js";
 import { candidateEndpoints, probeHost, probeModels, publicFrpEndpoints, resolveHost, sshExec } from "./lib/spark.js";
 
@@ -656,11 +656,11 @@ export function apply(ctx, config = {}) {
   // Silent AI deploy (REQ-038): the Host owns the Session registry, so it can
   // create a background Session without the browser. Kept in its own injection
   // so a profile without agents (headless template) simply reports it inactive.
-  let aiDeploy = null;
+  let aiTask = null;
   ctx.inject(["agents", "workspaceRegistry", "permissionPresets", "agentPresets", "sessionTitle"], (hostCtx) => {
-    aiDeploy = createAiDeploy(hostCtx, { cwd: cfg.aiDeployCwd || process.cwd() });
+    aiTask = createAiTask(hostCtx, { cwd: cfg.aiTaskCwd || process.cwd() });
     return () => {
-      aiDeploy = null;
+      aiTask = null;
     };
   });
 
@@ -673,7 +673,7 @@ export function apply(ctx, config = {}) {
       cfg,
       // The menu guard decides whether this machine is the owner's; it needs the
       // real gateway state, so pass it rather than letting the guard guess.
-      deps: { resolveHost, probeHost, readSpark, discoverEndpoint, version: pluginVersion, gatewayConfig, sessionInfo, aiDeploy: () => aiDeploy },
+      deps: { resolveHost, probeHost, readSpark, discoverEndpoint, version: pluginVersion, gatewayConfig, sessionInfo, aiTask: () => aiTask },
     });
     const disposers = register(webCtx.webServer);
     return () => {

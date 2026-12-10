@@ -28,7 +28,7 @@ function ModelsBody({ ctx }) {
   useEffect(() => {
     const job = deploy.aiJob;
     if (!job || job.state !== 'running') return undefined;
-    const timer = window.setInterval(() => void actions.pollAiDeploy(job), 3000);
+    const timer = window.setInterval(() => void actions.pollAiTask(job), 3000);
     return () => window.clearInterval(timer);
   }, [deploy.aiJob]);
 
@@ -71,7 +71,7 @@ function ModelsBody({ ctx }) {
                 preflight: deploy.plan?.preflight ?? null,
               });
               // Silent background: the Host creates a hidden Session on DeepSeek.
-              void actions.startAiDeploy(prompt, `部署 ${deployRepo || deploy.url}`);
+              void actions.startAiTask(prompt, `部署 ${deployRepo || deploy.url}`);
             },
           },
           t('aiDeploy')
@@ -211,9 +211,9 @@ function ModelsBody({ ctx }) {
               delAsk: models.delAsk,
               onDelete: (model) => actions.askDelete(model),
               onUpdate: (model, restart) =>
-                void actions.startAiDeploy(
+                void actions.startAiTask(
                   buildUpdateAiPrompt(model, { restart }),
-                  `更新 ${model.servedModelName ?? model.id}`
+                  `更新 ${model.servedModelName ?? model.id}`, 'update'
                 ),
               updateBusy: models.updateJob?.state === 'running' ? models.updateJob.modelId : null,
               capsOf: (model) =>
