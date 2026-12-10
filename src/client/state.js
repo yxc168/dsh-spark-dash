@@ -82,6 +82,8 @@ export const initialState = {
   deploy: { url: '', plan: null, planBusy: false, planKind: 'llm', job: null, jobBusy: false },
   /** Silent AI task state (deploy/update/health/service, REQ-041). */
   ai: { job: null },
+  /** Runtime log tail (REQ-043). */
+  logs: { lines: [] },
   /** The 128K benchmark and its history. */
   bench: { run: null, history: [], busy: false, error: null },
   /** Gateway usage: engine totals and this account's own numbers. */

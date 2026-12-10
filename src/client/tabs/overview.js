@@ -82,6 +82,7 @@ function OverviewBody({ ctx }) {
   const dashboard = useSlice('dashboard');
   const usage = useSlice('usage').data;
   const ai = useSlice('ai');
+  const logs = useSlice('logs');
   const section = sectionEl;
   const kv = kvRows;
 
@@ -134,6 +135,39 @@ function OverviewBody({ ctx }) {
               'div',
               { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
               `后台任务：${ai.job.task ?? 'health'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`
+            )
+          : null
+      )
+    ),
+    section(
+      t('logsTitle'),
+      h(
+        'div',
+        null,
+        h('div', { style: { ...S.dim, marginBottom: 8 } }, t('logsHint')),
+        h(
+          'button',
+          { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void ctx.actions.loadLogs(200) },
+          t('logsLoad')
+        ),
+        logs.lines.length > 0
+          ? h(
+              'pre',
+              {
+                style: {
+                  maxHeight: 240,
+                  overflow: 'auto',
+                  fontSize: 10.5,
+                  lineHeight: 1.5,
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  border: `1px solid ${C.line}`,
+                  borderRadius: 8,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
+                },
+              },
+              logs.lines.slice(-80).join('\n')
             )
           : null
       )

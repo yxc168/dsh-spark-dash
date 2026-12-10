@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.59.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.59.1" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -455,6 +455,9 @@
       aiHealth: "AI health check",
       aiHealthHint: "Let DeepSeek inspect containers, ports, memory, GPU, gateway and agent configs. Read-only; nothing is changed.",
       aiHealthRun: "Run health check",
+      logsTitle: "Runtime log",
+      logsHint: "Last 200 lines of plugin.log. Start here when something misbehaves.",
+      logsLoad: "Refresh log",
       preflightOk: "Preflight passed",
       preflightBlocked: "Preflight blocked",
       deployCheck: "Check only",
@@ -935,6 +938,9 @@
       aiHealth: "AI \u4F53\u68C0",
       aiHealthHint: "\u8BA9 DeepSeek \u68C0\u67E5 Spark \u7684\u5BB9\u5668\u3001\u7AEF\u53E3\u3001\u5185\u5B58\u3001GPU\u3001\u7F51\u5173\u4E0E agent \u914D\u7F6E\uFF1B\u53EA\u8BFB\uFF0C\u4E0D\u4FEE\u6539\u4EFB\u4F55\u4E1C\u897F\u3002",
       aiHealthRun: "\u5F00\u59CB\u4F53\u68C0",
+      logsTitle: "\u8FD0\u884C\u65E5\u5FD7",
+      logsHint: "\u6700\u8FD1 200 \u884C plugin.log\uFF1B\u51FA\u95EE\u9898\u65F6\u5148\u770B\u8FD9\u91CC\u3002",
+      logsLoad: "\u5237\u65B0\u65E5\u5FD7",
       preflightOk: "\u9884\u68C0\u901A\u8FC7",
       preflightBlocked: "\u9884\u68C0\u963B\u585E",
       deployCheck: "\u53EA\u68C0\u67E5",
@@ -1804,6 +1810,8 @@
     deploy: { url: "", plan: null, planBusy: false, planKind: "llm", job: null, jobBusy: false },
     /** Silent AI task state (deploy/update/health/service, REQ-041). */
     ai: { job: null },
+    /** Runtime log tail (REQ-043). */
+    logs: { lines: [] },
     /** The 128K benchmark and its history. */
     bench: { run: null, history: [], busy: false, error: null },
     /** Gateway usage: engine totals and this account's own numbers. */
@@ -1920,6 +1928,13 @@
         else store.set("deploy", { note: res?.error ?? "\u540E\u53F0\u4EFB\u52A1\u542F\u52A8\u5931\u8D25" });
       } catch (e) {
         store.set("deploy", { note: message(e) });
+      }
+    },
+    async loadLogs(tail = 200) {
+      try {
+        const res = await api(`/spark-dash/api/logs?tail=${encodeURIComponent(tail)}`);
+        if (res?.ok) store.set("logs", { lines: res.lines ?? [] });
+      } catch {
       }
     },
     async pollAiTask(job) {
@@ -4003,6 +4018,7 @@ ${item.content}`);
     const dashboard = useSlice("dashboard");
     const usage = useSlice("usage").data;
     const ai = useSlice("ai");
+    const logs = useSlice("logs");
     const section = sectionEl;
     const kv = kvRows;
     const seeMetrics = permits(viewer, "menu.overview");
@@ -4046,6 +4062,37 @@ ${item.content}`);
             "div",
             { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
             `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+          ) : null
+        )
+      ),
+      section(
+        t2("logsTitle"),
+        h(
+          "div",
+          null,
+          h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("logsHint")),
+          h(
+            "button",
+            { type: "button", className: "sd-btn", style: S.btn, onClick: () => void ctx.actions.loadLogs(200) },
+            t2("logsLoad")
+          ),
+          logs.lines.length > 0 ? h(
+            "pre",
+            {
+              style: {
+                maxHeight: 240,
+                overflow: "auto",
+                fontSize: 10.5,
+                lineHeight: 1.5,
+                marginTop: 8,
+                padding: "8px 10px",
+                border: `1px solid ${C.line}`,
+                borderRadius: 8,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-all"
+              }
+            },
+            logs.lines.slice(-80).join("\n")
           ) : null
         )
       ),

@@ -83,7 +83,7 @@ async function main() {
   fs.cpSync(PLUGIN, path.join(profile, "node_modules", "dsh-spark-dash"), {
     recursive: true,
     // only what ships: tests, tooling and VCS data are not part of the artifact
-    filter: (src) => !/[\\/](node_modules|test|scripts|verification|\.git|docs)$/.test(src),
+    filter: (src) => !/[\\/](node_modules|test|scripts|verification|\.git|docs|windows-wrapper)$/.test(src),
   });
   // The host updates itself at boot; the artifact under test must be the one that
   // stays installed, so this run gets its own state dir with a fresh failure stamp.

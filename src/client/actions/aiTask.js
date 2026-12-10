@@ -16,6 +16,15 @@ export const aiTaskActions = {
     }
   },
 
+  async loadLogs(tail = 200) {
+    try {
+      const res = await api(`/spark-dash/api/logs?tail=${encodeURIComponent(tail)}`);
+      if (res?.ok) store.set('logs', { lines: res.lines ?? [] });
+    } catch {
+      /* keep the last tail */
+    }
+  },
+
   async pollAiTask(job) {
     try {
       const res = await api(`/spark-dash/api/ai/task/status?id=${encodeURIComponent(job.id)}`);
