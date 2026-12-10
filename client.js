@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.60.3" : "0.0.0-dev";
+  var BUNDLE = true ? "0.60.4" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -3914,6 +3914,7 @@ ${item.content}`);
       lines.push(`- \u7528\u6237\u5DF2\u5728\u9762\u677F\u786E\u8BA4\uFF1A\u5148\u505C\u6389\u65E7\u5F15\u64CE\u300C${stopper.model || stopper.container}\u300D\uFF08\u5BB9\u5668 ${stopper.container}\uFF09\u518D\u90E8\u7F72\uFF1B\u76F4\u63A5\u6267\u884C\uFF0C\u4E0D\u8981\u63D0\u95EE\u3002`);
     } else {
       lines.push("- \u4E0D\u8981\u4F7F\u7528 ask_user_question \u7B49\u9700\u8981\u4EBA\u5DE5\u56DE\u7B54\u7684\u5DE5\u5177\uFF1A\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5904\u7406\uFF1B\u82E5\u5FC5\u987B\u505C\u6389\u65E7\u5F15\u64CE\u800C\u9762\u677F\u672A\u6388\u6743\uFF0C\u5C31\u505C\u4E0B\u5E76\u5728\u62A5\u544A\u91CC\u8BF4\u660E\u539F\u56E0\u3002");
+      lines.push("- \u955C\u50CF\u6784\u5EFA\u3001\u6743\u91CD\u4E0B\u8F7D\u7B49\u957F\u6B65\u9AA4\u7528 nohup \u4E32\u6210\u540E\u53F0\u811A\u672C\u5E76\u5199\u72B6\u6001\u6587\u4EF6\uFF08\u5982 /tmp/deploy-<repo>.status\uFF09\uFF1B\u4F1A\u8BDD\u5373\u4F7F\u88AB\u4E2D\u65AD\uFF0C\u811A\u672C\u4E5F\u8981\u80FD\u7EE7\u7EED\u5230\u542F\u52A8\u5B8C\u6210\u3002");
     }
     lines.push("");
     if (plan?.model) {
@@ -4075,8 +4076,8 @@ ${item.content}`);
           ),
           ai.job ? h(
             "div",
-            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
+            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" || ai.job.state === "interrupted" ? C.bad : C.dim } },
+            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 ${ai.job.state === "interrupted" ? "\u5DF2\u4E2D\u65AD\uFF08\u5BBF\u4E3B\u91CD\u542F\uFF09\uFF0C\u91CD\u65B0\u90E8\u7F72" : "\u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D"}`,
             h(
               "button",
               { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -4410,8 +4411,8 @@ ${item.content}`);
         deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null,
         ai.job ? h(
           "div",
-          { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
+          { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" || ai.job.state === "interrupted" ? C.bad : C.dim } },
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 ${ai.job.state === "interrupted" ? "\u5DF2\u4E2D\u65AD\uFF08\u5BBF\u4E3B\u91CD\u542F\uFF09\uFF0C\u91CD\u65B0\u90E8\u7F72" : "\u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D"}`,
           h(
             "button",
             { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
@@ -4608,8 +4609,8 @@ ${item.content}`);
         ),
         ai.job ? h(
           "div",
-          { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 \u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D`,
+          { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" || ai.job.state === "interrupted" ? C.bad : C.dim } },
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId} \xB7 ${ai.job.state === "interrupted" ? "\u5DF2\u4E2D\u65AD\uFF08\u5BBF\u4E3B\u91CD\u542F\uFF09\uFF0C\u91CD\u65B0\u90E8\u7F72" : "\u957F\u65F6\u95F4\u65E0\u8FDB\u5C55\u70B9\u300C\u67E5\u770B\u4F1A\u8BDD\u300D"}`,
           h(
             "button",
             { type: "button", className: "sd-btn", style: { ...S.btn, marginLeft: 8, padding: "2px 8px", fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },

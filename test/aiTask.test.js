@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { AI_TASK_MODEL, AI_TASK_PROVIDER, createAiTask, taskMessage } from "../lib/aiTask.js";
 
@@ -69,4 +72,25 @@ test("an empty prompt is refused before any session is created", async () => {
   const ai = createAiTask(ctx);
   await assert.rejects(() => ai.start({ prompt: "   " }), /prompt is required/);
   assert.equal(created.length, 0);
+});
+
+test("a job from a previous host is reported as interrupted", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ai-jobs-"));
+  const previous = process.env.SPARK_DASH_HOME;
+  process.env.SPARK_DASH_HOME = home;
+  try {
+    const { ctx } = fakeCtx();
+    const ai = createAiTask(ctx);
+    const started = await ai.start({ prompt: "deploy" });
+    // A new instance stands in for a restarted host: its memory map is empty.
+    const { ctx: ctx2 } = fakeCtx();
+    const restarted = createAiTask(ctx2);
+    const status = restarted.status(started.job.id);
+    assert.equal(status.ok, true);
+    assert.equal(status.job.state, "interrupted");
+  } finally {
+    if (previous === undefined) delete process.env.SPARK_DASH_HOME;
+    else process.env.SPARK_DASH_HOME = previous;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -74,6 +74,7 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = '
     lines.push(`- 用户已在面板确认：先停掉旧引擎「${stopper.model || stopper.container}」（容器 ${stopper.container}）再部署；直接执行，不要提问。`);
   } else {
     lines.push('- 不要使用 ask_user_question 等需要人工回答的工具：内存 / 端口不足时按预设处理；若必须停掉旧引擎而面板未授权，就停下并在报告里说明原因。');
+  lines.push('- 镜像构建、权重下载等长步骤用 nohup 串成后台脚本并写状态文件（如 /tmp/deploy-<repo>.status）；会话即使被中断，脚本也要能继续到启动完成。');
   }
   lines.push('');
   if (plan?.model) {

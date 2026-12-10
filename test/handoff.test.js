@@ -60,3 +60,9 @@ test("a confirmed stop-first is passed into the prompt as an authorization", () 
   const blocked = buildDeployAiPrompt({ url: "https://github.com/x/glm" });
   assert.match(blocked, /不要使用 ask_user_question/);
 });
+
+test("long deploy steps are asked to survive a session kill", () => {
+  const prompt = buildDeployAiPrompt({ url: "https://github.com/x/glm" });
+  assert.match(prompt, /nohup/);
+  assert.match(prompt, /状态文件/);
+});

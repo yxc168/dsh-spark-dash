@@ -81,8 +81,8 @@ function ModelsBody({ ctx }) {
       ai.job
         ? h(
             'div',
-            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
-            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId} · 长时间无进展点「查看会话」`,
+            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' || ai.job.state === 'interrupted' ? C.bad : C.dim } },
+            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId} · ${ai.job.state === 'interrupted' ? '已中断（宿主重启），重新部署' : '长时间无进展点「查看会话」'}`,
             h(
               'button',
               { type: 'button', className: 'sd-btn', style: { ...S.btn, marginLeft: 8, padding: '2px 8px', fontSize: 11 }, onClick: () => ctx.uiWorkspace?.openSession?.(ai.job.sessionId) },
