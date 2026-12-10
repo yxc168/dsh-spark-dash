@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.60.4" : "0.0.0-dev";
+  var BUNDLE = true ? "0.61.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -1953,6 +1953,47 @@
     }
   };
 
+  // src/client/actions/deployJobs.js
+  var deployJobsActions = {
+    async startDeployJob({ url, stopFirst, confirm = {} }) {
+      store.set("deploy", { jobBusy: true, note: null });
+      try {
+        const res = await post("/spark-dash/api/deploy/job", { host: resolvedHost(), url, stopFirst, ...confirm });
+        if (res?.job) store.set("deploy", { job: res.job });
+        else store.set("deploy", { note: { tone: "bad", text: res?.error ?? "\u521B\u5EFA\u90E8\u7F72\u4F5C\u4E1A\u5931\u8D25" } });
+      } catch (e) {
+        store.set("deploy", { note: { tone: "bad", text: message(e) } });
+      } finally {
+        store.set("deploy", { jobBusy: false });
+      }
+    },
+    async pollDeployJobStatus(id) {
+      try {
+        const res = await api(`/spark-dash/api/deploy/job?id=${encodeURIComponent(id)}`);
+        if (!res?.job) return;
+        const finished = res.job.status === "done" && store.get("deploy").job?.status !== "done";
+        store.set("deploy", { job: res.job });
+        if (finished) void actions.loadModels();
+      } catch {
+      }
+    },
+    async resumeDeployJob(id) {
+      try {
+        const res = await post("/spark-dash/api/deploy/job", { action: "resume", id });
+        if (res?.job) store.set("deploy", { job: res.job });
+      } catch (e) {
+        store.set("deploy", { note: { tone: "bad", text: message(e) } });
+      }
+    },
+    async cancelDeployJob(id) {
+      try {
+        const res = await post("/spark-dash/api/deploy/job", { action: "cancel", id });
+        if (res?.job) store.set("deploy", { job: res.job });
+      } catch {
+      }
+    }
+  };
+
   // src/client/actions/auth.js
   var authActions = {
     setAuthForm(patch) {
@@ -3444,6 +3485,7 @@
   var actions = {
     ...sparkActions,
     ...aiTaskActions,
+    ...deployJobsActions,
     ...pluginActions,
     ...authActions,
     ...usersActions,
@@ -3898,38 +3940,6 @@ ${item.content}`);
     lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
     return lines.join("\n");
   }
-  function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = "llm", stopFirst = false, stopper = null }) {
-    const lines = [];
-    lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
-    lines.push("");
-    lines.push("\u6309\u4EE5\u4E0B\u9884\u8BBE\u5B9A\u7A3F\u6267\u884C\uFF0C\u4E0D\u8981\u4E34\u573A\u6539\u53E3\u5F84\uFF1A");
-    lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
-    lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
-    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
-    if (kind === "small") lines.push("- \u5C31\u7EEA\uFF1A\u5BB9\u5668\u5B58\u5728\u4E14 healthy\uFF0C\u7AEF\u53E3/\u5065\u5EB7\u7AEF\u70B9\u6309\u914D\u65B9\u8BF4\u660E\u53EF\u7528\uFF1B");
-    else lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
-    lines.push(kind === "small" ? "- \u8FD9\u662F\u5C0F\u670D\u52A1\u914D\u65B9\uFF08OCR / ASR / embedding \u7B49\uFF0C\u975E\u5927\u6A21\u578B\uFF09\uFF1A\u6309\u914D\u65B9 compose / start.sh \u8D77\u5BB9\u5668\uFF0C\u9A8C\u6536\u6807\u51C6\u662F\u5BB9\u5668 healthy\u3001\u5065\u5EB7\u68C0\u67E5\u6216\u7AEF\u53E3\u53EF\u7528\uFF0C\u4E0D\u662F /v1/models\uFF1B" : "- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B");
-    lines.push("\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
-    if (stopFirst && stopper?.container) {
-      lines.push(`- \u7528\u6237\u5DF2\u5728\u9762\u677F\u786E\u8BA4\uFF1A\u5148\u505C\u6389\u65E7\u5F15\u64CE\u300C${stopper.model || stopper.container}\u300D\uFF08\u5BB9\u5668 ${stopper.container}\uFF09\u518D\u90E8\u7F72\uFF1B\u76F4\u63A5\u6267\u884C\uFF0C\u4E0D\u8981\u63D0\u95EE\u3002`);
-    } else {
-      lines.push("- \u4E0D\u8981\u4F7F\u7528 ask_user_question \u7B49\u9700\u8981\u4EBA\u5DE5\u56DE\u7B54\u7684\u5DE5\u5177\uFF1A\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5904\u7406\uFF1B\u82E5\u5FC5\u987B\u505C\u6389\u65E7\u5F15\u64CE\u800C\u9762\u677F\u672A\u6388\u6743\uFF0C\u5C31\u505C\u4E0B\u5E76\u5728\u62A5\u544A\u91CC\u8BF4\u660E\u539F\u56E0\u3002");
-      lines.push("- \u955C\u50CF\u6784\u5EFA\u3001\u6743\u91CD\u4E0B\u8F7D\u7B49\u957F\u6B65\u9AA4\u7528 nohup \u4E32\u6210\u540E\u53F0\u811A\u672C\u5E76\u5199\u72B6\u6001\u6587\u4EF6\uFF08\u5982 /tmp/deploy-<repo>.status\uFF09\uFF1B\u4F1A\u8BDD\u5373\u4F7F\u88AB\u4E2D\u65AD\uFF0C\u811A\u672C\u4E5F\u8981\u80FD\u7EE7\u7EED\u5230\u542F\u52A8\u5B8C\u6210\u3002");
-    }
-    lines.push("");
-    if (plan?.model) {
-      lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
-    }
-    if (preflight) {
-      const bits = [preflight.ok ? "\u53EF\u90E8\u7F72" : "\u4E0D\u53EF\u90E8\u7F72"];
-      if (preflight.blockers?.length) bits.push(`\u963B\u585E\uFF1A${preflight.blockers.join("\uFF1B")}`);
-      if (preflight.warnings?.length) bits.push(`\u6CE8\u610F\uFF1A${preflight.warnings.join("\uFF1B")}`);
-      lines.push(`preflight \u7ED3\u8BBA\uFF1A${bits.join(" \xB7 ")}`);
-    }
-    lines.push("");
-    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u6539\u52A8\u6E05\u5355\u3001\u90E8\u7F72\u9636\u6BB5\u4E0E\u7ED3\u679C\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
-    return lines.join("\n");
-  }
   function buildUpdateAiPrompt(model, { restart = false, kind = null } = {}) {
     const name = model?.servedModelName || model?.containerName || model?.id || "\u672A\u77E5\u6A21\u578B";
     const lines = [];
@@ -4334,6 +4344,12 @@ ${item.content}`);
     const switchTarget = models.switchAsk ? small.find((model) => model.id === models.switchAsk) ?? null : null;
     const deployRepo = repoNameFromUrl(deploy.url);
     useEffect(() => {
+      const job = deploy.job;
+      if (!job || job.status !== "running") return void 0;
+      const timer = window.setInterval(() => void actions2.pollDeployJobStatus(job.id), 5e3);
+      return () => window.clearInterval(timer);
+    }, [deploy.job]);
+    useEffect(() => {
       const job = ai.job;
       if (!job || job.state !== "running") return void 0;
       const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
@@ -4386,29 +4402,58 @@ ${item.content}`);
               `\u505C\u6389\u300C${stopper.model || stopper.container}\u300D\u540E\u90E8\u7F72\uFF08\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\uFF09`
             ) : null;
           })(),
-          onConfirm: () => {
+          onConfirm: (payload) => {
             const pre = deploy.plan?.preflight ?? null;
             const stopper = pre?.stopper ?? null;
             const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes("\u5185\u5B58")));
             setDeployAsk(false);
             setDeployName("");
-            void actions2.startAiTask(
-              buildDeployAiPrompt({
-                url: deploy.url,
-                plan: deploy.plan?.plan ?? {},
-                preflight: pre,
-                kind: "small",
-                stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
-                stopper: memoryBlocked ? stopper : null
-              }),
-              `\u90E8\u7F72\u5C0F\u670D\u52A1 ${deployRepo || deploy.url}`,
-              "deploy"
-            );
+            void actions2.startDeployJob({
+              url: deploy.url,
+              stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+              confirm: payload
+            });
           },
           onCancel: () => setDeployAsk(false),
           busy: deploy.jobBusy
         }) : null,
-        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null,
+        deploy.job ? h(
+          "div",
+          { style: { marginTop: 10 } },
+          h(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 4 } },
+            h("span", { style: jobDot(deploy.job.state ?? deploy.job.status) }),
+            h(
+              "span",
+              { style: S.mono },
+              `${deploy.job.state ?? deploy.job.status ?? ""}${deploy.job.error ? ` \xB7 ${deploy.job.error}` : ""}${deploy.job.phase ? ` \xB7 ${deploy.job.phase}` : ""}`
+            )
+          ),
+          (deploy.job.phases ?? []).length > 0 ? h(
+            "div",
+            { style: { marginBottom: 6 } },
+            (deploy.job.phases ?? []).map(
+              (phase) => h(
+                "div",
+                {
+                  key: phase.name,
+                  style: {
+                    fontSize: 11.5,
+                    color: phase.state === "failed" ? C.bad : phase.state === "done" ? C.okc : phase.state === "running" ? C.brand : C.dim
+                  }
+                },
+                `${phase.name}: ${phase.state}${phase.detail ? ` \xB7 ${phase.detail}` : ""}`
+              )
+            )
+          ) : stages(deploy.job.stages ?? [], 140),
+          deploy.job.status === "running" ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.cancelDeployJob(deploy.job.id) }, "\u53D6\u6D88\u90E8\u7F72") : null,
+          deploy.job.status === "interrupted" || deploy.job.status === "failed" ? h(
+            "button",
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => void actions2.resumeDeployJob(deploy.job.id) },
+            "\u7EE7\u7EED\u90E8\u7F72"
+          ) : null
+        ) : null,
         ai.job ? h(
           "div",
           { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" || ai.job.state === "interrupted" ? C.bad : C.dim } },
@@ -4562,6 +4607,12 @@ ${item.content}`);
     const [delName, setDelName] = useState("");
     const [switchName, setSwitchName] = useState("");
     useEffect(() => {
+      const job = deploy.job;
+      if (!job || job.status !== "running") return void 0;
+      const timer = window.setInterval(() => void actions2.pollDeployJobStatus(job.id), 5e3);
+      return () => window.clearInterval(timer);
+    }, [deploy.job]);
+    useEffect(() => {
       const job = ai.job;
       if (!job || job.state !== "running") return void 0;
       const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
@@ -4638,20 +4689,14 @@ ${item.content}`);
               }),
               `\u505C\u6389\u300C${stopper.model || stopper.container}\u300D\u540E\u90E8\u7F72\uFF08\u671F\u95F4\u6A21\u578B\u4E0D\u53EF\u7528\uFF09`
             ) : null,
-            onConfirm: () => {
+            onConfirm: (payload) => {
               setDeployAsk(false);
               setDeployName("");
-              void actions2.startAiTask(
-                buildDeployAiPrompt({
-                  url: deploy.url,
-                  plan: deploy.plan?.plan ?? {},
-                  preflight: deploy.plan?.preflight ?? null,
-                  stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
-                  stopper: memoryBlocked ? stopper : null
-                }),
-                `\u90E8\u7F72 ${deployRepo || deploy.url}`,
-                "deploy"
-              );
+              void actions2.startDeployJob({
+                url: deploy.url,
+                stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                confirm: payload
+              });
             },
             onCancel: () => setDeployAsk(false),
             busy: ai.job?.state === "running"
@@ -4682,24 +4727,30 @@ ${item.content}`);
           h(
             "div",
             { style: { display: "flex", gap: 8, alignItems: "center", marginBottom: 4 } },
-            h("span", { style: jobDot(deploy.job.state) }),
-            h("span", { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` \xB7 ${deploy.job.error}` : ""}`)
+            h("span", { style: jobDot(deploy.job.state ?? deploy.job.status) }),
+            h(
+              "span",
+              { style: S.mono },
+              `${deploy.job.state ?? deploy.job.status ?? ""}${deploy.job.error ? ` \xB7 ${deploy.job.error}` : ""}${deploy.job.phase ? ` \xB7 ${deploy.job.phase}` : ""}`
+            )
           ),
-          deploy.job.state === "done" && deploy.job.result?.endpoint ? h(
-            "button",
-            {
-              type: "button",
-              className: "sd-btn sd-btn-primary",
-              style: { ...S.primary, marginBottom: 6 },
-              onClick: () => void actions2.writeAgents("write", {
-                baseURL: deploy.job.result.endpoint.baseURL,
-                modelId: deploy.job.result.endpoint.model,
-                context: deploy.job.result.plan?.contextLength
-              })
-            },
-            t2("writeToAgent")
-          ) : null,
-          stages(deploy.job.stages)
+          (deploy.job.phases ?? []).length > 0 ? h(
+            "div",
+            { style: { marginBottom: 6 } },
+            (deploy.job.phases ?? []).map(
+              (phase) => h(
+                "div",
+                {
+                  key: phase.name,
+                  style: {
+                    fontSize: 11.5,
+                    color: phase.state === "failed" ? C.bad : phase.state === "done" ? C.okc : phase.state === "running" ? C.brand : C.dim
+                  }
+                },
+                `${phase.name}: ${phase.state}${phase.detail ? ` \xB7 ${phase.detail}` : ""}`
+              )
+            )
+          ) : stages(deploy.job.stages ?? [])
         ) : null
       ),
       section(

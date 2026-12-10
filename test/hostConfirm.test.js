@@ -50,6 +50,6 @@ test("the deploy name is parsed from the URL the server received", () => {
 test("every destructive model route is gated, and only those", () => {
   const spark = fs.readFileSync(path.join(ROOT, "lib", "routes", "spark.js"), "utf8");
   const gated = [...spark.matchAll(/confirmGate\("([a-zA-Z]+)"/g)].map((match) => match[1]).sort();
-  assert.deepEqual(gated, ["modelDelete", "modelDelete", "modelDeploy", "modelSwitch"], "switch/deploy/delete (large + small recipes)");
+  assert.deepEqual(gated, ["modelDelete", "modelDelete", "modelDeploy", "modelDeploy", "modelSwitch"], "switch/deploy (legacy + job)/delete (large + small recipes)");
   assert.ok(!/confirmGate\("modelUpdate"/.test(spark), "updating a recipe from its source is additive, not destructive");
 });

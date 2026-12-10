@@ -26,6 +26,14 @@ function ModelsBody({ ctx }) {
   const [delName, setDelName] = useState('');
   const [switchName, setSwitchName] = useState('');
 
+  // Poll the deploy job's state file until it settles.
+  useEffect(() => {
+    const job = deploy.job;
+    if (!job || job.status !== 'running') return undefined;
+    const timer = window.setInterval(() => void actions.pollDeployJobStatus(job.id), 5000);
+    return () => window.clearInterval(timer);
+  }, [deploy.job]);
+
   // Keep the silent AI deploy's state fresh until it settles.
   useEffect(() => {
     const job = ai.job;
@@ -116,20 +124,14 @@ function ModelsBody({ ctx }) {
                     `停掉「${stopper.model || stopper.container}」后部署（期间模型不可用）`
                   )
                 : null,
-              onConfirm: () => {
+              onConfirm: (payload) => {
                 setDeployAsk(false);
                 setDeployName('');
-                void actions.startAiTask(
-                  buildDeployAiPrompt({
-                    url: deploy.url,
-                    plan: deploy.plan?.plan ?? {},
-                    preflight: deploy.plan?.preflight ?? null,
-                    stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
-                    stopper: memoryBlocked ? stopper : null,
-                  }),
-                  `部署 ${deployRepo || deploy.url}`,
-                  'deploy'
-                );
+                void actions.startDeployJob({
+                  url: deploy.url,
+                  stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                  confirm: payload,
+                });
               },
               onCancel: () => setDeployAsk(false),
               busy: ai.job?.state === 'running',
@@ -168,29 +170,41 @@ function ModelsBody({ ctx }) {
             h(
               'div',
               { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 } },
-              h('span', { style: jobDot(deploy.job.state) }),
-              h('span', { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` · ${deploy.job.error}` : ''}`)
+              h('span', { style: jobDot(deploy.job.state ?? deploy.job.status) }),
+              h(
+                'span',
+                { style: S.mono },
+                `${deploy.job.state ?? deploy.job.status ?? ''}${deploy.job.error ? ` · ${deploy.job.error}` : ''}${deploy.job.phase ? ` · ${deploy.job.phase}` : ''}`
+              )
             ),
-            deploy.job.state === 'done' && deploy.job.result?.endpoint
+            (deploy.job.phases ?? []).length > 0
               ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'sd-btn sd-btn-primary',
-                    style: { ...S.primary, marginBottom: 6 },
-                    onClick: () =>
-                      void actions.writeAgents('write', {
-                        baseURL: deploy.job.result.endpoint.baseURL,
-                        modelId: deploy.job.result.endpoint.model,
-                        context: deploy.job.result.plan?.contextLength,
-                      }),
-                  },
-                  t('writeToAgent')
+                  'div',
+                  { style: { marginBottom: 6 } },
+                  (deploy.job.phases ?? []).map((phase) =>
+                    h(
+                      'div',
+                      {
+                        key: phase.name,
+                        style: {
+                          fontSize: 11.5,
+                          color:
+                            phase.state === 'failed'
+                              ? C.bad
+                              : phase.state === 'done'
+                                ? C.okc
+                                : phase.state === 'running'
+                                  ? C.brand
+                                  : C.dim,
+                        },
+                      },
+                      `${phase.name}: ${phase.state}${phase.detail ? ` · ${phase.detail}` : ''}`
+                    )
+                  )
                 )
-              : null,
-            stages(deploy.job.stages)
+              : stages(deploy.job.stages ?? [])
           )
-        : null
+        : null,
     ),
     section(
       t('tabModels'),

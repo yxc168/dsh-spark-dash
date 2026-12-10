@@ -28,6 +28,13 @@ function ServicesBody({ ctx }) {
   const deployRepo = repoNameFromUrl(deploy.url);
 
   useEffect(() => {
+    const job = deploy.job;
+    if (!job || job.status !== 'running') return undefined;
+    const timer = window.setInterval(() => void actions.pollDeployJobStatus(job.id), 5000);
+    return () => window.clearInterval(timer);
+  }, [deploy.job]);
+
+  useEffect(() => {
     const job = ai.job;
     if (!job || job.state !== 'running') return undefined;
     const timer = window.setInterval(() => void actions.pollAiTask(job), 3000);
@@ -84,31 +91,73 @@ function ServicesBody({ ctx }) {
                   )
                 : null;
             })(),
-            onConfirm: () => {
+            onConfirm: (payload) => {
               const pre = deploy.plan?.preflight ?? null;
               const stopper = pre?.stopper ?? null;
               const memoryBlocked = Boolean(pre && !pre.ok && (pre.blockers ?? []).some((blocker) => blocker.includes('内存')));
               setDeployAsk(false);
               setDeployName('');
-              void actions.startAiTask(
-                buildDeployAiPrompt({
-                  url: deploy.url,
-                  plan: deploy.plan?.plan ?? {},
-                  preflight: pre,
-                  kind: 'small',
-                  stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
-                  stopper: memoryBlocked ? stopper : null,
-                }),
-                `部署小服务 ${deployRepo || deploy.url}`,
-                'deploy'
-              );
+              void actions.startDeployJob({
+                url: deploy.url,
+                stopFirst: Boolean(memoryBlocked && stopper && stopFirstAsk),
+                confirm: payload,
+              });
             },
             onCancel: () => setDeployAsk(false),
             busy: deploy.jobBusy,
           })
         : null,
       deploy.job
-        ? h('div', { style: { marginTop: 10 } }, stages(deploy.job.stages, 140))
+        ? h(
+            'div',
+            { style: { marginTop: 10 } },
+            h(
+              'div',
+              { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 } },
+              h('span', { style: jobDot(deploy.job.state ?? deploy.job.status) }),
+              h(
+                'span',
+                { style: S.mono },
+                `${deploy.job.state ?? deploy.job.status ?? ''}${deploy.job.error ? ` · ${deploy.job.error}` : ''}${deploy.job.phase ? ` · ${deploy.job.phase}` : ''}`
+              )
+            ),
+            (deploy.job.phases ?? []).length > 0
+              ? h(
+                  'div',
+                  { style: { marginBottom: 6 } },
+                  (deploy.job.phases ?? []).map((phase) =>
+                    h(
+                      'div',
+                      {
+                        key: phase.name,
+                        style: {
+                          fontSize: 11.5,
+                          color:
+                            phase.state === 'failed'
+                              ? C.bad
+                              : phase.state === 'done'
+                                ? C.okc
+                                : phase.state === 'running'
+                                  ? C.brand
+                                  : C.dim,
+                        },
+                      },
+                      `${phase.name}: ${phase.state}${phase.detail ? ` · ${phase.detail}` : ''}`
+                    )
+                  )
+                )
+              : stages(deploy.job.stages ?? [], 140),
+            deploy.job.status === 'running'
+              ? h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.cancelDeployJob(deploy.job.id) }, '取消部署')
+              : null,
+            deploy.job.status === 'interrupted' || deploy.job.status === 'failed'
+              ? h(
+                  'button',
+                  { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => void actions.resumeDeployJob(deploy.job.id) },
+                  '继续部署'
+                )
+              : null
+          )
         : null,
       ai.job
         ? h(

@@ -4,6 +4,7 @@
  */
 export { setTranslator } from './actions/shared.js';
 import { aiTaskActions } from './actions/aiTask.js';
+import { deployJobsActions } from './actions/deployJobs.js';
 import { authActions } from './actions/auth.js';
 import { pluginActions } from './actions/plugin.js';
 import { projectsActions } from './actions/projects.js';
@@ -15,6 +16,7 @@ import { usersActions } from './actions/users.js';
 export const actions = {
   ...sparkActions,
   ...aiTaskActions,
+  ...deployJobsActions,
   ...pluginActions,
   ...authActions,
   ...usersActions,
