@@ -137,7 +137,7 @@ test("the client module declares its id, dependencies and two seat registrations
   const definition = await loadClient();
   assert.equal(definition.id, "dsh-spark-dash");
   const mod = definition.factory((name) => (name === "react" ? React : undefined));
-  assert.deepEqual(mod.inject, ["slots", "locale"], "needs the slot table and the locale service");
+  assert.deepEqual(mod.inject, ["slots", "locale", "uiWorkspace"], "needs the slot table, the locale service and workspace navigation");
   assert.equal(typeof mod.apply, "function");
 });
 

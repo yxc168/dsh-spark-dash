@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.56.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.56.1" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -7837,7 +7837,7 @@ ${item.content}`);
       const React2 = require2("react");
       setReact(React2);
       return {
-        inject: ["slots", "locale"],
+        inject: ["slots", "locale", "uiWorkspace"],
         __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS, MENUS }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, listKey, actions, confirm: { LEVELS, confirmPayload, levelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
         apply(ctx) {
           ensurePanelCss();

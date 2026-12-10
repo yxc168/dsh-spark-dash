@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
     setReact(React);
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'uiWorkspace'],
       __internals: { Card, ModelRows, DashboardPanel, Kpi, PANEL_CSS, DICT, section: sectionEl, fill, styles: S, tabs: { TABS, ALL_TABS, projectBody }, store, usageSparkline, permits, permissions: { permits, MENU_IDS, PERMISSIONS: MENU_PERMISSIONS, MENUS: MENU_ENTRIES }, UsersBody, filterUsersList, buildTodoAiPrompt, buildProjectItemAiPrompt, handOffToAi, detectNewTodos, notifyNewTodos, detectIncomingTransfers, notifyIncomingTransfers, detectCreatorCompletedTodos, notifyCreatorCompletedTodos, ConfirmGate, listKey, actions, confirm: { LEVELS: CONFIRM_LEVELS, confirmPayload, levelOf: confirmLevelOf, modelDisplayName, nameMatches, repoNameFromUrl } },
       apply(ctx) {
         ensurePanelCss();
