@@ -3,11 +3,11 @@
  * update it from its recipe, remove it. Also the deploy form: a GitHub link in,
  * a plan and a running job out.
  */
-import { api, h, useState } from '../core.js';
+import { h, useEffect, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
-import { buildDeployAiPrompt, handOffToAi } from '../handoff.js';
+import { buildDeployAiPrompt } from '../handoff.js';
 import { SERVICES } from './services.js';
 
 function ModelsBody({ ctx }) {
@@ -23,6 +23,14 @@ function ModelsBody({ ctx }) {
   const [deployName, setDeployName] = useState('');
   const [delName, setDelName] = useState('');
   const [switchName, setSwitchName] = useState('');
+
+  // Keep the silent AI deploy's state fresh until it settles.
+  useEffect(() => {
+    const job = deploy.aiJob;
+    if (!job || job.state !== 'running') return undefined;
+    const timer = window.setInterval(() => void actions.pollAiDeploy(job), 3000);
+    return () => window.clearInterval(timer);
+  }, [deploy.aiJob]);
 
   const llm = models.rows.filter((model) => model.kind !== 'small');
   const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
@@ -56,38 +64,26 @@ function ModelsBody({ ctx }) {
             className: 'sd-btn',
             style: S.btn,
             disabled: !deploy.url.trim(),
-            onClick: async () => {
+            onClick: () => {
               const prompt = buildDeployAiPrompt({
                 url: deploy.url,
                 plan: deploy.plan?.plan ?? {},
                 preflight: deploy.plan?.preflight ?? null,
               });
-              // A deploy session must not run on the engine it is about to stop.
-              // The default model decides a new Session's model, so read it first.
-              let route = null;
-              try {
-                route = await api('/spark-dash/api/deploy/ai-route');
-              } catch {
-                route = null;
-              }
-              if (route?.ok && route.local) {
-                try {
-                  await navigator.clipboard?.writeText(prompt);
-                } catch {
-                  /* clipboard permission is best-effort */
-                }
-                setDeploy({
-                  note: `当前默认模型是本地「${route.provider}/${route.model}」，部署助手会依赖它；已复制部署指令，请切到 DeepSeek 会话后粘贴发送。`,
-                });
-                return;
-              }
-              const res = await handOffToAi({ prompt, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel });
-              if (res?.mode === 'clipboard') setDeploy({ note: '部署指令已复制到剪贴板。' });
+              // Silent background: the Host creates a hidden Session on DeepSeek.
+              void actions.startAiDeploy(prompt, `部署 ${deployRepo || deploy.url}`);
             },
           },
           t('aiDeploy')
         )
       ),
+      deploy.aiJob
+        ? h(
+            'div',
+            { style: { marginTop: 6, fontSize: 11.5, color: deploy.aiJob.state === 'failed' ? C.bad : C.dim } },
+            `后台部署：${deploy.aiJob.state}${deploy.aiJob.error ? ` · ${deploy.aiJob.error}` : ''} · 会话 ${deploy.aiJob.sessionId}`
+          )
+        : null,
       deployAsk
         ? (() => {
             const pre = deploy.plan?.preflight ?? null;

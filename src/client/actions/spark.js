@@ -326,7 +326,6 @@ export const sparkActions = {
       /* keep the last known stage list */
     }
   },
-
   /** Write the endpoint into the local agents (member: their own DSH). */
   async writeAgents(action, override = {}) {
     const form = store.get('agents').form;

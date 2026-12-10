@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.56.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.57.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -451,7 +451,7 @@
       requested: "requested",
       history: "History",
       deployURL: "GitHub recipe link",
-      aiDeploy: "Deploy with AI",
+      aiDeploy: "Deploy with AI (background)",
       preflightOk: "Preflight passed",
       preflightBlocked: "Preflight blocked",
       deployCheck: "Check only",
@@ -928,7 +928,7 @@
       requested: "\u76EE\u6807",
       history: "\u5386\u53F2",
       deployURL: "GitHub \u914D\u65B9\u94FE\u63A5",
-      aiDeploy: "\u4EA4\u7ED9 AI \u90E8\u7F72",
+      aiDeploy: "\u4EA4\u7ED9 AI \u90E8\u7F72\uFF08\u540E\u53F0\u9759\u9ED8\uFF09",
       preflightOk: "\u9884\u68C0\u901A\u8FC7",
       preflightBlocked: "\u9884\u68C0\u963B\u585E",
       deployCheck: "\u53EA\u68C0\u67E5",
@@ -1900,6 +1900,30 @@
   var hostChoice = () => store.get("ui").hostChoice;
   var resolvedHost = () => store.get("status").row?.host?.alias ?? hostChoice() ?? void 0;
   var query = (host) => host ? `?host=${encodeURIComponent(host)}` : "";
+
+  // src/client/actions/aiDeploy.js
+  var aiDeployActions = {
+    /** REQ-038: silent background AI deploy; the Host creates a hidden Session. */
+    async startAiDeploy(prompt, title) {
+      store.set("deploy", { aiBusy: true, aiJob: null, note: null });
+      try {
+        const res = await post("/spark-dash/api/deploy/ai", { prompt, title });
+        if (res?.job) store.set("deploy", { aiJob: res.job });
+        else store.set("deploy", { note: res?.error ?? "\u540E\u53F0\u90E8\u7F72\u542F\u52A8\u5931\u8D25" });
+      } catch (e) {
+        store.set("deploy", { note: message(e) });
+      } finally {
+        store.set("deploy", { aiBusy: false });
+      }
+    },
+    async pollAiDeploy(job) {
+      try {
+        const res = await api(`/spark-dash/api/deploy/ai/status?id=${encodeURIComponent(job.id)}`);
+        if (res?.job) store.set("deploy", { aiJob: res.job });
+      } catch {
+      }
+    }
+  };
 
   // src/client/actions/auth.js
   var authActions = {
@@ -3386,6 +3410,7 @@
   // src/client/actions.js
   var actions = {
     ...sparkActions,
+    ...aiDeployActions,
     ...pluginActions,
     ...authActions,
     ...usersActions,
@@ -4340,6 +4365,12 @@ ${item.content}`);
     const [deployName, setDeployName] = useState("");
     const [delName, setDelName] = useState("");
     const [switchName, setSwitchName] = useState("");
+    useEffect(() => {
+      const job = deploy.aiJob;
+      if (!job || job.state !== "running") return void 0;
+      const timer = window.setInterval(() => void actions2.pollAiDeploy(job), 3e3);
+      return () => window.clearInterval(timer);
+    }, [deploy.aiJob]);
     const llm = models.rows.filter((model) => model.kind !== "small");
     const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
     const deployRepo = repoNameFromUrl(deploy.url);
@@ -4371,35 +4402,23 @@ ${item.content}`);
               className: "sd-btn",
               style: S.btn,
               disabled: !deploy.url.trim(),
-              onClick: async () => {
+              onClick: () => {
                 const prompt = buildDeployAiPrompt({
                   url: deploy.url,
                   plan: deploy.plan?.plan ?? {},
                   preflight: deploy.plan?.preflight ?? null
                 });
-                let route = null;
-                try {
-                  route = await api("/spark-dash/api/deploy/ai-route");
-                } catch {
-                  route = null;
-                }
-                if (route?.ok && route.local) {
-                  try {
-                    await navigator.clipboard?.writeText(prompt);
-                  } catch {
-                  }
-                  setDeploy({
-                    note: `\u5F53\u524D\u9ED8\u8BA4\u6A21\u578B\u662F\u672C\u5730\u300C${route.provider}/${route.model}\u300D\uFF0C\u90E8\u7F72\u52A9\u624B\u4F1A\u4F9D\u8D56\u5B83\uFF1B\u5DF2\u590D\u5236\u90E8\u7F72\u6307\u4EE4\uFF0C\u8BF7\u5207\u5230 DeepSeek \u4F1A\u8BDD\u540E\u7C98\u8D34\u53D1\u9001\u3002`
-                  });
-                  return;
-                }
-                const res = await handOffToAi({ prompt, uiWorkspace: ctx.uiWorkspace, closePanel: ctx.closePanel });
-                if (res?.mode === "clipboard") setDeploy({ note: "\u90E8\u7F72\u6307\u4EE4\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F\u3002" });
+                void actions2.startAiDeploy(prompt, `\u90E8\u7F72 ${deployRepo || deploy.url}`);
               }
             },
             t2("aiDeploy")
           )
         ),
+        deploy.aiJob ? h(
+          "div",
+          { style: { marginTop: 6, fontSize: 11.5, color: deploy.aiJob.state === "failed" ? C.bad : C.dim } },
+          `\u540E\u53F0\u90E8\u7F72\uFF1A${deploy.aiJob.state}${deploy.aiJob.error ? ` \xB7 ${deploy.aiJob.error}` : ""} \xB7 \u4F1A\u8BDD ${deploy.aiJob.sessionId}`
+        ) : null,
         deployAsk ? (() => {
           const pre = deploy.plan?.preflight ?? null;
           const stopper = pre?.stopper ?? null;
