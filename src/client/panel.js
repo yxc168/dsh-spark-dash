@@ -560,12 +560,11 @@ export function SparkPage(props) {
 
   const noteText = (note) => (note ? (note.key ? t(note.key) : note.text) : null);
 
-  // A new version locks the panel: the tabs stay out of reach until the update
-  // is installed and DSH is restarted. Only a version the channel positively
-  // reports as newer can lock it -- an unreachable channel never does.
+  // A new version no longer locks the panel (2026-12-10 decision). The banner
+  // only informs; every tab keeps working on the version already installed.
   const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
   const restartNeeded = Boolean(pluginInfo?.pendingRestart);
-  const locked = upgradeNeeded || restartNeeded;
+  const showUpgradeBanner = Boolean(pluginInfo?.ok && (upgradeNeeded || restartNeeded));
 
   // Login / register screen: shown when this machine is neither signed in, nor
   // carrying the owner's admin token, nor approved as a device.
@@ -603,52 +602,6 @@ export function SparkPage(props) {
         auth.mode === 'login' ? t('signUp') : t('signIn')
       )
     )
-  );
-
-  const upgradeGate = h(
-    'div',
-    { style: { padding: '18px 4px', textAlign: 'left' } },
-    h(
-      'div',
-      { style: { fontSize: 18, fontWeight: 600, marginBottom: 8, color: upgradeNeeded ? C.bad : C.warn } },
-      upgradeNeeded ? `${t('mustUpgrade')} v${pluginInfo.latest}` : `${t('upgradeInstalled')}`
-    ),
-    h(
-      'div',
-      { style: { ...S.dim, marginBottom: 10 } },
-      upgradeNeeded
-        ? `${t('mustUpgradeHint')}（${quitHint(t)}，然后重新打开；仅关闭窗口不会加载新版本）`
-        : `${quitHint(t)}，然后重新打开（仅关闭窗口不会加载新版本）`
-    ),
-    kvRows([
-      [t('pluginVersion'), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` → v${pluginInfo.latest}` : ''}`],
-      [t('updateChannel'), 'ai.cangjiyuncang.cn/spark-dash-dist'],
-    ]),
-    pluginInfo?.notes
-      ? h('div', { style: { marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(0,0,0,0.03)', fontSize: 12 } },
-          h('span', { style: S.dim }, '更新说明：'),
-          h('span', null, pluginInfo.notes))
-      : null,
-    h(
-      'div',
-      { style: { display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' } },
-      upgradeNeeded
-        ? h(
-            'button',
-            {
-              type: 'button',
-              style: { ...S.primary, background: C.bad, padding: '8px 18px', fontSize: 14 },
-              disabled: plugin.busy,
-              onClick: () => void actions.applyPluginUpdate(),
-            },
-            plugin.busy ? t('updating') : t('upgradeNow')
-          )
-        : h('div', { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t)}，然后重新打开即可解锁`),
-      pluginInfo?.backup
-        ? h('button', { type: 'button', style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t('rollbackTo')} v${pluginInfo.backup}`)
-        : null
-    ),
-    plugin.note ? h('div', { style: { marginTop: 10, color: plugin.note.tone === 'ok' ? C.okc : C.bad } }, noteText(plugin.note)) : null
   );
 
   // Nobody is known here: no account session, no owner token, no device approval.
@@ -743,7 +696,7 @@ export function SparkPage(props) {
   // Off-rail menus (账号) must open too; canOpenTab still refuses an admin menu.
   const activeTab = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : 'todos';
   const activeEntry = entryFor(activeTab);
-  const body = locked ? upgradeGate : needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
+  const body = needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
 
   return h(
     'div',
@@ -841,9 +794,31 @@ export function SparkPage(props) {
       feedback.note
         ? h('div', { style: { padding: '4px 12px', fontSize: 11, color: feedback.note.tone === 'ok' ? C.okc : C.bad } }, noteText(feedback.note))
         : null,
-      locked
-        ? null
-        : h(
+      showUpgradeBanner
+        ? h(
+            'div',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 12px', borderBottom: `1px solid ${C.warn}`, background: 'rgba(245,166,35,0.08)', fontSize: 11.5 } },
+            h(
+              'span',
+              { style: { color: C.warn } },
+              upgradeNeeded ? fill(t('upgradeAvailable'), { version: pluginInfo.latest }) : t('restartApply')
+            ),
+            upgradeNeeded
+              ? h(
+                  'button',
+                  { type: 'button', className: 'sd-btn', style: S.btn, disabled: plugin.busy, onClick: () => void actions.applyPluginUpdate() },
+                  plugin.busy ? t('updating') : t('upgradeNow')
+                )
+              : null,
+            restartNeeded
+              ? h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => store.set('ui', { restartOpen: true }) }, t('restartApp'))
+              : null,
+            pluginInfo?.backup
+              ? h('button', { type: 'button', className: 'sd-btn', style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t('rollbackTo')} v${pluginInfo.backup}`)
+              : null
+          )
+        : null,
+      h(
         'div',
         { style: S.tabs },
         (needsAuth

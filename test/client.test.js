@@ -586,12 +586,14 @@ test("the upgrade action is in the header, next to refresh", async () => {
   assert.ok(headerRefreshAt > upgradeAt, "it must sit before the refresh button in the header");
 });
 
-test("the upgrade lock replaces the body and hides the tabs", async () => {
+test("a newer version only shows a banner, it does not lock the panel", async () => {
   const source = sourceText();
-  assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer locks");
-  assert.match(source, /const locked = upgradeNeeded \|\| restartNeeded/);
-  assert.match(source, /const body = locked \? upgradeGate : needsAuth \? authGate : \(activeEntry\?\.render \?\? TAB_BODIES\.todos\)\(ctx\);/, "the gate replaces the body");
-  assert.match(source, /locked\s*\n\s*\?\s*null\s*\n\s*:\s*h\(\s*\n\s*'div',\s*\n\s*\{ style: S\.tabs \}/, "the tab rail is hidden");
+  assert.match(source, /const upgradeNeeded = Boolean\(pluginInfo\?\.ok && pluginInfo\.newer\)/, "only a positive answer can inform");
+  assert.match(source, /const showUpgradeBanner = Boolean\(pluginInfo\?\.ok && \(upgradeNeeded \|\| restartNeeded\)\)/);
+  assert.doesNotMatch(source, /const locked = upgradeNeeded/);
+  assert.doesNotMatch(source, /const upgradeGate = h\(/);
+  assert.match(source, /const body = needsAuth \? authGate : \(activeEntry\?\.render \?\? TAB_BODIES\.todos\)\(ctx\);/);
+  assert.doesNotMatch(source, /locked\s*\n\s*\?\s*null/);
 });
 
 /**

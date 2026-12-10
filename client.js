@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.59.2" : "0.0.0-dev";
+  var BUNDLE = true ? "0.60.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -117,6 +117,8 @@
       updateChannel: "channel",
       rollbackTo: "Roll back",
       mustUpgrade: "A newer version is required",
+      upgradeAvailable: "Version v{version} is available",
+      restartApply: "Installed \u2014 restart DSH to apply",
       mustUpgradeHint: "This panel stays locked until the update is installed and DeepSeek Harness is fully restarted. Running tasks are not interrupted; the new code takes effect on the next launch.",
       upgradeNow: "Update now",
       upgradeInstalled: "Update installed",
@@ -600,6 +602,8 @@
       updateChannel: "\u5206\u53D1\u901A\u9053",
       rollbackTo: "\u56DE\u6EDA",
       mustUpgrade: "\u5FC5\u987B\u5347\u7EA7\u5230\u65B0\u7248\u672C",
+      upgradeAvailable: "\u65B0\u7248\u672C v{version} \u53EF\u7528",
+      restartApply: "\u5DF2\u5B89\u88C5\u65B0\u7248\u672C\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548",
       mustUpgradeHint: "\u8FD9\u4E2A\u9762\u677F\u4F1A\u4E00\u76F4\u9501\u4F4F\uFF0C\u76F4\u5230\u66F4\u65B0\u5B89\u88C5\u5B8C\u6210\u5E76\u5B8C\u5168\u91CD\u542F DeepSeek Harness\u3002\u6B63\u5728\u8FD0\u884C\u7684\u4EFB\u52A1\u4E0D\u4F1A\u88AB\u6253\u65AD\uFF1B\u65B0\u4EE3\u7801\u5728\u4E0B\u6B21\u542F\u52A8\u751F\u6548\u3002",
       upgradeNow: "\u7ACB\u5373\u5347\u7EA7",
       upgradeInstalled: "\u5DF2\u5B89\u88C5\u66F4\u65B0",
@@ -7721,7 +7725,7 @@ ${item.content}`);
     const noteText = (note) => note ? note.key ? t2(note.key) : note.text : null;
     const upgradeNeeded = Boolean(pluginInfo?.ok && pluginInfo.newer);
     const restartNeeded = Boolean(pluginInfo?.pendingRestart);
-    const locked = upgradeNeeded || restartNeeded;
+    const showUpgradeBanner = Boolean(pluginInfo?.ok && (upgradeNeeded || restartNeeded));
     const authGate = h(
       "div",
       { style: { maxWidth: 460, padding: "12px 4px" } },
@@ -7754,46 +7758,6 @@ ${item.content}`);
           auth.mode === "login" ? t2("signUp") : t2("signIn")
         )
       )
-    );
-    const upgradeGate = h(
-      "div",
-      { style: { padding: "18px 4px", textAlign: "left" } },
-      h(
-        "div",
-        { style: { fontSize: 18, fontWeight: 600, marginBottom: 8, color: upgradeNeeded ? C.bad : C.warn } },
-        upgradeNeeded ? `${t2("mustUpgrade")} v${pluginInfo.latest}` : `${t2("upgradeInstalled")}`
-      ),
-      h(
-        "div",
-        { style: { ...S.dim, marginBottom: 10 } },
-        upgradeNeeded ? `${t2("mustUpgradeHint")}\uFF08${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF1B\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09` : `${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\uFF08\u4EC5\u5173\u95ED\u7A97\u53E3\u4E0D\u4F1A\u52A0\u8F7D\u65B0\u7248\u672C\uFF09`
-      ),
-      kvRows([
-        [t2("pluginVersion"), `v${pluginInfo?.running ?? BUNDLE}${upgradeNeeded ? ` \u2192 v${pluginInfo.latest}` : ""}`],
-        [t2("updateChannel"), "ai.cangjiyuncang.cn/spark-dash-dist"]
-      ]),
-      pluginInfo?.notes ? h(
-        "div",
-        { style: { marginTop: 10, padding: "8px 10px", borderRadius: 8, background: "rgba(0,0,0,0.03)", fontSize: 12 } },
-        h("span", { style: S.dim }, "\u66F4\u65B0\u8BF4\u660E\uFF1A"),
-        h("span", null, pluginInfo.notes)
-      ) : null,
-      h(
-        "div",
-        { style: { display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" } },
-        upgradeNeeded ? h(
-          "button",
-          {
-            type: "button",
-            style: { ...S.primary, background: C.bad, padding: "8px 18px", fontSize: 14 },
-            disabled: plugin.busy,
-            onClick: () => void actions.applyPluginUpdate()
-          },
-          plugin.busy ? t2("updating") : t2("upgradeNow")
-        ) : h("div", { style: { color: C.okc, fontWeight: 600 } }, `${quitHint(t2)}\uFF0C\u7136\u540E\u91CD\u65B0\u6253\u5F00\u5373\u53EF\u89E3\u9501`),
-        pluginInfo?.backup ? h("button", { type: "button", style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t2("rollbackTo")} v${pluginInfo.backup}`) : null
-      ),
-      plugin.note ? h("div", { style: { marginTop: 10, color: plugin.note.tone === "ok" ? C.okc : C.bad } }, noteText(plugin.note)) : null
     );
     const needsAuth = gw?.mode !== "admin" && !auth.session?.ok;
     const restartDialog = ui.restartOpen ? h(
@@ -7874,7 +7838,7 @@ ${item.content}`);
     ];
     const activeTab = tab && canOpenTab(tab, viewer, gw?.mode) ? tab : "todos";
     const activeEntry = entryFor(activeTab);
-    const body = locked ? upgradeGate : needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
+    const body = needsAuth ? authGate : (activeEntry?.render ?? TAB_BODIES.todos)(ctx);
     return h(
       "div",
       { style: S.sheet, role: "presentation", onClick: (event) => {
@@ -7966,7 +7930,23 @@ ${item.content}`);
           h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => setOpen(false) }, t2("close"))
         ),
         feedback.note ? h("div", { style: { padding: "4px 12px", fontSize: 11, color: feedback.note.tone === "ok" ? C.okc : C.bad } }, noteText(feedback.note)) : null,
-        locked ? null : h(
+        showUpgradeBanner ? h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "6px 12px", borderBottom: `1px solid ${C.warn}`, background: "rgba(245,166,35,0.08)", fontSize: 11.5 } },
+          h(
+            "span",
+            { style: { color: C.warn } },
+            upgradeNeeded ? fill(t2("upgradeAvailable"), { version: pluginInfo.latest }) : t2("restartApply")
+          ),
+          upgradeNeeded ? h(
+            "button",
+            { type: "button", className: "sd-btn", style: S.btn, disabled: plugin.busy, onClick: () => void actions.applyPluginUpdate() },
+            plugin.busy ? t2("updating") : t2("upgradeNow")
+          ) : null,
+          restartNeeded ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => store.set("ui", { restartOpen: true }) }, t2("restartApp")) : null,
+          pluginInfo?.backup ? h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions.rollbackPlugin() }, `${t2("rollbackTo")} v${pluginInfo.backup}`) : null
+        ) : null,
+        h(
           "div",
           { style: S.tabs },
           (needsAuth ? [] : railTabs).map(({ id }) => {
