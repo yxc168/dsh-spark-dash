@@ -42,6 +42,10 @@ function ModelsBody({ ctx }) {
     return () => window.clearInterval(timer);
   }, [ai.job]);
 
+  useEffect(() => {
+    void actions.loadDeployJobs();
+  }, []);
+
   const llm = models.rows.filter((model) => model.kind !== 'small');
   const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
   const deployRepo = repoNameFromUrl(deploy.url);
@@ -205,6 +209,31 @@ function ModelsBody({ ctx }) {
               : stages(deploy.job.stages ?? [])
           )
         : null,
+    ),
+    section(
+      t('deployJobs'),
+      (deploy.jobs ?? []).length === 0
+        ? h('div', { style: S.dim }, '暂无部署作业')
+        : h(
+            'div',
+            null,
+            (deploy.jobs ?? []).slice(0, 5).map((job) =>
+              h(
+                'div',
+                { key: job.id, style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0', fontSize: 11.5 } },
+                h('span', { style: S.pill(job.state === 'done' ? C.okc : job.state === 'failed' ? C.bad : C.warn) }, job.state),
+                h('span', { style: S.mono }, `${job.id}`),
+                h('span', { style: S.dim }, `${job.phase ?? ''}${job.error ? ` · ${job.error}` : ''}`),
+                job.state === 'failed' || job.state === 'interrupted'
+                  ? h(
+                      'button',
+                      { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => void actions.resumeDeployJob(job.id) },
+                      '继续'
+                    )
+                  : null
+              )
+            )
+          )
     ),
     section(
       t('tabModels'),

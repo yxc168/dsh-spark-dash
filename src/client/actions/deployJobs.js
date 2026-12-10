@@ -21,6 +21,15 @@ export const deployJobsActions = {
     }
   },
 
+  async loadDeployJobs() {
+    try {
+      const res = await api('/spark-dash/api/deploy/jobs');
+      if (res?.ok) store.set('deploy', { jobs: res.jobs ?? [] });
+    } catch {
+      /* keep the last list */
+    }
+  },
+
   async pollDeployJobStatus(id) {
     try {
       const res = await api(`/spark-dash/api/deploy/job?id=${encodeURIComponent(id)}`);

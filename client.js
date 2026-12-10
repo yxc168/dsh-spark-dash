@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.61.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.61.2" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -469,6 +469,7 @@
       deployStages: "Stages",
       deployHint: "\u201CCheck only\u201D clones and syncs the recipe, then stops \u2014 it never touches the engine that is already running. A real deploy starts this recipe on the Spark and waits for it to answer.",
       deployRunning: "Deploying\u2026",
+      deployJobs: "Deploy jobs",
       noJob: "No deploy started from here.",
       model: "Model",
       image: "Image",
@@ -954,6 +955,7 @@
       deployStages: "\u9636\u6BB5",
       deployHint: "\u300C\u53EA\u68C0\u67E5\u300D\u53EA\u505A\u514B\u9686+\u540C\u6B65\uFF0C\u7EDD\u4E0D\u78B0\u6B63\u5728\u8DD1\u7684\u5F15\u64CE\uFF1B\u300C\u90E8\u7F72\u300D\u624D\u4F1A\u5728 spark \u4E0A\u771F\u6B63\u542F\u52A8\u5E76\u7B49\u5F85\u5B83\u5E94\u7B54\u3002",
       deployRunning: "\u90E8\u7F72\u4E2D\u2026",
+      deployJobs: "\u90E8\u7F72\u4F5C\u4E1A",
       noJob: "\u8FD8\u6CA1\u6709\u4ECE\u8FD9\u91CC\u53D1\u8D77\u8FC7\u90E8\u7F72\u3002",
       model: "\u6A21\u578B",
       image: "\u955C\u50CF",
@@ -1965,6 +1967,13 @@
         store.set("deploy", { note: { tone: "bad", text: message(e) } });
       } finally {
         store.set("deploy", { jobBusy: false });
+      }
+    },
+    async loadDeployJobs() {
+      try {
+        const res = await api("/spark-dash/api/deploy/jobs");
+        if (res?.ok) store.set("deploy", { jobs: res.jobs ?? [] });
+      } catch {
       }
     },
     async pollDeployJobStatus(id) {
@@ -4618,6 +4627,9 @@ ${item.content}`);
       const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
       return () => window.clearInterval(timer);
     }, [ai.job]);
+    useEffect(() => {
+      void actions2.loadDeployJobs();
+    }, []);
     const llm = models.rows.filter((model) => model.kind !== "small");
     const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
     const deployRepo = repoNameFromUrl(deploy.url);
@@ -4752,6 +4764,27 @@ ${item.content}`);
             )
           ) : stages(deploy.job.stages ?? [])
         ) : null
+      ),
+      section(
+        t2("deployJobs"),
+        (deploy.jobs ?? []).length === 0 ? h("div", { style: S.dim }, "\u6682\u65E0\u90E8\u7F72\u4F5C\u4E1A") : h(
+          "div",
+          null,
+          (deploy.jobs ?? []).slice(0, 5).map(
+            (job) => h(
+              "div",
+              { key: job.id, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 0", fontSize: 11.5 } },
+              h("span", { style: S.pill(job.state === "done" ? C.okc : job.state === "failed" ? C.bad : C.warn) }, job.state),
+              h("span", { style: S.mono }, `${job.id}`),
+              h("span", { style: S.dim }, `${job.phase ?? ""}${job.error ? ` \xB7 ${job.error}` : ""}`),
+              job.state === "failed" || job.state === "interrupted" ? h(
+                "button",
+                { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => void actions2.resumeDeployJob(job.id) },
+                "\u7EE7\u7EED"
+              ) : null
+            )
+          )
+        )
       ),
       section(
         t2("tabModels"),
