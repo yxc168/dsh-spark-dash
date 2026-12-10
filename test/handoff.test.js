@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildUpdateAiPrompt } from "../src/client/handoff.js";
+import { buildHealthCheckAiPrompt, buildUpdateAiPrompt } from "../src/client/handoff.js";
 
 /**
  * REQ-040: "update" of an already-deployed model is an AI-native flow too. The
@@ -28,4 +28,12 @@ test("an update prompt carries the recipe identity and the acceptance bar", () =
 test("a restart update says so", () => {
   const prompt = buildUpdateAiPrompt({ servedModelName: "X", dir: "/r" }, { restart: true });
   assert.match(prompt, /并重启/);
+});
+
+test("a health-check prompt is read-only and asks for a verdict", () => {
+  const prompt = buildHealthCheckAiPrompt();
+  assert.match(prompt, /只读/);
+  assert.match(prompt, /spark_status/);
+  assert.match(prompt, /总体结论/);
+  assert.match(prompt, /不要停|不要改/);
 });

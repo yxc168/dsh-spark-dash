@@ -80,6 +80,8 @@ export const initialState = {
   agents: { form: { baseURL: '', modelId: '', context: 262144, alias: '' }, result: null, busy: null, caps: null },
   /** Deploying a new recipe from a GitHub link. */
   deploy: { url: '', plan: null, planBusy: false, planKind: 'llm', job: null, jobBusy: false },
+  /** Silent AI task state (deploy/update/health/service, REQ-041). */
+  ai: { job: null },
   /** The 128K benchmark and its history. */
   bench: { run: null, history: [], busy: false, error: null },
   /** Gateway usage: engine totals and this account's own numbers. */

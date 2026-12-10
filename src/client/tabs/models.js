@@ -14,6 +14,7 @@ function ModelsBody({ ctx }) {
   const { t, actions } = ctx;
   const models = useSlice('models');
   const deploy = useSlice('deploy');
+  const ai = useSlice('ai');
   const status = useSlice('status').row;
   const section = sectionEl;
   const kv = kvRows;
@@ -26,11 +27,11 @@ function ModelsBody({ ctx }) {
 
   // Keep the silent AI deploy's state fresh until it settles.
   useEffect(() => {
-    const job = deploy.aiJob;
+    const job = ai.job;
     if (!job || job.state !== 'running') return undefined;
     const timer = window.setInterval(() => void actions.pollAiTask(job), 3000);
     return () => window.clearInterval(timer);
-  }, [deploy.aiJob]);
+  }, [ai.job]);
 
   const llm = models.rows.filter((model) => model.kind !== 'small');
   const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
@@ -77,11 +78,11 @@ function ModelsBody({ ctx }) {
           t('aiDeploy')
         )
       ),
-      deploy.aiJob
+      ai.job
         ? h(
             'div',
-            { style: { marginTop: 6, fontSize: 11.5, color: deploy.aiJob.state === 'failed' ? C.bad : C.dim } },
-            `后台部署：${deploy.aiJob.state}${deploy.aiJob.error ? ` · ${deploy.aiJob.error}` : ''} · 会话 ${deploy.aiJob.sessionId}`
+            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
+            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`
           )
         : null,
       deployAsk

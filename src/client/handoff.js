@@ -101,6 +101,22 @@ export function buildUpdateAiPrompt(model, { restart = false } = {}) {
   return lines.join('\n');
 }
 
+export function buildHealthCheckAiPrompt() {
+  const lines = [];
+  lines.push('请对 DGX Spark 做一次只读体检，不要停任何服务、不要改任何配置。');
+  lines.push('');
+  lines.push('检查项：');
+  lines.push('- 调 spark_status 看容器、端点、agent 配置；');
+  lines.push('- 通过 ssh 检查：docker ps 是否有异常/重启中的容器、ss -ltln 端口占用（8888 等）、MemAvailable、nvidia-smi 温度与显存、磁盘余量；');
+  lines.push('- 检查 spark-dash-gateway 本地与公网 healthz，以及 dsh / zcode / hermes / mimo 的 provider 是否都指向当前运行模型。');
+  lines.push('');
+  lines.push('输出三部分：');
+  lines.push('1) 总体结论（正常 / 有风险 / 异常）；');
+  lines.push('2) 异常清单（现象、证据、影响）；');
+  lines.push('3) 建议处置（按优先级，能自动修复的给出步骤，但不要执行）。');
+  return lines.join('\n');
+}
+
 export async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
   if (typeof uiWorkspace?.startSession === 'function') {
     uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' });

@@ -3,6 +3,7 @@
  * remove, and the same deploy form with `kind=small`.
  */
 import { h, useState } from '../core.js';
+import { buildUpdateAiPrompt } from '../handoff.js';
 import { C, Field, ModelRows, S, jobDot, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
@@ -125,7 +126,8 @@ function ServicesBody({ ctx }) {
             onSwitch: (model) => actions.switchModel(model),
             delAsk: models.delAsk,
             onDelete: (model) => actions.askDelete(model),
-            onUpdate: (model, restart) => actions.updateModel(model, restart),
+            onUpdate: (model, restart) =>
+              void actions.startAiTask(buildUpdateAiPrompt(model, { restart }), `更新 ${model.servedModelName ?? model.id}`, 'update'),
             updateBusy: models.updateJob?.state === 'running' ? models.updateJob.modelId : null,
             capsOf: () => null,
           })

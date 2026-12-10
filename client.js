@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.58.2" : "0.0.0-dev";
+  var BUNDLE = true ? "0.59.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -452,6 +452,9 @@
       history: "History",
       deployURL: "GitHub recipe link",
       aiDeploy: "Deploy with AI (background)",
+      aiHealth: "AI health check",
+      aiHealthHint: "Let DeepSeek inspect containers, ports, memory, GPU, gateway and agent configs. Read-only; nothing is changed.",
+      aiHealthRun: "Run health check",
       preflightOk: "Preflight passed",
       preflightBlocked: "Preflight blocked",
       deployCheck: "Check only",
@@ -929,6 +932,9 @@
       history: "\u5386\u53F2",
       deployURL: "GitHub \u914D\u65B9\u94FE\u63A5",
       aiDeploy: "\u4EA4\u7ED9 AI \u90E8\u7F72\uFF08\u540E\u53F0\u9759\u9ED8\uFF09",
+      aiHealth: "AI \u4F53\u68C0",
+      aiHealthHint: "\u8BA9 DeepSeek \u68C0\u67E5 Spark \u7684\u5BB9\u5668\u3001\u7AEF\u53E3\u3001\u5185\u5B58\u3001GPU\u3001\u7F51\u5173\u4E0E agent \u914D\u7F6E\uFF1B\u53EA\u8BFB\uFF0C\u4E0D\u4FEE\u6539\u4EFB\u4F55\u4E1C\u897F\u3002",
+      aiHealthRun: "\u5F00\u59CB\u4F53\u68C0",
       preflightOk: "\u9884\u68C0\u901A\u8FC7",
       preflightBlocked: "\u9884\u68C0\u963B\u585E",
       deployCheck: "\u53EA\u68C0\u67E5",
@@ -1796,6 +1802,8 @@
     agents: { form: { baseURL: "", modelId: "", context: 262144, alias: "" }, result: null, busy: null, caps: null },
     /** Deploying a new recipe from a GitHub link. */
     deploy: { url: "", plan: null, planBusy: false, planKind: "llm", job: null, jobBusy: false },
+    /** Silent AI task state (deploy/update/health/service, REQ-041). */
+    ai: { job: null },
     /** The 128K benchmark and its history. */
     bench: { run: null, history: [], busy: false, error: null },
     /** Gateway usage: engine totals and this account's own numbers. */
@@ -1905,15 +1913,13 @@
   var aiTaskActions = {
     /** REQ-038: silent background AI deploy; the Host creates a hidden Session. */
     async startAiTask(prompt, title, task = "deploy") {
-      store.set("deploy", { aiBusy: true, aiJob: null, note: null });
+      store.set("ai", { job: null });
       try {
         const res = await post("/spark-dash/api/ai/task", { prompt, title, task });
-        if (res?.job) store.set("deploy", { aiJob: res.job });
-        else store.set("deploy", { note: res?.error ?? "\u540E\u53F0\u90E8\u7F72\u542F\u52A8\u5931\u8D25" });
+        if (res?.job) store.set("ai", { job: res.job });
+        else store.set("deploy", { note: res?.error ?? "\u540E\u53F0\u4EFB\u52A1\u542F\u52A8\u5931\u8D25" });
       } catch (e) {
         store.set("deploy", { note: message(e) });
-      } finally {
-        store.set("deploy", { aiBusy: false });
       }
     },
     async pollAiTask(job) {
@@ -1921,7 +1927,7 @@
         const res = await api(`/spark-dash/api/ai/task/status?id=${encodeURIComponent(job.id)}`);
         if (res?.job) {
           if (res.job.state === "done" && job.state !== "done") void actions.loadModels();
-          store.set("deploy", { aiJob: res.job });
+          store.set("ai", { job: res.job });
         }
       } catch {
       }
@@ -3817,6 +3823,133 @@
     render: (ctx) => h(BenchBody, { ctx })
   };
 
+  // src/client/handoff.js
+  function buildTodoAiPrompt(todo) {
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5904\u7406\u56E2\u961F\u5F85\u529E #${todo.id}\uFF1A${todo.title}`);
+    if (todo.project_name) lines.push(`- \u6240\u5C5E\u9879\u76EE\uFF1A${todo.project_name}${todo.org_name ? `\uFF08${todo.org_name}\uFF09` : ""}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${todo.status} \xB7 \u4F18\u5148\u7EA7\uFF1A${todo.priority || "normal"} \xB7 \u8D1F\u8D23\u4EBA\uFF1A${todo.assignee}${todo.due_date ? ` \xB7 \u622A\u6B62\uFF1A${todo.due_date}` : ""}`);
+    if (todo.description) lines.push(`- \u8BE6\u7EC6\u8BF4\u660E\uFF1A
+${todo.description}`);
+    if (todo.reply_text) lines.push(`- \u5DF2\u6709\u56DE\u6267\uFF1A
+${todo.reply_text}`);
+    const comments = Array.isArray(todo.comments) ? todo.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8FDB\u5EA6\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(todo.attachments) ? todo.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u6B63\u6587\u6216\u8868\u683C\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="todo", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u5148\u68B3\u7406\u6267\u884C\u6B65\u9AA4\uFF1B\u5B8C\u6210\u540E\u53EF\u4F7F\u7528 `team_todo_update` \u63D0\u4EA4\u56DE\u6267\u6216\u8FFD\u52A0\u8BC4\u8BBA\u3002");
+    return lines.join("\n");
+  }
+  function buildProjectItemAiPrompt(item, project) {
+    const kindLabel = item.kind === "bug" ? "Bug \u53CD\u9988" : "\u9700\u6C42\u5EFA\u8BAE";
+    const projName = item.project_name || project?.name || `#${item.project_id}`;
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5206\u6790\u5E76\u5904\u7406\u9879\u76EE\u300C${projName}\u300D\u7684${kindLabel} #${item.id}\uFF1A${item.title}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${item.status} \xB7 \u63D0\u62A5\u4EBA\uFF1A${item.creator}${item.synced_ref ? ` \xB7 \u5173\u8054\u7F16\u53F7\uFF1A${item.synced_ref}` : ""}`);
+    if (item.content) lines.push(`- \u8BE6\u7EC6\u63CF\u8FF0\uFF1A
+${item.content}`);
+    if (item.resolution_note) lines.push(`- \u5904\u7406\u8BF4\u660E\uFF1A${item.resolution_note}`);
+    const comments = Array.isArray(item.comments) ? item.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(item.attachments) ? item.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u5185\u5BB9\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="project_item", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
+    return lines.join("\n");
+  }
+  function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
+    const lines = [];
+    lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
+    lines.push("");
+    lines.push("\u6309\u4EE5\u4E0B\u9884\u8BBE\u5B9A\u7A3F\u6267\u884C\uFF0C\u4E0D\u8981\u4E34\u573A\u6539\u53E3\u5F84\uFF1A");
+    lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
+    lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
+    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
+    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
+    lines.push("- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
+    lines.push("");
+    if (plan?.model) {
+      lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
+    }
+    if (preflight) {
+      const bits = [preflight.ok ? "\u53EF\u90E8\u7F72" : "\u4E0D\u53EF\u90E8\u7F72"];
+      if (preflight.blockers?.length) bits.push(`\u963B\u585E\uFF1A${preflight.blockers.join("\uFF1B")}`);
+      if (preflight.warnings?.length) bits.push(`\u6CE8\u610F\uFF1A${preflight.warnings.join("\uFF1B")}`);
+      lines.push(`preflight \u7ED3\u8BBA\uFF1A${bits.join(" \xB7 ")}`);
+    }
+    lines.push("");
+    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u6539\u52A8\u6E05\u5355\u3001\u90E8\u7F72\u9636\u6BB5\u4E0E\u7ED3\u679C\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
+    return lines.join("\n");
+  }
+  function buildUpdateAiPrompt(model, { restart = false } = {}) {
+    const name = model?.servedModelName || model?.containerName || model?.id || "\u672A\u77E5\u6A21\u578B";
+    const lines = [];
+    lines.push(`\u8BF7\u66F4\u65B0 Spark \u4E0A\u5DF2\u90E8\u7F72\u7684\u6A21\u578B\u300C${name}\u300D${restart ? "\u5E76\u91CD\u542F" : ""}\u3002`);
+    lines.push("");
+    lines.push(`- \u914D\u65B9\u76EE\u5F55\uFF1A${model?.dir ?? "\u672A\u77E5"}`);
+    lines.push(`- \u5BB9\u5668\uFF1A${model?.containerName ?? "\u672A\u77E5"} \xB7 \u7AEF\u53E3\uFF1A${model?.port ?? "\u672A\u77E5"} \xB7 \u5F53\u524D\u72B6\u6001\uFF1A${model?.running ? "\u8FD0\u884C\u4E2D" : "\u672A\u8FD0\u884C"}`);
+    lines.push(`- \u955C\u50CF\uFF1A${model?.image ?? "\u672A\u77E5"}`);
+    lines.push("");
+    lines.push("\u6309\u4EE5\u4E0B\u8981\u6C42\u6267\u884C\uFF1A");
+    lines.push("- \u5148\u5728\u914D\u65B9\u76EE\u5F55\u91CC\u66F4\u65B0\uFF08git pull \u6216\u6309\u914D\u65B9\u8BF4\u660E\u540C\u6B65\uFF09\uFF0C\u4FDD\u7559 .env / weights / \u4E13\u5C5E\u8986\u76D6\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
+    lines.push("- \u82E5\u914D\u65B9\u53D8\u66F4\u9700\u8981\u91CD\u542F\u5F15\u64CE\uFF0C\u5148\u505C\u65E7\u5BB9\u5668\u518D\u542F\u52A8\uFF1B\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5148\u505C\u65E7\u518D\u8D77\u65B0\uFF1B");
+    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u539F served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C\u54CD\u5E94 model \u5B57\u6BB5\uFF1B");
+    lines.push("- \u5B8C\u6210\u540E\u5237\u65B0\u6A21\u578B\u5217\u8868\uFF0C\u786E\u8BA4\u9762\u677F\u80FD\u626B\u5230\u8BE5\u6A21\u578B\uFF1B");
+    lines.push("- \u5931\u8D25\u56DE\u6EDA\u5230\u66F4\u65B0\u524D\u7684\u7248\u672C / \u914D\u7F6E\uFF0C\u4E0D\u8981\u7559\u4E0B\u534A\u622A\u72B6\u6001\u3002");
+    lines.push("");
+    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u66F4\u65B0\u5185\u5BB9\u3001\u6267\u884C\u9636\u6BB5\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
+    return lines.join("\n");
+  }
+  function buildHealthCheckAiPrompt() {
+    const lines = [];
+    lines.push("\u8BF7\u5BF9 DGX Spark \u505A\u4E00\u6B21\u53EA\u8BFB\u4F53\u68C0\uFF0C\u4E0D\u8981\u505C\u4EFB\u4F55\u670D\u52A1\u3001\u4E0D\u8981\u6539\u4EFB\u4F55\u914D\u7F6E\u3002");
+    lines.push("");
+    lines.push("\u68C0\u67E5\u9879\uFF1A");
+    lines.push("- \u8C03 spark_status \u770B\u5BB9\u5668\u3001\u7AEF\u70B9\u3001agent \u914D\u7F6E\uFF1B");
+    lines.push("- \u901A\u8FC7 ssh \u68C0\u67E5\uFF1Adocker ps \u662F\u5426\u6709\u5F02\u5E38/\u91CD\u542F\u4E2D\u7684\u5BB9\u5668\u3001ss -ltln \u7AEF\u53E3\u5360\u7528\uFF088888 \u7B49\uFF09\u3001MemAvailable\u3001nvidia-smi \u6E29\u5EA6\u4E0E\u663E\u5B58\u3001\u78C1\u76D8\u4F59\u91CF\uFF1B");
+    lines.push("- \u68C0\u67E5 spark-dash-gateway \u672C\u5730\u4E0E\u516C\u7F51 healthz\uFF0C\u4EE5\u53CA dsh / zcode / hermes / mimo \u7684 provider \u662F\u5426\u90FD\u6307\u5411\u5F53\u524D\u8FD0\u884C\u6A21\u578B\u3002");
+    lines.push("");
+    lines.push("\u8F93\u51FA\u4E09\u90E8\u5206\uFF1A");
+    lines.push("1) \u603B\u4F53\u7ED3\u8BBA\uFF08\u6B63\u5E38 / \u6709\u98CE\u9669 / \u5F02\u5E38\uFF09\uFF1B");
+    lines.push("2) \u5F02\u5E38\u6E05\u5355\uFF08\u73B0\u8C61\u3001\u8BC1\u636E\u3001\u5F71\u54CD\uFF09\uFF1B");
+    lines.push("3) \u5EFA\u8BAE\u5904\u7F6E\uFF08\u6309\u4F18\u5148\u7EA7\uFF0C\u80FD\u81EA\u52A8\u4FEE\u590D\u7684\u7ED9\u51FA\u6B65\u9AA4\uFF0C\u4F46\u4E0D\u8981\u6267\u884C\uFF09\u3002");
+    return lines.join("\n");
+  }
+  async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
+    if (typeof uiWorkspace?.startSession === "function") {
+      uiWorkspace.startSession(void 0, { prompt, whenDraftExists: "append" });
+      closePanel?.();
+      return { ok: true, mode: "session" };
+    }
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(prompt);
+        return { ok: true, mode: "clipboard" };
+      }
+    } catch {
+    }
+    return { ok: false, mode: "unsupported" };
+  }
+
   // src/client/tabs/overview.js
   var dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
   function usageSparkline(days, t2) {
@@ -3869,10 +4002,17 @@
     const status = useSlice("status").row;
     const dashboard = useSlice("dashboard");
     const usage = useSlice("usage").data;
+    const ai = useSlice("ai");
     const section = sectionEl;
     const kv = kvRows;
     const seeMetrics = permits(viewer, "menu.overview");
     const bench = h("div", { style: { marginTop: 10 } }, BENCH.render(ctx));
+    useEffect(() => {
+      const job = ai.job;
+      if (!job || job.state !== "running") return void 0;
+      const timer = window.setInterval(() => void ctx.actions.pollAiTask(job), 3e3);
+      return () => window.clearInterval(timer);
+    }, [ai.job]);
     if (viewer.member) {
       return h(
         "div",
@@ -3886,6 +4026,29 @@
     return h(
       "div",
       null,
+      section(
+        t2("aiHealth"),
+        h(
+          "div",
+          null,
+          h("div", { style: { ...S.dim, marginBottom: 8 } }, t2("aiHealthHint")),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: S.primary,
+              onClick: () => void ctx.actions.startAiTask(buildHealthCheckAiPrompt(), "Spark \u4F53\u68C0", "health")
+            },
+            t2("aiHealthRun")
+          ),
+          ai.job ? h(
+            "div",
+            { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
+            `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "health"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+          ) : null
+        )
+      ),
       section(
         t2("host"),
         h(
@@ -4083,118 +4246,6 @@
     );
   }
 
-  // src/client/handoff.js
-  function buildTodoAiPrompt(todo) {
-    const lines = [];
-    lines.push(`\u8BF7\u5E2E\u6211\u5904\u7406\u56E2\u961F\u5F85\u529E #${todo.id}\uFF1A${todo.title}`);
-    if (todo.project_name) lines.push(`- \u6240\u5C5E\u9879\u76EE\uFF1A${todo.project_name}${todo.org_name ? `\uFF08${todo.org_name}\uFF09` : ""}`);
-    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${todo.status} \xB7 \u4F18\u5148\u7EA7\uFF1A${todo.priority || "normal"} \xB7 \u8D1F\u8D23\u4EBA\uFF1A${todo.assignee}${todo.due_date ? ` \xB7 \u622A\u6B62\uFF1A${todo.due_date}` : ""}`);
-    if (todo.description) lines.push(`- \u8BE6\u7EC6\u8BF4\u660E\uFF1A
-${todo.description}`);
-    if (todo.reply_text) lines.push(`- \u5DF2\u6709\u56DE\u6267\uFF1A
-${todo.reply_text}`);
-    const comments = Array.isArray(todo.comments) ? todo.comments : [];
-    if (comments.length > 0) {
-      lines.push("- \u6700\u8FD1\u8FDB\u5EA6\u8BC4\u8BBA\uFF1A");
-      for (const c of comments.slice(-5)) {
-        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
-      }
-    }
-    const atts = Array.isArray(todo.attachments) ? todo.attachments : [];
-    if (atts.length > 0) {
-      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u6B63\u6587\u6216\u8868\u683C\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="todo", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
-      for (const a of atts) {
-        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
-      }
-    }
-    lines.push("\n\u8BF7\u5148\u68B3\u7406\u6267\u884C\u6B65\u9AA4\uFF1B\u5B8C\u6210\u540E\u53EF\u4F7F\u7528 `team_todo_update` \u63D0\u4EA4\u56DE\u6267\u6216\u8FFD\u52A0\u8BC4\u8BBA\u3002");
-    return lines.join("\n");
-  }
-  function buildProjectItemAiPrompt(item, project) {
-    const kindLabel = item.kind === "bug" ? "Bug \u53CD\u9988" : "\u9700\u6C42\u5EFA\u8BAE";
-    const projName = item.project_name || project?.name || `#${item.project_id}`;
-    const lines = [];
-    lines.push(`\u8BF7\u5E2E\u6211\u5206\u6790\u5E76\u5904\u7406\u9879\u76EE\u300C${projName}\u300D\u7684${kindLabel} #${item.id}\uFF1A${item.title}`);
-    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${item.status} \xB7 \u63D0\u62A5\u4EBA\uFF1A${item.creator}${item.synced_ref ? ` \xB7 \u5173\u8054\u7F16\u53F7\uFF1A${item.synced_ref}` : ""}`);
-    if (item.content) lines.push(`- \u8BE6\u7EC6\u63CF\u8FF0\uFF1A
-${item.content}`);
-    if (item.resolution_note) lines.push(`- \u5904\u7406\u8BF4\u660E\uFF1A${item.resolution_note}`);
-    const comments = Array.isArray(item.comments) ? item.comments : [];
-    if (comments.length > 0) {
-      lines.push("- \u6700\u8FD1\u8BC4\u8BBA\uFF1A");
-      for (const c of comments.slice(-5)) {
-        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
-      }
-    }
-    const atts = Array.isArray(item.attachments) ? item.attachments : [];
-    if (atts.length > 0) {
-      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u5185\u5BB9\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="project_item", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
-      for (const a of atts) {
-        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
-      }
-    }
-    lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
-    return lines.join("\n");
-  }
-  function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
-    const lines = [];
-    lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
-    lines.push("");
-    lines.push("\u6309\u4EE5\u4E0B\u9884\u8BBE\u5B9A\u7A3F\u6267\u884C\uFF0C\u4E0D\u8981\u4E34\u573A\u6539\u53E3\u5F84\uFF1A");
-    lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
-    lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
-    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
-    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
-    lines.push("- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
-    lines.push("");
-    if (plan?.model) {
-      lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
-    }
-    if (preflight) {
-      const bits = [preflight.ok ? "\u53EF\u90E8\u7F72" : "\u4E0D\u53EF\u90E8\u7F72"];
-      if (preflight.blockers?.length) bits.push(`\u963B\u585E\uFF1A${preflight.blockers.join("\uFF1B")}`);
-      if (preflight.warnings?.length) bits.push(`\u6CE8\u610F\uFF1A${preflight.warnings.join("\uFF1B")}`);
-      lines.push(`preflight \u7ED3\u8BBA\uFF1A${bits.join(" \xB7 ")}`);
-    }
-    lines.push("");
-    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u6539\u52A8\u6E05\u5355\u3001\u90E8\u7F72\u9636\u6BB5\u4E0E\u7ED3\u679C\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
-    return lines.join("\n");
-  }
-  function buildUpdateAiPrompt(model, { restart = false } = {}) {
-    const name = model?.servedModelName || model?.containerName || model?.id || "\u672A\u77E5\u6A21\u578B";
-    const lines = [];
-    lines.push(`\u8BF7\u66F4\u65B0 Spark \u4E0A\u5DF2\u90E8\u7F72\u7684\u6A21\u578B\u300C${name}\u300D${restart ? "\u5E76\u91CD\u542F" : ""}\u3002`);
-    lines.push("");
-    lines.push(`- \u914D\u65B9\u76EE\u5F55\uFF1A${model?.dir ?? "\u672A\u77E5"}`);
-    lines.push(`- \u5BB9\u5668\uFF1A${model?.containerName ?? "\u672A\u77E5"} \xB7 \u7AEF\u53E3\uFF1A${model?.port ?? "\u672A\u77E5"} \xB7 \u5F53\u524D\u72B6\u6001\uFF1A${model?.running ? "\u8FD0\u884C\u4E2D" : "\u672A\u8FD0\u884C"}`);
-    lines.push(`- \u955C\u50CF\uFF1A${model?.image ?? "\u672A\u77E5"}`);
-    lines.push("");
-    lines.push("\u6309\u4EE5\u4E0B\u8981\u6C42\u6267\u884C\uFF1A");
-    lines.push("- \u5148\u5728\u914D\u65B9\u76EE\u5F55\u91CC\u66F4\u65B0\uFF08git pull \u6216\u6309\u914D\u65B9\u8BF4\u660E\u540C\u6B65\uFF09\uFF0C\u4FDD\u7559 .env / weights / \u4E13\u5C5E\u8986\u76D6\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
-    lines.push("- \u82E5\u914D\u65B9\u53D8\u66F4\u9700\u8981\u91CD\u542F\u5F15\u64CE\uFF0C\u5148\u505C\u65E7\u5BB9\u5668\u518D\u542F\u52A8\uFF1B\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5148\u505C\u65E7\u518D\u8D77\u65B0\uFF1B");
-    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u539F served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C\u54CD\u5E94 model \u5B57\u6BB5\uFF1B");
-    lines.push("- \u5B8C\u6210\u540E\u5237\u65B0\u6A21\u578B\u5217\u8868\uFF0C\u786E\u8BA4\u9762\u677F\u80FD\u626B\u5230\u8BE5\u6A21\u578B\uFF1B");
-    lines.push("- \u5931\u8D25\u56DE\u6EDA\u5230\u66F4\u65B0\u524D\u7684\u7248\u672C / \u914D\u7F6E\uFF0C\u4E0D\u8981\u7559\u4E0B\u534A\u622A\u72B6\u6001\u3002");
-    lines.push("");
-    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u66F4\u65B0\u5185\u5BB9\u3001\u6267\u884C\u9636\u6BB5\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
-    return lines.join("\n");
-  }
-  async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
-    if (typeof uiWorkspace?.startSession === "function") {
-      uiWorkspace.startSession(void 0, { prompt, whenDraftExists: "append" });
-      closePanel?.();
-      return { ok: true, mode: "session" };
-    }
-    try {
-      if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
-        await navigator.clipboard.writeText(prompt);
-        return { ok: true, mode: "clipboard" };
-      }
-    } catch {
-    }
-    return { ok: false, mode: "unsupported" };
-  }
-
   // src/client/tabs/services.js
   function ServicesBody({ ctx }) {
     const { t: t2, actions: actions2 } = ctx;
@@ -4303,7 +4354,7 @@ ${item.content}`);
           onSwitch: (model) => actions2.switchModel(model),
           delAsk: models.delAsk,
           onDelete: (model) => actions2.askDelete(model),
-          onUpdate: (model, restart) => actions2.updateModel(model, restart),
+          onUpdate: (model, restart) => void actions2.startAiTask(buildUpdateAiPrompt(model, { restart }), `\u66F4\u65B0 ${model.servedModelName ?? model.id}`, "update"),
           updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
           capsOf: () => null
         })
@@ -4380,6 +4431,7 @@ ${item.content}`);
     const { t: t2, actions: actions2 } = ctx;
     const models = useSlice("models");
     const deploy = useSlice("deploy");
+    const ai = useSlice("ai");
     const status = useSlice("status").row;
     const section = sectionEl;
     const kv = kvRows;
@@ -4389,11 +4441,11 @@ ${item.content}`);
     const [delName, setDelName] = useState("");
     const [switchName, setSwitchName] = useState("");
     useEffect(() => {
-      const job = deploy.aiJob;
+      const job = ai.job;
       if (!job || job.state !== "running") return void 0;
       const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
       return () => window.clearInterval(timer);
-    }, [deploy.aiJob]);
+    }, [ai.job]);
     const llm = models.rows.filter((model) => model.kind !== "small");
     const switchTarget = models.switchAsk ? llm.find((model) => model.id === models.switchAsk) ?? null : null;
     const deployRepo = repoNameFromUrl(deploy.url);
@@ -4437,10 +4489,10 @@ ${item.content}`);
             t2("aiDeploy")
           )
         ),
-        deploy.aiJob ? h(
+        ai.job ? h(
           "div",
-          { style: { marginTop: 6, fontSize: 11.5, color: deploy.aiJob.state === "failed" ? C.bad : C.dim } },
-          `\u540E\u53F0\u90E8\u7F72\uFF1A${deploy.aiJob.state}${deploy.aiJob.error ? ` \xB7 ${deploy.aiJob.error}` : ""} \xB7 \u4F1A\u8BDD ${deploy.aiJob.sessionId}`
+          { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
         ) : null,
         deployAsk ? (() => {
           const pre = deploy.plan?.preflight ?? null;

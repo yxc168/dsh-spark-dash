@@ -7,11 +7,12 @@
  * and the company sites (REQ-004: three pages became two). The machine details
  * are the owner's business, and a member's token could not read them anyway.
  */
-import { bigNumber, h, useState } from '../core.js';
+import { bigNumber, h, useEffect, useState } from '../core.js';
 import { C, Card, CardGrid, DashboardPanel, S, kvRows, sectionEl } from '../ui.js';
 import { permits } from '../permissions.js';
 import { useSlice } from '../state.js';
 import { BENCH } from './bench.js';
+import { buildHealthCheckAiPrompt } from '../handoff.js';
 
 const dayTotal = (row) => Number(row?.prompt ?? 0) + Number(row?.completion ?? 0);
 
@@ -80,6 +81,7 @@ function OverviewBody({ ctx }) {
   const status = useSlice('status').row;
   const dashboard = useSlice('dashboard');
   const usage = useSlice('usage').data;
+  const ai = useSlice('ai');
   const section = sectionEl;
   const kv = kvRows;
 
@@ -87,6 +89,14 @@ function OverviewBody({ ctx }) {
   // here as a section, so one menu carries the whole machine picture.
   const seeMetrics = permits(viewer, 'menu.overview');
   const bench = h('div', { style: { marginTop: 10 } }, BENCH.render(ctx));
+
+  // Silent AI health check (REQ-041): read-only, runs on DeepSeek.
+  useEffect(() => {
+    const job = ai.job;
+    if (!job || job.state !== 'running') return undefined;
+    const timer = window.setInterval(() => void ctx.actions.pollAiTask(job), 3000);
+    return () => window.clearInterval(timer);
+  }, [ai.job]);
 
   if (viewer.member) {
     return h(
@@ -103,6 +113,31 @@ function OverviewBody({ ctx }) {
   return h(
     'div',
     null,
+    section(
+      t('aiHealth'),
+      h(
+        'div',
+        null,
+        h('div', { style: { ...S.dim, marginBottom: 8 } }, t('aiHealthHint')),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'sd-btn sd-btn-primary',
+            style: S.primary,
+            onClick: () => void ctx.actions.startAiTask(buildHealthCheckAiPrompt(), 'Spark 体检', 'health'),
+          },
+          t('aiHealthRun')
+        ),
+        ai.job
+          ? h(
+              'div',
+              { style: { marginTop: 6, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
+              `后台任务：${ai.job.task ?? 'health'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`
+            )
+          : null
+      )
+    ),
     section(
       t('host'),
       h(
