@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.61.3" : "0.0.0-dev";
+  var BUNDLE = true ? "0.61.4" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -470,6 +470,7 @@
       deployHint: "\u201CCheck only\u201D clones and syncs the recipe, then stops \u2014 it never touches the engine that is already running. A real deploy starts this recipe on the Spark and waits for it to answer.",
       deployRunning: "Deploying\u2026",
       deployJobs: "Deploy jobs",
+      deployInProgress: "Deploying",
       noJob: "No deploy started from here.",
       model: "Model",
       image: "Image",
@@ -956,6 +957,7 @@
       deployHint: "\u300C\u53EA\u68C0\u67E5\u300D\u53EA\u505A\u514B\u9686+\u540C\u6B65\uFF0C\u7EDD\u4E0D\u78B0\u6B63\u5728\u8DD1\u7684\u5F15\u64CE\uFF1B\u300C\u90E8\u7F72\u300D\u624D\u4F1A\u5728 spark \u4E0A\u771F\u6B63\u542F\u52A8\u5E76\u7B49\u5F85\u5B83\u5E94\u7B54\u3002",
       deployRunning: "\u90E8\u7F72\u4E2D\u2026",
       deployJobs: "\u90E8\u7F72\u4F5C\u4E1A",
+      deployInProgress: "\u90E8\u7F72\u4E2D",
       noJob: "\u8FD8\u6CA1\u6709\u4ECE\u8FD9\u91CC\u53D1\u8D77\u8FC7\u90E8\u7F72\u3002",
       model: "\u6A21\u578B",
       image: "\u955C\u50CF",
@@ -1554,8 +1556,10 @@
         "tbody",
         null,
         models.map((model) => {
-          const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
-          const label = model.running ? t2("modelRunning") : model.ready ? t2("modelReady") : t2("modelBlocked");
+          const deployJob = model.deployJob ?? null;
+          const jobRunning = deployJob?.state === "running";
+          const tone = jobRunning ? C.warn : model.running ? C.okc : model.ready ? C.dim : C.bad;
+          const label = jobRunning ? t2("deployInProgress") : model.running ? t2("modelRunning") : model.ready ? t2("modelReady") : t2("modelBlocked");
           const caps = capsOf ? capsOf(model) : null;
           return h(
             "tr",
@@ -1592,7 +1596,7 @@
                 {
                   type: "button",
                   style: { ...S.btn, marginRight: 6 },
-                  disabled: busy,
+                  disabled: busy || jobRunning,
                   onClick: () => void onUpdate(model, false)
                 },
                 updateBusy === model.id ? t2("updateRunning") : t2("update")
@@ -1602,7 +1606,7 @@
                 {
                   type: "button",
                   style: S.btn,
-                  disabled: busy,
+                  disabled: busy || jobRunning,
                   onClick: () => void onDelete(model)
                 },
                 delAsk === model.id ? t2("removeAsk") : t2("remove")
@@ -1997,8 +2001,22 @@
     async cancelDeployJob(id) {
       try {
         const res = await post("/spark-dash/api/deploy/job", { action: "cancel", id });
-        if (res?.job) store.set("deploy", { job: res.job });
+        if (res?.job) {
+          store.set("deploy", { job: res.job });
+          void actions.loadDeployJobs();
+        }
       } catch {
+      }
+    },
+    async cleanDeployJob(id) {
+      try {
+        const res = await post("/spark-dash/api/deploy/job", { action: "clean", id });
+        if (res?.job) {
+          store.set("deploy", { job: res.job });
+          void actions.loadDeployJobs();
+        }
+      } catch (e) {
+        store.set("deploy", { note: { tone: "bad", text: message(e) } });
       }
     }
   };
@@ -4777,10 +4795,20 @@ ${item.content}`);
               h("span", { style: S.pill(job.state === "done" ? C.okc : job.state === "failed" ? C.bad : C.warn) }, job.state),
               h("span", { style: S.mono }, `${job.id}`),
               h("span", { style: S.dim }, `${job.phase ?? ""}${job.error ? ` \xB7 ${job.error}` : ""}`),
+              job.state === "running" ? h(
+                "button",
+                { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => void actions2.cancelDeployJob(job.id) },
+                "\u5F3A\u5236\u505C\u6B62"
+              ) : null,
               job.state === "failed" || job.state === "interrupted" ? h(
                 "button",
                 { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => void actions2.resumeDeployJob(job.id) },
                 "\u7EE7\u7EED"
+              ) : null,
+              job.state === "failed" || job.state === "interrupted" || job.state === "cancelled" ? h(
+                "button",
+                { type: "button", className: "sd-btn", style: { ...S.btn, padding: "2px 8px", fontSize: 11 }, onClick: () => void actions2.cleanDeployJob(job.id) },
+                "\u6E05\u7406\u6B8B\u7559"
               ) : null
             )
           )
@@ -4818,7 +4846,10 @@ ${item.content}`);
             h("button", { type: "button", className: "sd-btn", style: S.btn, onClick: () => void actions2.loadModels(), disabled: models.busy }, t2("refresh"))
           )
         ) : h(ModelRows, {
-          models: llm,
+          models: llm.map((model) => {
+            const slug = String(model.dir ?? "").split("/").filter(Boolean).slice(-2)[0] ?? "";
+            return { ...model, deployJob: (deploy.jobs ?? []).find((job) => job.slug === slug) ?? null };
+          }),
           t: t2,
           switchAsk: models.switchAsk,
           setSwitchAsk: (id) => ctx.store.set("models", { switchAsk: id }),

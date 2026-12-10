@@ -574,8 +574,10 @@ export function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, 
       'tbody',
       null,
       models.map((model) => {
-        const tone = model.running ? C.okc : model.ready ? C.dim : C.bad;
-        const label = model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
+        const deployJob = model.deployJob ?? null;
+        const jobRunning = deployJob?.state === 'running';
+        const tone = jobRunning ? C.warn : model.running ? C.okc : model.ready ? C.dim : C.bad;
+        const label = jobRunning ? t('deployInProgress') : model.running ? t('modelRunning') : model.ready ? t('modelReady') : t('modelBlocked');
         const caps = capsOf ? capsOf(model) : null;
         return h(
           'tr',
@@ -614,7 +616,7 @@ export function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, 
               {
                 type: 'button',
                 style: { ...S.btn, marginRight: 6 },
-                disabled: busy,
+                disabled: busy || jobRunning,
                 onClick: () => void onUpdate(model, false),
               },
               updateBusy === model.id ? t('updateRunning') : t('update')
@@ -624,7 +626,7 @@ export function ModelRows({ models, t, switchAsk, setSwitchAsk, busy, onSwitch, 
               {
                 type: 'button',
                 style: S.btn,
-                disabled: busy,
+                disabled: busy || jobRunning,
                 onClick: () => void onDelete(model),
               },
               delAsk === model.id ? t('removeAsk') : t('remove')

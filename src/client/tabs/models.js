@@ -224,11 +224,25 @@ function ModelsBody({ ctx }) {
                 h('span', { style: S.pill(job.state === 'done' ? C.okc : job.state === 'failed' ? C.bad : C.warn) }, job.state),
                 h('span', { style: S.mono }, `${job.id}`),
                 h('span', { style: S.dim }, `${job.phase ?? ''}${job.error ? ` · ${job.error}` : ''}`),
+                job.state === 'running'
+                  ? h(
+                      'button',
+                      { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => void actions.cancelDeployJob(job.id) },
+                      '强制停止'
+                    )
+                  : null,
                 job.state === 'failed' || job.state === 'interrupted'
                   ? h(
                       'button',
                       { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => void actions.resumeDeployJob(job.id) },
                       '继续'
+                    )
+                  : null,
+                job.state === 'failed' || job.state === 'interrupted' || job.state === 'cancelled'
+                  ? h(
+                      'button',
+                      { type: 'button', className: 'sd-btn', style: { ...S.btn, padding: '2px 8px', fontSize: 11 }, onClick: () => void actions.cleanDeployJob(job.id) },
+                      '清理残留'
                     )
                   : null
               )
@@ -273,7 +287,10 @@ function ModelsBody({ ctx }) {
               )
             )
           : h(ModelRows, {
-              models: llm,
+              models: llm.map((model) => {
+                const slug = String(model.dir ?? '').split('/').filter(Boolean).slice(-2)[0] ?? '';
+                return { ...model, deployJob: (deploy.jobs ?? []).find((job) => job.slug === slug) ?? null };
+              }),
               t,
               switchAsk: models.switchAsk,
               setSwitchAsk: (id) => ctx.store.set('models', { switchAsk: id }),

@@ -54,9 +54,24 @@ export const deployJobsActions = {
   async cancelDeployJob(id) {
     try {
       const res = await post('/spark-dash/api/deploy/job', { action: 'cancel', id });
-      if (res?.job) store.set('deploy', { job: res.job });
+      if (res?.job) {
+        store.set('deploy', { job: res.job });
+        void actions.loadDeployJobs();
+      }
     } catch {
       /* ignore */
+    }
+  },
+
+  async cleanDeployJob(id) {
+    try {
+      const res = await post('/spark-dash/api/deploy/job', { action: 'clean', id });
+      if (res?.job) {
+        store.set('deploy', { job: res.job });
+        void actions.loadDeployJobs();
+      }
+    } catch (e) {
+      store.set('deploy', { note: { tone: 'bad', text: message(e) } });
     }
   },
 };
