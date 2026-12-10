@@ -321,7 +321,11 @@ export const sparkActions = {
   async pollDeployJob(job) {
     try {
       const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
-      store.set('deploy', { job: res.job });
+      const next = res.job;
+      // A finished deploy just wrote a new recipe under ~/spark-deploy; refresh
+      // the catalog so the panel can see and start it without a reload.
+      if (next?.state === 'done' && job.state !== 'done') void actions.loadModels();
+      store.set('deploy', { job: next });
     } catch {
       /* keep the last known stage list */
     }

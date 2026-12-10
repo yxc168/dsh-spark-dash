@@ -143,6 +143,23 @@ function ModelsBody({ ctx }) {
               h('span', { style: jobDot(deploy.job.state) }),
               h('span', { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` · ${deploy.job.error}` : ''}`)
             ),
+            deploy.job.state === 'done' && deploy.job.result?.endpoint
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'sd-btn sd-btn-primary',
+                    style: { ...S.primary, marginBottom: 6 },
+                    onClick: () =>
+                      void actions.writeAgents('write', {
+                        baseURL: deploy.job.result.endpoint.baseURL,
+                        modelId: deploy.job.result.endpoint.model,
+                        context: deploy.job.result.plan?.contextLength,
+                      }),
+                  },
+                  t('writeToAgent')
+                )
+              : null,
             stages(deploy.job.stages)
           )
         : null

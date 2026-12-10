@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.57.0" : "0.0.0-dev";
+  var BUNDLE = true ? "0.58.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -1919,7 +1919,10 @@
     async pollAiDeploy(job) {
       try {
         const res = await api(`/spark-dash/api/deploy/ai/status?id=${encodeURIComponent(job.id)}`);
-        if (res?.job) store.set("deploy", { aiJob: res.job });
+        if (res?.job) {
+          if (res.job.state === "done" && job.state !== "done") void actions.loadModels();
+          store.set("deploy", { aiJob: res.job });
+        }
       } catch {
       }
     }
@@ -2698,7 +2701,9 @@
     async pollDeployJob(job) {
       try {
         const res = await api(`/spark-dash/api/deploy/status?id=${encodeURIComponent(job.id)}`);
-        store.set("deploy", { job: res.job });
+        const next = res.job;
+        if (next?.state === "done" && job.state !== "done") void actions.loadModels();
+        store.set("deploy", { job: next });
       } catch {
       }
     },
@@ -4138,8 +4143,7 @@ ${item.content}`);
     lines.push("\u6309\u4EE5\u4E0B\u9884\u8BBE\u5B9A\u7A3F\u6267\u884C\uFF0C\u4E0D\u8981\u4E34\u573A\u6539\u53E3\u5F84\uFF1A");
     lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
     lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
-    lines.push("- \u4E0D\u538B\u7CBE\u5EA6\uFF1Aint4 / GGUF \u7B49\u6709\u635F\u91CF\u5316\u62D2\u7EDD\uFF0Cfp8 / int8 / bf16 \u5141\u8BB8\uFF1B");
-    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3 / \u7CBE\u5EA6\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
+    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
     lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
     lines.push("- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
     lines.push("");
@@ -4467,6 +4471,20 @@ ${item.content}`);
             h("span", { style: jobDot(deploy.job.state) }),
             h("span", { style: S.mono }, `${deploy.job.state}${deploy.job.error ? ` \xB7 ${deploy.job.error}` : ""}`)
           ),
+          deploy.job.state === "done" && deploy.job.result?.endpoint ? h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn sd-btn-primary",
+              style: { ...S.primary, marginBottom: 6 },
+              onClick: () => void actions2.writeAgents("write", {
+                baseURL: deploy.job.result.endpoint.baseURL,
+                modelId: deploy.job.result.endpoint.model,
+                context: deploy.job.result.plan?.contextLength
+              })
+            },
+            t2("writeToAgent")
+          ) : null,
           stages(deploy.job.stages)
         ) : null
       ),

@@ -7,7 +7,6 @@ import {
   DEFAULT_DEPLOY_PROFILE,
   deployProfilePath,
   loadDeployProfile,
-  precisionVerdict,
   preflightVerdict,
 } from "../lib/deployProfile.js";
 
@@ -16,30 +15,6 @@ import {
  * the panel's "check" button and the LLM deploy session, so a wrong answer here
  * either blocks a valid deploy or lets a lossy/memory-hungry one start.
  */
-
-test("a lossy quantization is refused, fp8/int8/bf16 pass", () => {
-  for (const plan of [
-    { kvDtype: "int4" },
-    { quantization: "awq" },
-    { modelPrecision: "gguf" },
-    { kv: "q8 dense, q4_k head, fp8" },
-  ]) {
-    const verdict = precisionVerdict(plan);
-    assert.equal(verdict.ok, false, JSON.stringify(plan));
-    assert.equal(verdict.lossy, true);
-  }
-  for (const plan of [
-    { kvDtype: "fp8" },
-    { kvDtype: "int8" },
-    { modelPrecision: "bf16" },
-    { kv: "q8 dense, q8 head, fp8" },
-    {},
-  ]) {
-    const verdict = precisionVerdict(plan);
-    assert.equal(verdict.ok, true, JSON.stringify(plan));
-    assert.equal(verdict.lossy, false);
-  }
-});
 
 test("memory below the recipe's floor blocks the deploy before start.sh runs", () => {
   const facts = {
@@ -90,7 +65,6 @@ test("the profile file overrides defaults and a broken file falls back", () => {
     fs.writeFileSync(file, JSON.stringify({ memory: { minAvailableGiB: 64 }, serving: { port: 9999 } }), "utf8");
     const loaded = loadDeployProfile(home);
     assert.equal(loaded.memory.minAvailableGiB, 64, "user override wins");
-    assert.deepEqual(loaded.precision.reject, DEFAULT_DEPLOY_PROFILE.precision.reject, "untouched sections keep defaults");
     assert.equal(loaded.serving.port, 9999);
 
     fs.writeFileSync(file, "{ not json", "utf8");
