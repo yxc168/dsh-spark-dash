@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.60.2" : "0.0.0-dev";
+  var BUNDLE = true ? "0.60.3" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -2699,15 +2699,18 @@
       }
     },
     async checkPlan(kind = "llm") {
+      const url = store.get("deploy").url;
       store.set("deploy", { planKind: kind, planBusy: true, plan: null });
       store.set("status", { error: null });
       try {
-        const res = await post("/spark-dash/api/deploy/plan", { host: resolvedHost(), url: store.get("deploy").url, kind });
-        store.set("deploy", { plan: res, planBusy: false });
+        const res = await post("/spark-dash/api/deploy/plan", { host: resolvedHost(), url, kind });
+        store.set("deploy", { plan: { ...res, url }, planBusy: false });
         if (!res.ok && res.error) store.set("status", { error: res.error });
+        return res;
       } catch (e) {
         store.set("deploy", { planBusy: false });
         store.set("status", { error: message(e) });
+        return null;
       }
     },
     async startDeploy(kind = "llm", confirm = {}) {
@@ -4352,8 +4355,9 @@ ${item.content}`);
           ),
           h(
             "button",
-            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => {
+            { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: async () => {
               setStopFirstAsk(true);
+              if (!deploy.plan?.ok || deploy.plan?.url !== deploy.url) await actions2.checkPlan("small");
               setDeployAsk(true);
             }, disabled: deploy.jobBusy || !deploy.url.trim() },
             deploy.jobBusy ? t2("deployRunning") : t2("deploy")
@@ -4593,8 +4597,9 @@ ${item.content}`);
               className: "sd-btn",
               style: S.btn,
               disabled: !deploy.url.trim(),
-              onClick: () => {
+              onClick: async () => {
                 setStopFirstAsk(true);
+                if (!deploy.plan?.ok || deploy.plan?.url !== deploy.url) await actions2.checkPlan("llm");
                 setDeployAsk(true);
               }
             },

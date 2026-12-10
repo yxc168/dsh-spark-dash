@@ -292,15 +292,20 @@ export const sparkActions = {
   },
 
   async checkPlan(kind = 'llm') {
+    const url = store.get('deploy').url;
     store.set('deploy', { planKind: kind, planBusy: true, plan: null });
     store.set('status', { error: null });
     try {
-      const res = await post('/spark-dash/api/deploy/plan', { host: resolvedHost(), url: store.get('deploy').url, kind });
-      store.set('deploy', { plan: res, planBusy: false });
+      const res = await post('/spark-dash/api/deploy/plan', { host: resolvedHost(), url, kind });
+      // Remember which link this plan describes: the deploy dialog must not reuse
+      // a preflight from a different recipe.
+      store.set('deploy', { plan: { ...res, url }, planBusy: false });
       if (!res.ok && res.error) store.set('status', { error: res.error });
+      return res;
     } catch (e) {
       store.set('deploy', { planBusy: false });
       store.set('status', { error: message(e) });
+      return null;
     }
   },
 

@@ -51,8 +51,9 @@ function ServicesBody({ ctx }) {
         ),
         h(
           'button',
-          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => {
+          { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: async () => {
               setStopFirstAsk(true);
+              if (!deploy.plan?.ok || deploy.plan?.url !== deploy.url) await actions.checkPlan('small');
               setDeployAsk(true);
             }, disabled: deploy.jobBusy || !deploy.url.trim() },
           deploy.jobBusy ? t('deployRunning') : t('deploy')

@@ -66,8 +66,12 @@ function ModelsBody({ ctx }) {
             className: 'sd-btn',
             style: S.btn,
             disabled: !deploy.url.trim(),
-            onClick: () => {
+            onClick: async () => {
               setStopFirstAsk(true);
+              // Confirm only against a real preflight of THIS link: clone the
+              // recipe, read MIN_AVAIL_GIB, measure the Spark. A stale or missing
+              // plan is re-checked instead of showing a generic warning.
+              if (!deploy.plan?.ok || deploy.plan?.url !== deploy.url) await actions.checkPlan('llm');
               setDeployAsk(true);
             },
           },
