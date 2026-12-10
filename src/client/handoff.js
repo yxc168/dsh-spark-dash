@@ -81,6 +81,26 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
   return lines.join('\n');
 }
 
+export function buildUpdateAiPrompt(model, { restart = false } = {}) {
+  const name = model?.servedModelName || model?.containerName || model?.id || '未知模型';
+  const lines = [];
+  lines.push(`请更新 Spark 上已部署的模型「${name}」${restart ? '并重启' : ''}。`);
+  lines.push('');
+  lines.push(`- 配方目录：${model?.dir ?? '未知'}`);
+  lines.push(`- 容器：${model?.containerName ?? '未知'} · 端口：${model?.port ?? '未知'} · 当前状态：${model?.running ? '运行中' : '未运行'}`);
+  lines.push(`- 镜像：${model?.image ?? '未知'}`);
+  lines.push('');
+  lines.push('按以下要求执行：');
+  lines.push('- 先在配方目录里更新（git pull 或按配方说明同步），保留 .env / weights / 专属覆盖，不改配方文件；');
+  lines.push('- 若配方变更需要重启引擎，先停旧容器再启动；内存 / 端口不足时按预设先停旧再起新；');
+  lines.push('- 就绪必须满足：容器存在 + /v1/models 返回原 served name + smoke 用该 model 并校验响应 model 字段；');
+  lines.push('- 完成后刷新模型列表，确认面板能扫到该模型；');
+  lines.push('- 失败回滚到更新前的版本 / 配置，不要留下半截状态。');
+  lines.push('');
+  lines.push('完成后输出：更新内容、执行阶段、验收证据（容器 / model id / smoke）、回滚方式。');
+  return lines.join('\n');
+}
+
 export async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
   if (typeof uiWorkspace?.startSession === 'function') {
     uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' });

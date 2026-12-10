@@ -7,7 +7,7 @@ import { h, useEffect, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
-import { buildDeployAiPrompt } from '../handoff.js';
+import { buildDeployAiPrompt, buildUpdateAiPrompt } from '../handoff.js';
 import { SERVICES } from './services.js';
 
 function ModelsBody({ ctx }) {
@@ -210,7 +210,11 @@ function ModelsBody({ ctx }) {
               onSwitch: (model) => actions.switchModel(model),
               delAsk: models.delAsk,
               onDelete: (model) => actions.askDelete(model),
-              onUpdate: (model, restart) => actions.updateModel(model, restart),
+              onUpdate: (model, restart) =>
+                void actions.startAiDeploy(
+                  buildUpdateAiPrompt(model, { restart }),
+                  `更新 ${model.servedModelName ?? model.id}`
+                ),
               updateBusy: models.updateJob?.state === 'running' ? models.updateJob.modelId : null,
               capsOf: (model) =>
                 status?.capabilities && status?.endpoint?.model === model.servedModelName ? status.capabilities.modalities : null,
