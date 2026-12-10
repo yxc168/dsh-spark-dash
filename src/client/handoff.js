@@ -56,6 +56,32 @@ export function buildProjectItemAiPrompt(item, project) {
   return lines.join('\n');
 }
 
+export function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
+  const lines = [];
+  lines.push(`请把 Spark 配方部署上线：${url}`);
+  lines.push('');
+  lines.push('按以下预设定稿执行，不要临场改口径：');
+  lines.push('- 归口目录 ~/spark-deploy/<repo>；专属覆盖写 recipe/专属配置-NOT覆盖.txt，不改配方文件；');
+  lines.push('- 镜像/权重只走国内源（hf-mirror、daocloud / ModelScope）；');
+  lines.push('- 不压精度：int4 / GGUF 等有损量化拒绝，fp8 / int8 / bf16 允许；');
+  lines.push('- 单机 TP=1；部署前先跑 preflight（内存 / 端口 / 精度），有 blocker 就停并说明原因；');
+  lines.push('- 就绪必须同时满足：容器存在 + /v1/models 返回配方 served name + smoke 用该 model 并校验 model 字段；');
+  lines.push('- 成功后把 dsh / zcode / hermes / mimo 的 provider 指向新 endpoint（旧配置留备份）；失败回滚，不要假成功。');
+  lines.push('');
+  if (plan?.model) {
+    lines.push(`配方摘要：model=${plan.model} · served=${plan.servedModelName ?? '?'} · port=${plan.port ?? '?'} · image=${plan.image ?? '?'} · 最低内存=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : '见配方'} · 量化=${plan.kvDtype || plan.kv || plan.quantization || '未声明'}`);
+  }
+  if (preflight) {
+    const bits = [preflight.ok ? '可部署' : '不可部署'];
+    if (preflight.blockers?.length) bits.push(`阻塞：${preflight.blockers.join('；')}`);
+    if (preflight.warnings?.length) bits.push(`注意：${preflight.warnings.join('；')}`);
+    lines.push(`preflight 结论：${bits.join(' · ')}`);
+  }
+  lines.push('');
+  lines.push('完成后输出：改动清单、部署阶段与结果、验收证据（容器 / model id / smoke）、回滚方式。');
+  return lines.join('\n');
+}
+
 export async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
   if (typeof uiWorkspace?.startSession === 'function') {
     uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' });

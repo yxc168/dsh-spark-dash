@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.54.7" : "0.0.0-dev";
+  var BUNDLE = true ? "0.55.0" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -451,6 +451,9 @@
       requested: "requested",
       history: "History",
       deployURL: "GitHub recipe link",
+      aiDeploy: "Deploy with AI",
+      preflightOk: "Preflight passed",
+      preflightBlocked: "Preflight blocked",
       deployCheck: "Check only",
       deployStart: "Deploy",
       deployChecking: "Cloning and reading the recipe\u2026",
@@ -925,6 +928,9 @@
       requested: "\u76EE\u6807",
       history: "\u5386\u53F2",
       deployURL: "GitHub \u914D\u65B9\u94FE\u63A5",
+      aiDeploy: "\u4EA4\u7ED9 AI \u90E8\u7F72",
+      preflightOk: "\u9884\u68C0\u901A\u8FC7",
+      preflightBlocked: "\u9884\u68C0\u963B\u585E",
       deployCheck: "\u53EA\u68C0\u67E5",
       deployStart: "\u90E8\u7F72",
       deployChecking: "\u6B63\u5728\u514B\u9686\u5E76\u8BFB\u53D6\u914D\u65B9\u2026",
@@ -4047,6 +4053,100 @@
     );
   }
 
+  // src/client/handoff.js
+  function buildTodoAiPrompt(todo) {
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5904\u7406\u56E2\u961F\u5F85\u529E #${todo.id}\uFF1A${todo.title}`);
+    if (todo.project_name) lines.push(`- \u6240\u5C5E\u9879\u76EE\uFF1A${todo.project_name}${todo.org_name ? `\uFF08${todo.org_name}\uFF09` : ""}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${todo.status} \xB7 \u4F18\u5148\u7EA7\uFF1A${todo.priority || "normal"} \xB7 \u8D1F\u8D23\u4EBA\uFF1A${todo.assignee}${todo.due_date ? ` \xB7 \u622A\u6B62\uFF1A${todo.due_date}` : ""}`);
+    if (todo.description) lines.push(`- \u8BE6\u7EC6\u8BF4\u660E\uFF1A
+${todo.description}`);
+    if (todo.reply_text) lines.push(`- \u5DF2\u6709\u56DE\u6267\uFF1A
+${todo.reply_text}`);
+    const comments = Array.isArray(todo.comments) ? todo.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8FDB\u5EA6\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(todo.attachments) ? todo.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u6B63\u6587\u6216\u8868\u683C\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="todo", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u5148\u68B3\u7406\u6267\u884C\u6B65\u9AA4\uFF1B\u5B8C\u6210\u540E\u53EF\u4F7F\u7528 `team_todo_update` \u63D0\u4EA4\u56DE\u6267\u6216\u8FFD\u52A0\u8BC4\u8BBA\u3002");
+    return lines.join("\n");
+  }
+  function buildProjectItemAiPrompt(item, project) {
+    const kindLabel = item.kind === "bug" ? "Bug \u53CD\u9988" : "\u9700\u6C42\u5EFA\u8BAE";
+    const projName = item.project_name || project?.name || `#${item.project_id}`;
+    const lines = [];
+    lines.push(`\u8BF7\u5E2E\u6211\u5206\u6790\u5E76\u5904\u7406\u9879\u76EE\u300C${projName}\u300D\u7684${kindLabel} #${item.id}\uFF1A${item.title}`);
+    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${item.status} \xB7 \u63D0\u62A5\u4EBA\uFF1A${item.creator}${item.synced_ref ? ` \xB7 \u5173\u8054\u7F16\u53F7\uFF1A${item.synced_ref}` : ""}`);
+    if (item.content) lines.push(`- \u8BE6\u7EC6\u63CF\u8FF0\uFF1A
+${item.content}`);
+    if (item.resolution_note) lines.push(`- \u5904\u7406\u8BF4\u660E\uFF1A${item.resolution_note}`);
+    const comments = Array.isArray(item.comments) ? item.comments : [];
+    if (comments.length > 0) {
+      lines.push("- \u6700\u8FD1\u8BC4\u8BBA\uFF1A");
+      for (const c of comments.slice(-5)) {
+        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
+      }
+    }
+    const atts = Array.isArray(item.attachments) ? item.attachments : [];
+    if (atts.length > 0) {
+      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u5185\u5BB9\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="project_item", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
+      for (const a of atts) {
+        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
+      }
+    }
+    lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
+    return lines.join("\n");
+  }
+  function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
+    const lines = [];
+    lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
+    lines.push("");
+    lines.push("\u6309\u4EE5\u4E0B\u9884\u8BBE\u5B9A\u7A3F\u6267\u884C\uFF0C\u4E0D\u8981\u4E34\u573A\u6539\u53E3\u5F84\uFF1A");
+    lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
+    lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
+    lines.push("- \u4E0D\u538B\u7CBE\u5EA6\uFF1Aint4 / GGUF \u7B49\u6709\u635F\u91CF\u5316\u62D2\u7EDD\uFF0Cfp8 / int8 / bf16 \u5141\u8BB8\uFF1B");
+    lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3 / \u7CBE\u5EA6\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
+    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
+    lines.push("- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
+    lines.push("");
+    if (plan?.model) {
+      lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
+    }
+    if (preflight) {
+      const bits = [preflight.ok ? "\u53EF\u90E8\u7F72" : "\u4E0D\u53EF\u90E8\u7F72"];
+      if (preflight.blockers?.length) bits.push(`\u963B\u585E\uFF1A${preflight.blockers.join("\uFF1B")}`);
+      if (preflight.warnings?.length) bits.push(`\u6CE8\u610F\uFF1A${preflight.warnings.join("\uFF1B")}`);
+      lines.push(`preflight \u7ED3\u8BBA\uFF1A${bits.join(" \xB7 ")}`);
+    }
+    lines.push("");
+    lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u6539\u52A8\u6E05\u5355\u3001\u90E8\u7F72\u9636\u6BB5\u4E0E\u7ED3\u679C\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
+    return lines.join("\n");
+  }
+  async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
+    if (typeof uiWorkspace?.startSession === "function") {
+      uiWorkspace.startSession(void 0, { prompt, whenDraftExists: "append" });
+      closePanel?.();
+      return { ok: true, mode: "session" };
+    }
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(prompt);
+        return { ok: true, mode: "clipboard" };
+      }
+    } catch {
+    }
+    return { ok: false, mode: "unsupported" };
+  }
+
   // src/client/tabs/services.js
   function ServicesBody({ ctx }) {
     const { t: t2, actions: actions2 } = ctx;
@@ -4262,6 +4362,25 @@
             "button",
             { type: "button", className: "sd-btn sd-btn-primary", style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
             deploy.jobBusy ? t2("deployRunning") : t2("deploy")
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sd-btn",
+              style: S.btn,
+              disabled: !deploy.url.trim(),
+              onClick: () => void handOffToAi({
+                prompt: buildDeployAiPrompt({
+                  url: deploy.url,
+                  plan: deploy.plan?.plan ?? {},
+                  preflight: deploy.plan?.preflight ?? null
+                }),
+                uiWorkspace: ctx.uiWorkspace,
+                closePanel: ctx.closePanel
+              })
+            },
+            t2("aiDeploy")
           )
         ),
         deployAsk ? h(ConfirmGate, {
@@ -4287,7 +4406,16 @@
             [t2("image"), deploy.plan.plan?.image],
             ["served", deploy.plan.plan?.servedModelName],
             [t2("portHint"), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null]
-          ]) : h("div", { style: S.err }, deploy.plan.error ?? t2("error"))
+          ]) : h("div", { style: S.err }, deploy.plan.error ?? t2("error")),
+          deploy.plan.preflight ? h(
+            "div",
+            { style: { marginTop: 6, fontSize: 11.5, color: deploy.plan.preflight.ok ? C.dim : C.bad } },
+            [
+              deploy.plan.preflight.ok ? t2("preflightOk") : t2("preflightBlocked"),
+              ...deploy.plan.preflight.blockers ?? [],
+              ...(deploy.plan.preflight.warnings ?? []).map((warning) => `\u26A0 ${warning}`)
+            ].join(" \xB7 ")
+          ) : null
         ) : null,
         deploy.job ? h(
           "div",
@@ -4639,75 +4767,6 @@
         ) : null
       )
     });
-  }
-
-  // src/client/handoff.js
-  function buildTodoAiPrompt(todo) {
-    const lines = [];
-    lines.push(`\u8BF7\u5E2E\u6211\u5904\u7406\u56E2\u961F\u5F85\u529E #${todo.id}\uFF1A${todo.title}`);
-    if (todo.project_name) lines.push(`- \u6240\u5C5E\u9879\u76EE\uFF1A${todo.project_name}${todo.org_name ? `\uFF08${todo.org_name}\uFF09` : ""}`);
-    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${todo.status} \xB7 \u4F18\u5148\u7EA7\uFF1A${todo.priority || "normal"} \xB7 \u8D1F\u8D23\u4EBA\uFF1A${todo.assignee}${todo.due_date ? ` \xB7 \u622A\u6B62\uFF1A${todo.due_date}` : ""}`);
-    if (todo.description) lines.push(`- \u8BE6\u7EC6\u8BF4\u660E\uFF1A
-${todo.description}`);
-    if (todo.reply_text) lines.push(`- \u5DF2\u6709\u56DE\u6267\uFF1A
-${todo.reply_text}`);
-    const comments = Array.isArray(todo.comments) ? todo.comments : [];
-    if (comments.length > 0) {
-      lines.push("- \u6700\u8FD1\u8FDB\u5EA6\u8BC4\u8BBA\uFF1A");
-      for (const c of comments.slice(-5)) {
-        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
-      }
-    }
-    const atts = Array.isArray(todo.attachments) ? todo.attachments : [];
-    if (atts.length > 0) {
-      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u6B63\u6587\u6216\u8868\u683C\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="todo", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
-      for (const a of atts) {
-        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
-      }
-    }
-    lines.push("\n\u8BF7\u5148\u68B3\u7406\u6267\u884C\u6B65\u9AA4\uFF1B\u5B8C\u6210\u540E\u53EF\u4F7F\u7528 `team_todo_update` \u63D0\u4EA4\u56DE\u6267\u6216\u8FFD\u52A0\u8BC4\u8BBA\u3002");
-    return lines.join("\n");
-  }
-  function buildProjectItemAiPrompt(item, project) {
-    const kindLabel = item.kind === "bug" ? "Bug \u53CD\u9988" : "\u9700\u6C42\u5EFA\u8BAE";
-    const projName = item.project_name || project?.name || `#${item.project_id}`;
-    const lines = [];
-    lines.push(`\u8BF7\u5E2E\u6211\u5206\u6790\u5E76\u5904\u7406\u9879\u76EE\u300C${projName}\u300D\u7684${kindLabel} #${item.id}\uFF1A${item.title}`);
-    lines.push(`- \u5F53\u524D\u72B6\u6001\uFF1A${item.status} \xB7 \u63D0\u62A5\u4EBA\uFF1A${item.creator}${item.synced_ref ? ` \xB7 \u5173\u8054\u7F16\u53F7\uFF1A${item.synced_ref}` : ""}`);
-    if (item.content) lines.push(`- \u8BE6\u7EC6\u63CF\u8FF0\uFF1A
-${item.content}`);
-    if (item.resolution_note) lines.push(`- \u5904\u7406\u8BF4\u660E\uFF1A${item.resolution_note}`);
-    const comments = Array.isArray(item.comments) ? item.comments : [];
-    if (comments.length > 0) {
-      lines.push("- \u6700\u8FD1\u8BC4\u8BBA\uFF1A");
-      for (const c of comments.slice(-5)) {
-        lines.push(`  \xB7 ${c.author}\uFF1A${c.content}`);
-      }
-    }
-    const atts = Array.isArray(item.attachments) ? item.attachments : [];
-    if (atts.length > 0) {
-      lines.push('- \u9644\u4EF6\u6E05\u5355\uFF08\u5982\u9700\u8BFB\u53D6\u5185\u5BB9\uFF0C\u8BF7\u8C03\u7528 `team_attachment_read(kind="project_item", id=<\u9644\u4EF6ID>)`\uFF09\uFF1A');
-      for (const a of atts) {
-        lines.push(`  \xB7 #${a.id} ${a.filename} (${a.size ?? 0}B)`);
-      }
-    }
-    lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
-    return lines.join("\n");
-  }
-  async function handOffToAi({ prompt, uiWorkspace, closePanel }) {
-    if (typeof uiWorkspace?.startSession === "function") {
-      uiWorkspace.startSession(void 0, { prompt, whenDraftExists: "append" });
-      closePanel?.();
-      return { ok: true, mode: "session" };
-    }
-    try {
-      if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
-        await navigator.clipboard.writeText(prompt);
-        return { ok: true, mode: "clipboard" };
-      }
-    } catch {
-    }
-    return { ok: false, mode: "unsupported" };
   }
 
   // src/client/tabs/todos.js

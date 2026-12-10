@@ -7,6 +7,7 @@ import { h, useState } from '../core.js';
 import { C, Field, ModelRows, S, jobDot, kvRows, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
+import { buildDeployAiPrompt, handOffToAi } from '../handoff.js';
 import { SERVICES } from './services.js';
 
 function ModelsBody({ ctx }) {
@@ -46,6 +47,26 @@ function ModelsBody({ ctx }) {
           'button',
           { type: 'button', className: 'sd-btn sd-btn-primary', style: S.primary, onClick: () => setDeployAsk(true), disabled: deploy.jobBusy || !deploy.url.trim() },
           deploy.jobBusy ? t('deployRunning') : t('deploy')
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'sd-btn',
+            style: S.btn,
+            disabled: !deploy.url.trim(),
+            onClick: () =>
+              void handOffToAi({
+                prompt: buildDeployAiPrompt({
+                  url: deploy.url,
+                  plan: deploy.plan?.plan ?? {},
+                  preflight: deploy.plan?.preflight ?? null,
+                }),
+                uiWorkspace: ctx.uiWorkspace,
+                closePanel: ctx.closePanel,
+              }),
+          },
+          t('aiDeploy')
         )
       ),
       deployAsk
@@ -76,7 +97,18 @@ function ModelsBody({ ctx }) {
                   ['served', deploy.plan.plan?.servedModelName],
                   [t('portHint'), deploy.plan.plan?.port ? String(deploy.plan.plan.port) : null],
                 ])
-              : h('div', { style: S.err }, deploy.plan.error ?? t('error'))
+              : h('div', { style: S.err }, deploy.plan.error ?? t('error')),
+            deploy.plan.preflight
+              ? h(
+                  'div',
+                  { style: { marginTop: 6, fontSize: 11.5, color: deploy.plan.preflight.ok ? C.dim : C.bad } },
+                  [
+                    deploy.plan.preflight.ok ? t('preflightOk') : t('preflightBlocked'),
+                    ...(deploy.plan.preflight.blockers ?? []),
+                    ...(deploy.plan.preflight.warnings ?? []).map((warning) => `⚠ ${warning}`),
+                  ].join(' · ')
+                )
+              : null
           )
         : null,
       deploy.job

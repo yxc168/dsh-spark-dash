@@ -28,6 +28,8 @@ SERVED_MODEL_NAME=Qwen4-35B-A3B
 MAX_MODEL_LEN=262144
 PORT=8888
 CONTAINER_NAME=qwen4-35b-a3b
+MIN_AVAIL_GIB=100
+KV_CACHE_DTYPE=fp8
 `;
 
 test("the env template yields model, image, served name, context and port", () => {
@@ -39,6 +41,8 @@ test("the env template yields model, image, served name, context and port", () =
   assert.equal(plan.contextLength, 262144);
   assert.equal(plan.port, 8888);
   assert.equal(plan.containerName, "qwen4-35b-a3b");
+  assert.equal(plan.minAvailGiB, 100, "the recipe's own memory floor is read");
+  assert.equal(plan.kvDtype, "fp8", "the precision declaration is read");
 });
 
 test("quoted values and export prefixes are read, not mangled", () => {
@@ -161,11 +165,12 @@ test("a recipe with no config at all still yields a plan object", async () => {
  * to the JSON body and every deploy looked like a failure.
  */
 test("a real completion is parsed from the code line plus the JSON body", () => {
-  const body = JSON.stringify({ choices: [{ message: { content: "  A model predicts text.  " } }] });
+  const body = JSON.stringify({ model: "GLM-5.3-Flash", choices: [{ message: { content: "  A model predicts text.  " } }] });
   const parsed = parseSmokeOutput(`200\n${body}`);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.code, 200);
   assert.equal(parsed.reply, "A model predicts text.");
+  assert.equal(parsed.model, "GLM-5.3-Flash", "the answering model is kept for the identity check");
 });
 
 test("a glued status code is reported as no code, not as success", () => {
