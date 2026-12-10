@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildHealthCheckAiPrompt, buildUpdateAiPrompt } from "../src/client/handoff.js";
+import { buildDeployAiPrompt, buildHealthCheckAiPrompt, buildUpdateAiPrompt } from "../src/client/handoff.js";
 
 /**
  * REQ-040: "update" of an already-deployed model is an AI-native flow too. The
@@ -36,4 +36,14 @@ test("a health-check prompt is read-only and asks for a verdict", () => {
   assert.match(prompt, /spark_status/);
   assert.match(prompt, /总体结论/);
   assert.match(prompt, /不要停|不要改/);
+});
+
+test("small-service deploys verify the service, not /v1/models", () => {
+  const prompt = buildDeployAiPrompt({ url: "https://github.com/x/ocr", kind: "small" });
+  assert.match(prompt, /小服务/);
+  assert.match(prompt, /healthy/);
+  assert.doesNotMatch(prompt, /smoke 用该 model/);
+  const update = buildUpdateAiPrompt({ servedModelName: "ocr", dir: "/r", kind: "small" }, { kind: "small" });
+  assert.match(update, /healthy/);
+  assert.doesNotMatch(update, /smoke 用该 model/);
 });

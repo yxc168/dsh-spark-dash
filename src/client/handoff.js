@@ -56,7 +56,7 @@ export function buildProjectItemAiPrompt(item, project) {
   return lines.join('\n');
 }
 
-export function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
+export function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = 'llm' }) {
   const lines = [];
   lines.push(`请把 Spark 配方部署上线：${url}`);
   lines.push('');
@@ -64,8 +64,12 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
   lines.push('- 归口目录 ~/spark-deploy/<repo>；专属覆盖写 recipe/专属配置-NOT覆盖.txt，不改配方文件；');
   lines.push('- 镜像/权重只走国内源（hf-mirror、daocloud / ModelScope）；');
   lines.push('- 单机 TP=1；部署前先跑 preflight（内存 / 端口），有 blocker 就停并说明原因；');
-  lines.push('- 就绪必须同时满足：容器存在 + /v1/models 返回配方 served name + smoke 用该 model 并校验 model 字段；');
-  lines.push('- 成功后把 dsh / zcode / hermes / mimo 的 provider 指向新 endpoint（旧配置留备份）；失败回滚，不要假成功。');
+  if (kind === 'small') lines.push('- 就绪：容器存在且 healthy，端口/健康端点按配方说明可用；');
+  else lines.push('- 就绪必须同时满足：容器存在 + /v1/models 返回配方 served name + smoke 用该 model 并校验 model 字段；');
+  lines.push(kind === 'small'
+    ? '- 这是小服务配方（OCR / ASR / embedding 等，非大模型）：按配方 compose / start.sh 起容器，验收标准是容器 healthy、健康检查或端口可用，不是 /v1/models；'
+    : '- 成功后把 dsh / zcode / hermes / mimo 的 provider 指向新 endpoint（旧配置留备份）；');
+  lines.push('失败回滚，不要假成功。');
   lines.push('');
   if (plan?.model) {
     lines.push(`配方摘要：model=${plan.model} · served=${plan.servedModelName ?? '?'} · port=${plan.port ?? '?'} · image=${plan.image ?? '?'} · 最低内存=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : '见配方'} · 量化=${plan.kvDtype || plan.kv || plan.quantization || '未声明'}`);
@@ -81,7 +85,7 @@ export function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
   return lines.join('\n');
 }
 
-export function buildUpdateAiPrompt(model, { restart = false } = {}) {
+export function buildUpdateAiPrompt(model, { restart = false, kind = null } = {}) {
   const name = model?.servedModelName || model?.containerName || model?.id || '未知模型';
   const lines = [];
   lines.push(`请更新 Spark 上已部署的模型「${name}」${restart ? '并重启' : ''}。`);
@@ -93,7 +97,10 @@ export function buildUpdateAiPrompt(model, { restart = false } = {}) {
   lines.push('按以下要求执行：');
   lines.push('- 先在配方目录里更新（git pull 或按配方说明同步），保留 .env / weights / 专属覆盖，不改配方文件；');
   lines.push('- 若配方变更需要重启引擎，先停旧容器再启动；内存 / 端口不足时按预设先停旧再起新；');
-  lines.push('- 就绪必须满足：容器存在 + /v1/models 返回原 served name + smoke 用该 model 并校验响应 model 字段；');
+  const serviceKind = kind ?? model?.kind ?? 'llm';
+  lines.push(serviceKind === 'small'
+    ? '- 就绪：容器存在且 healthy，服务健康检查/端口按配方说明可用；'
+    : '- 就绪必须满足：容器存在 + /v1/models 返回原 served name + smoke 用该 model 并校验响应 model 字段；');
   lines.push('- 完成后刷新模型列表，确认面板能扫到该模型；');
   lines.push('- 失败回滚到更新前的版本 / 配置，不要留下半截状态。');
   lines.push('');

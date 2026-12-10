@@ -2,8 +2,8 @@
  * Services: the small recipes (OCR engines and the like) with start / stop /
  * remove, and the same deploy form with `kind=small`.
  */
-import { h, useState } from '../core.js';
-import { buildUpdateAiPrompt } from '../handoff.js';
+import { h, useEffect, useState } from '../core.js';
+import { buildDeployAiPrompt, buildUpdateAiPrompt } from '../handoff.js';
 import { C, Field, ModelRows, S, jobDot, sectionEl, stages } from '../ui.js';
 import { useSlice } from '../state.js';
 import { ConfirmGate, modelDisplayName, repoNameFromUrl } from '../confirm.js';
@@ -13,6 +13,7 @@ function ServicesBody({ ctx }) {
   const services = useSlice('services');
   const models = useSlice('models');
   const deploy = useSlice('deploy');
+  const ai = useSlice('ai');
   const section = sectionEl;
   const setDeploy = (patch) => ctx.store.set('deploy', patch);
   // 0.53.0: the small recipes get the same L2 gate as the large ones.
@@ -24,6 +25,13 @@ function ServicesBody({ ctx }) {
   const small = models.rows.filter((model) => model.kind === 'small');
   const switchTarget = models.switchAsk ? small.find((model) => model.id === models.switchAsk) ?? null : null;
   const deployRepo = repoNameFromUrl(deploy.url);
+
+  useEffect(() => {
+    const job = ai.job;
+    if (!job || job.state !== 'running') return undefined;
+    const timer = window.setInterval(() => void actions.pollAiTask(job), 3000);
+    return () => window.clearInterval(timer);
+  }, [ai.job]);
 
   return h(
     'div',
@@ -54,10 +62,19 @@ function ServicesBody({ ctx }) {
             resourceName: deployRepo,
             value: deployName,
             onChange: setDeployName,
-            onConfirm: (payload) => {
+            onConfirm: () => {
               setDeployAsk(false);
               setDeployName('');
-              void actions.startDeploy('small', payload);
+              void actions.startAiTask(
+                buildDeployAiPrompt({
+                  url: deploy.url,
+                  plan: deploy.plan?.plan ?? {},
+                  preflight: deploy.plan?.preflight ?? null,
+                  kind: 'small',
+                }),
+                `部署小服务 ${deployRepo || deploy.url}`,
+                'deploy'
+              );
             },
             onCancel: () => setDeployAsk(false),
             busy: deploy.jobBusy,
@@ -65,6 +82,13 @@ function ServicesBody({ ctx }) {
         : null,
       deploy.job
         ? h('div', { style: { marginTop: 10 } }, stages(deploy.job.stages, 140))
+        : null,
+      ai.job
+        ? h(
+            'div',
+            { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === 'failed' ? C.bad : C.dim } },
+            `后台任务：${ai.job.task ?? 'deploy'} · ${ai.job.state}${ai.job.error ? ` · ${ai.job.error}` : ''} · 会话 ${ai.job.sessionId}`
+          )
         : null
     ),
     serviceAsk
@@ -127,7 +151,7 @@ function ServicesBody({ ctx }) {
             delAsk: models.delAsk,
             onDelete: (model) => actions.askDelete(model),
             onUpdate: (model, restart) =>
-              void actions.startAiTask(buildUpdateAiPrompt(model, { restart }), `更新 ${model.servedModelName ?? model.id}`, 'update'),
+              void actions.startAiTask(buildUpdateAiPrompt(model, { restart, kind: 'small' }), `更新 ${model.servedModelName ?? model.id}`, 'update'),
             updateBusy: models.updateJob?.state === 'running' ? models.updateJob.modelId : null,
             capsOf: () => null,
           })

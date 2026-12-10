@@ -10,7 +10,7 @@
   var useRef = (...args) => React.useRef(...args);
   var useState = (...args) => React.useState(...args);
   var useSyncExternalStore = (...args) => React.useSyncExternalStore(...args);
-  var BUNDLE = true ? "0.59.1" : "0.0.0-dev";
+  var BUNDLE = true ? "0.59.2" : "0.0.0-dev";
   var fill = (text, vars) => String(text).replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? "");
   var IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
   var quitHint = (t2) => IS_WINDOWS ? t2("quitHintWin") : t2("quitHintMac");
@@ -3891,7 +3891,7 @@ ${item.content}`);
     lines.push("\n\u8BF7\u8BC4\u4F30\u65B9\u6848\uFF1B\u5904\u7406\u5B8C\u53EF\u7528 `team_project_item_update` \u56DE\u5199\u72B6\u6001\u4E0E\u7ED3\u679C\u8BF4\u660E\u3002");
     return lines.join("\n");
   }
-  function buildDeployAiPrompt({ url, plan = {}, preflight = null }) {
+  function buildDeployAiPrompt({ url, plan = {}, preflight = null, kind = "llm" }) {
     const lines = [];
     lines.push(`\u8BF7\u628A Spark \u914D\u65B9\u90E8\u7F72\u4E0A\u7EBF\uFF1A${url}`);
     lines.push("");
@@ -3899,8 +3899,10 @@ ${item.content}`);
     lines.push("- \u5F52\u53E3\u76EE\u5F55 ~/spark-deploy/<repo>\uFF1B\u4E13\u5C5E\u8986\u76D6\u5199 recipe/\u4E13\u5C5E\u914D\u7F6E-NOT\u8986\u76D6.txt\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
     lines.push("- \u955C\u50CF/\u6743\u91CD\u53EA\u8D70\u56FD\u5185\u6E90\uFF08hf-mirror\u3001daocloud / ModelScope\uFF09\uFF1B");
     lines.push("- \u5355\u673A TP=1\uFF1B\u90E8\u7F72\u524D\u5148\u8DD1 preflight\uFF08\u5185\u5B58 / \u7AEF\u53E3\uFF09\uFF0C\u6709 blocker \u5C31\u505C\u5E76\u8BF4\u660E\u539F\u56E0\uFF1B");
-    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
-    lines.push("- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
+    if (kind === "small") lines.push("- \u5C31\u7EEA\uFF1A\u5BB9\u5668\u5B58\u5728\u4E14 healthy\uFF0C\u7AEF\u53E3/\u5065\u5EB7\u7AEF\u70B9\u6309\u914D\u65B9\u8BF4\u660E\u53EF\u7528\uFF1B");
+    else lines.push("- \u5C31\u7EEA\u5FC5\u987B\u540C\u65F6\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u914D\u65B9 served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C model \u5B57\u6BB5\uFF1B");
+    lines.push(kind === "small" ? "- \u8FD9\u662F\u5C0F\u670D\u52A1\u914D\u65B9\uFF08OCR / ASR / embedding \u7B49\uFF0C\u975E\u5927\u6A21\u578B\uFF09\uFF1A\u6309\u914D\u65B9 compose / start.sh \u8D77\u5BB9\u5668\uFF0C\u9A8C\u6536\u6807\u51C6\u662F\u5BB9\u5668 healthy\u3001\u5065\u5EB7\u68C0\u67E5\u6216\u7AEF\u53E3\u53EF\u7528\uFF0C\u4E0D\u662F /v1/models\uFF1B" : "- \u6210\u529F\u540E\u628A dsh / zcode / hermes / mimo \u7684 provider \u6307\u5411\u65B0 endpoint\uFF08\u65E7\u914D\u7F6E\u7559\u5907\u4EFD\uFF09\uFF1B");
+    lines.push("\u5931\u8D25\u56DE\u6EDA\uFF0C\u4E0D\u8981\u5047\u6210\u529F\u3002");
     lines.push("");
     if (plan?.model) {
       lines.push(`\u914D\u65B9\u6458\u8981\uFF1Amodel=${plan.model} \xB7 served=${plan.servedModelName ?? "?"} \xB7 port=${plan.port ?? "?"} \xB7 image=${plan.image ?? "?"} \xB7 \u6700\u4F4E\u5185\u5B58=${plan.minAvailGiB ? `${plan.minAvailGiB} GiB` : "\u89C1\u914D\u65B9"} \xB7 \u91CF\u5316=${plan.kvDtype || plan.kv || plan.quantization || "\u672A\u58F0\u660E"}`);
@@ -3915,7 +3917,7 @@ ${item.content}`);
     lines.push("\u5B8C\u6210\u540E\u8F93\u51FA\uFF1A\u6539\u52A8\u6E05\u5355\u3001\u90E8\u7F72\u9636\u6BB5\u4E0E\u7ED3\u679C\u3001\u9A8C\u6536\u8BC1\u636E\uFF08\u5BB9\u5668 / model id / smoke\uFF09\u3001\u56DE\u6EDA\u65B9\u5F0F\u3002");
     return lines.join("\n");
   }
-  function buildUpdateAiPrompt(model, { restart = false } = {}) {
+  function buildUpdateAiPrompt(model, { restart = false, kind = null } = {}) {
     const name = model?.servedModelName || model?.containerName || model?.id || "\u672A\u77E5\u6A21\u578B";
     const lines = [];
     lines.push(`\u8BF7\u66F4\u65B0 Spark \u4E0A\u5DF2\u90E8\u7F72\u7684\u6A21\u578B\u300C${name}\u300D${restart ? "\u5E76\u91CD\u542F" : ""}\u3002`);
@@ -3927,7 +3929,8 @@ ${item.content}`);
     lines.push("\u6309\u4EE5\u4E0B\u8981\u6C42\u6267\u884C\uFF1A");
     lines.push("- \u5148\u5728\u914D\u65B9\u76EE\u5F55\u91CC\u66F4\u65B0\uFF08git pull \u6216\u6309\u914D\u65B9\u8BF4\u660E\u540C\u6B65\uFF09\uFF0C\u4FDD\u7559 .env / weights / \u4E13\u5C5E\u8986\u76D6\uFF0C\u4E0D\u6539\u914D\u65B9\u6587\u4EF6\uFF1B");
     lines.push("- \u82E5\u914D\u65B9\u53D8\u66F4\u9700\u8981\u91CD\u542F\u5F15\u64CE\uFF0C\u5148\u505C\u65E7\u5BB9\u5668\u518D\u542F\u52A8\uFF1B\u5185\u5B58 / \u7AEF\u53E3\u4E0D\u8DB3\u65F6\u6309\u9884\u8BBE\u5148\u505C\u65E7\u518D\u8D77\u65B0\uFF1B");
-    lines.push("- \u5C31\u7EEA\u5FC5\u987B\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u539F served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C\u54CD\u5E94 model \u5B57\u6BB5\uFF1B");
+    const serviceKind = kind ?? model?.kind ?? "llm";
+    lines.push(serviceKind === "small" ? "- \u5C31\u7EEA\uFF1A\u5BB9\u5668\u5B58\u5728\u4E14 healthy\uFF0C\u670D\u52A1\u5065\u5EB7\u68C0\u67E5/\u7AEF\u53E3\u6309\u914D\u65B9\u8BF4\u660E\u53EF\u7528\uFF1B" : "- \u5C31\u7EEA\u5FC5\u987B\u6EE1\u8DB3\uFF1A\u5BB9\u5668\u5B58\u5728 + /v1/models \u8FD4\u56DE\u539F served name + smoke \u7528\u8BE5 model \u5E76\u6821\u9A8C\u54CD\u5E94 model \u5B57\u6BB5\uFF1B");
     lines.push("- \u5B8C\u6210\u540E\u5237\u65B0\u6A21\u578B\u5217\u8868\uFF0C\u786E\u8BA4\u9762\u677F\u80FD\u626B\u5230\u8BE5\u6A21\u578B\uFF1B");
     lines.push("- \u5931\u8D25\u56DE\u6EDA\u5230\u66F4\u65B0\u524D\u7684\u7248\u672C / \u914D\u7F6E\uFF0C\u4E0D\u8981\u7559\u4E0B\u534A\u622A\u72B6\u6001\u3002");
     lines.push("");
@@ -4299,6 +4302,7 @@ ${item.content}`);
     const services = useSlice("services");
     const models = useSlice("models");
     const deploy = useSlice("deploy");
+    const ai = useSlice("ai");
     const section = sectionEl;
     const setDeploy = (patch) => ctx.store.set("deploy", patch);
     const [deployAsk, setDeployAsk] = useState(false);
@@ -4309,6 +4313,12 @@ ${item.content}`);
     const small = models.rows.filter((model) => model.kind === "small");
     const switchTarget = models.switchAsk ? small.find((model) => model.id === models.switchAsk) ?? null : null;
     const deployRepo = repoNameFromUrl(deploy.url);
+    useEffect(() => {
+      const job = ai.job;
+      if (!job || job.state !== "running") return void 0;
+      const timer = window.setInterval(() => void actions2.pollAiTask(job), 3e3);
+      return () => window.clearInterval(timer);
+    }, [ai.job]);
     return h(
       "div",
       null,
@@ -4337,15 +4347,29 @@ ${item.content}`);
           resourceName: deployRepo,
           value: deployName,
           onChange: setDeployName,
-          onConfirm: (payload) => {
+          onConfirm: () => {
             setDeployAsk(false);
             setDeployName("");
-            void actions2.startDeploy("small", payload);
+            void actions2.startAiTask(
+              buildDeployAiPrompt({
+                url: deploy.url,
+                plan: deploy.plan?.plan ?? {},
+                preflight: deploy.plan?.preflight ?? null,
+                kind: "small"
+              }),
+              `\u90E8\u7F72\u5C0F\u670D\u52A1 ${deployRepo || deploy.url}`,
+              "deploy"
+            );
           },
           onCancel: () => setDeployAsk(false),
           busy: deploy.jobBusy
         }) : null,
-        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null
+        deploy.job ? h("div", { style: { marginTop: 10 } }, stages(deploy.job.stages, 140)) : null,
+        ai.job ? h(
+          "div",
+          { style: { marginTop: 8, fontSize: 11.5, color: ai.job.state === "failed" ? C.bad : C.dim } },
+          `\u540E\u53F0\u4EFB\u52A1\uFF1A${ai.job.task ?? "deploy"} \xB7 ${ai.job.state}${ai.job.error ? ` \xB7 ${ai.job.error}` : ""} \xB7 \u4F1A\u8BDD ${ai.job.sessionId}`
+        ) : null
       ),
       serviceAsk ? section(
         "",
@@ -4401,7 +4425,7 @@ ${item.content}`);
           onSwitch: (model) => actions2.switchModel(model),
           delAsk: models.delAsk,
           onDelete: (model) => actions2.askDelete(model),
-          onUpdate: (model, restart) => void actions2.startAiTask(buildUpdateAiPrompt(model, { restart }), `\u66F4\u65B0 ${model.servedModelName ?? model.id}`, "update"),
+          onUpdate: (model, restart) => void actions2.startAiTask(buildUpdateAiPrompt(model, { restart, kind: "small" }), `\u66F4\u65B0 ${model.servedModelName ?? model.id}`, "update"),
           updateBusy: models.updateJob?.state === "running" ? models.updateJob.modelId : null,
           capsOf: () => null
         })
